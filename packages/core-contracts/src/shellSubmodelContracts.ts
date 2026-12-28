@@ -1,0 +1,209 @@
+import type { Bs7608WeldClass } from "./dynamicsContracts";
+import type { Vec3 } from "./math3d";
+
+export interface TeeSubmodelMeshSpec {
+  headerOdMm: number;
+  headerWallMm: number;
+  headerLengthM: number;
+  branchOdMm: number;
+  branchWallMm: number;
+  branchLengthM: number;
+  padThicknessMm?: number;
+  padOuterRadiusMm?: number;
+  nCirc?: number;
+  nRings?: number;
+  nBack?: number;
+  nEnd?: number;
+  nBranch?: number;
+}
+
+export interface TeeSubmodelMeshPayload {
+  nodeCount: number;
+  quadCount: number;
+  nodeCoordsF32: Float32Array;
+  quadConnU32: Uint32Array;
+  elemThicknessM: Float32Array;
+  /** 0 = header, 1 = reinforcing pad, 2 = branch */
+  elemRegion: Uint8Array;
+  weldToeRing: Uint32Array;
+  header04tRing: Uint32Array;
+  header10tRing: Uint32Array;
+  branch04tRing: Uint32Array;
+  branch10tRing: Uint32Array;
+  headerMeanRadiusM: number;
+  branchMeanRadiusM: number;
+}
+
+export interface TeeWeldHotspotAngle {
+  angleDeg: number;
+  header04tMpa: number;
+  header10tMpa: number;
+  headerHotspotMpa: number;
+  branch04tMpa: number;
+  branch10tMpa: number;
+  branchHotspotMpa: number;
+}
+
+export interface TeeSubmodelStaticRequest {
+  mesh: TeeSubmodelMeshSpec;
+  youngsModulusPa: number;
+  poissonsRatio: number;
+  densityKgM3: number;
+  internalPressurePa: number;
+  branchMomentNm: Vec3;
+}
+
+export interface TeeSubmodelStaticResult {
+  nodeCount: number;
+  quadCount: number;
+  dofCount: number;
+  barlowHoopMpa: number;
+  maxDispMm: number;
+  maxVonMisesMpa: number;
+  maxHeaderHotspotMpa: number;
+  maxBranchHotspotMpa: number;
+  governingScf: number;
+  saddleHotspotMpa: number;
+  crotchHotspotMpa: number;
+  polarHotspots: TeeWeldHotspotAngle[];
+  nodeCoordsF32: Float32Array;
+  quadConnU32: Uint32Array;
+  nodalDispF32: Float32Array;
+  nodalVonMisesF32: Float32Array;
+  elemRegion: Uint8Array;
+  weldToeRing: Uint32Array;
+}
+
+export interface ShellModalBandMode {
+  modeIndex: number;
+  frequencyHz: number;
+  omegaRadS: number;
+  residualNorm: number;
+}
+
+export interface TeeModalBandRequest {
+  mesh: TeeSubmodelMeshSpec;
+  youngsModulusPa: number;
+  poissonsRatio: number;
+  densityKgM3: number;
+  freqMinHz: number;
+  freqMaxHz: number;
+  modesPerShift?: number;
+  numShifts?: number;
+}
+
+export interface TeeModalBandResult {
+  dofCount: number;
+  totalMassKg: number;
+  converged: boolean;
+  modes: ShellModalBandMode[];
+  modeShapesF32: Float32Array;
+}
+
+export interface Iec60534AcousticSpec {
+  p1Pa: number;
+  p2Pa: number;
+  massFlowKgS: number;
+  tempK: number;
+  molecularWeight: number;
+  gamma?: number;
+  flFactor?: number;
+  fdModifier?: number;
+  pipeIdMm: number;
+  upstreamAttenuationDb?: number;
+}
+
+export interface IecBandPoint {
+  centerFreqHz: number;
+  bandwidthHz: number;
+  bandPwlDb: number;
+  wallPressurePsdPa2Hz: number;
+  cutOnModeCount: number;
+}
+
+export interface DuctCutOnMode {
+  circM: number;
+  radialN: number;
+  besselZero: number;
+  cutOnFreqHz: number;
+}
+
+export interface Iec60534SpectrumResult {
+  regime: number;
+  pressureRatioP1P2: number;
+  gasDensityDownstreamKgM3: number;
+  speedOfSoundMs: number;
+  mechanicalStreamPowerW: number;
+  acousticEfficiency: number;
+  totalInternalPwlDb: number;
+  peakFrequencyHz: number;
+  totalWallRmsPressurePa: number;
+  cutOnModes: DuctCutOnMode[];
+  bands: IecBandPoint[];
+}
+
+export interface TeeAiv3dPsdRequest {
+  mesh: TeeSubmodelMeshSpec;
+  acoustic: Iec60534AcousticSpec;
+  youngsModulusPa: number;
+  poissonsRatio: number;
+  densityKgM3: number;
+  dampingRatio: number;
+  weldClass: Bs7608WeldClass;
+  scf?: number;
+  exposureHours: number;
+  freqMinHz: number;
+  freqMaxHz: number;
+  modesPerShift?: number;
+  numShifts?: number;
+}
+
+export interface TeeAivPolarFatigueAngle {
+  angleDeg: number;
+  headerRms04tMpa: number;
+  headerRms10tMpa: number;
+  headerHotspotRmsMpa: number;
+  headerDirlikLifeHours: number;
+  branchRms04tMpa: number;
+  branchRms10tMpa: number;
+  branchHotspotRmsMpa: number;
+  branchDirlikLifeHours: number;
+}
+
+export interface TeeAivPsdFreqPoint {
+  frequencyHz: number;
+  wallPressurePsdPa2Hz: number;
+  governingHotspotPsdMpa2Hz: number;
+}
+
+export interface TeeAiv3dPsdResult {
+  nodeCount: number;
+  quadCount: number;
+  dofCount: number;
+  extractedModeCount: number;
+  modeFrequenciesHz: number[];
+  iecSpectrum: Iec60534SpectrumResult;
+  maxNodalRmsVmMpa: number;
+  governingHeaderHotspotRmsMpa: number;
+  governingBranchHotspotRmsMpa: number;
+  governingHotspotAngleDeg: number;
+  governingDirlikLifeHours: number;
+  governingRayleighLifeHours: number;
+  governingDirlikDamage: number;
+  passesDirlik: boolean;
+  polarFatigue: TeeAivPolarFatigueAngle[];
+  governingPsdCurve: TeeAivPsdFreqPoint[];
+  nodeCoordsF32: Float32Array;
+  quadConnU32: Uint32Array;
+  nodalRmsVmPaF32: Float32Array;
+  elemRegion: Uint8Array;
+  weldToeRing: Uint32Array;
+}
+
+export interface TeeSubmodelPort {
+  buildPreviewMesh(spec: TeeSubmodelMeshSpec): TeeSubmodelMeshPayload;
+  computeIec60534Spectrum(spec: Iec60534AcousticSpec): Iec60534SpectrumResult;
+  solveStaticSubmodel(req: TeeSubmodelStaticRequest): Promise<TeeSubmodelStaticResult>;
+  solveModalBand(req: TeeModalBandRequest): Promise<TeeModalBandResult>;
+  solveTeeAiv3dPsd(req: TeeAiv3dPsdRequest): Promise<TeeAiv3dPsdResult>;
+}

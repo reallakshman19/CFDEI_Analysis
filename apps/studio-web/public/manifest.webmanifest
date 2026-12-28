@@ -1,0 +1,10 @@
+{
+  "name": "Generic 3D Studio + FEA",
+  "short_name": "3D Studio",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#020617",
+  "theme_color": "#0f172a",
+  "description": "Static offline-first browser B-Rep CAD modeler and Rust/WASM FEA studio."
+}

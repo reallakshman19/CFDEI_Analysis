@@ -1,0 +1,11 @@
+{
+  "name": "@g3d/exporter-fea",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "dependencies": {
+    "@g3d/core-contracts": "0.1.0"
+  }
+}

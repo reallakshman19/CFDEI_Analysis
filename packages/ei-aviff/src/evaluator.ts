@@ -1,0 +1,239 @@
+import type {
+  AivNetworkPathRow,
+  EiFailureMechanism,
+  EitProjectData,
+  NodeScreeningResult,
+  PipeScheduleInfo,
+  PipingNetworkSpec,
+  PipingNodeSpec,
+  PipingScreeningPort,
+  PipingScreeningReport,
+  PipingSegmentSpec,
+  SegmentScreeningResult,
+  UxmlParseResult,
+} from "@g3d/core-contracts";
+import { traceAivNetworkPaths } from "./aivPathTracer";
+import { computeAivAllowablePwlDb, computeAivLofFromMargin, propagateAivSoundPower } from "./aivScreening";
+import { classifyLofBand, evaluateSegmentFit } from "./fitScreening";
+import {
+  evaluateDeadLegResonance,
+  evaluateLiquidCavitation,
+  evaluateSbcRisk,
+  evaluateThermowellRisk,
+  resolveNodeHostSegment,
+} from "./fivSbcScreening";
+import { computePipeSection } from "./pipeSchedules";
+import { parseEitProject } from "./eitParser";
+import { parsePcfToPipingNetwork } from "./pcfParser";
+import { parseUxmlToPipingNetwork } from "./uxmlParser";
+import { exportPipingNetworkToUxml } from "./uxmlWriter";
+import { ASME_PIPE_SCHEDULES } from "./pipeSchedules";
+
+export function evaluatePipingNetwork(spec: PipingNetworkSpec): PipingScreeningReport {
+  const nodeMap = new Map<string, PipingNodeSpec>(spec.nodes.map((n) => [n.id, n]));
+  const incidentSegs = new Map<string, PipingSegmentSpec[]>();
+  for (const n of spec.nodes) incidentSegs.set(n.id, []);
+
+  // 1. Evaluate FIT on every segment
+  const segmentResults: Record<string, SegmentScreeningResult> = {};
+  for (const seg of spec.segments) {
+    const a = nodeMap.get(seg.startNodeId);
+    const b = nodeMap.get(seg.endNodeId);
+    if (!a || !b) continue;
+    incidentSegs.get(a.id)!.push(seg);
+    incidentSegs.get(b.id)!.push(seg);
+    segmentResults[seg.id] = evaluateSegmentFit(seg, a.positionM, b.positionM);
+  }
+
+  // 2. Propagate AIV sound power through network graph
+  const propagatedPwl = propagateAivSoundPower(spec);
+
+  // 3. Evaluate AIV, Cavitation, Dead-Leg HFAE, and SBC at every node
+  const nodeResults: Record<string, NodeScreeningResult> = {};
+  let maxLof = 0;
+  let governingMechanism: EiFailureMechanism = "FIT";
+  let highRiskCount = 0;
+  let mediumRiskCount = 0;
+  const summaryFindings: string[] = [];
+
+  for (const segRes of Object.values(segmentResults)) {
+    if (segRes.fitLof > maxLof) {
+      maxLof = segRes.fitLof;
+      governingMechanism = "FIT";
+    }
+    if (segRes.fitBand === "high") highRiskCount += 1;
+    else if (segRes.fitBand === "medium") mediumRiskCount += 1;
+  }
+
+  for (const node of spec.nodes) {
+    const segs = incidentSegs.get(node.id) ?? [];
+    const headerSeg = resolveNodeHostSegment(
+      segs,
+      node.acousticSource?.hostSegmentId ?? node.deadLeg?.hostSegmentId ?? node.sbc?.hostSegmentId ?? node.thermowell?.hostSegmentId
+    );
+    const sbcHostSeg = resolveNodeHostSegment(segs, node.sbc?.hostSegmentId) ?? headerSeg;
+    const sbcHostFitLof = sbcHostSeg ? segmentResults[sbcHostSeg.id]?.fitLof ?? 0 : 0;
+    const mainlineFitLof = segs.reduce((m, s) => Math.max(m, segmentResults[s.id]?.fitLof ?? 0), 0);
+
+    const headerOd = headerSeg?.outerDiameterMm ?? 219.1;
+    const headerWall = headerSeg?.wallThicknessMm ?? 8.18;
+    const aivPwlDb = propagatedPwl.get(node.id) ?? 0;
+
+    // AIV applies primarily at asymmetric discontinuities (tees, stub-ins, reducers, SBCs, valves)
+    const isAivDiscontinuity =
+      node.kind === "tee" || node.kind === "reducer" || node.kind === "sbc" ||
+      node.kind === "valve" || node.kind === "psv" || node.kind === "dead_leg";
+    const aivLimitDb = computeAivAllowablePwlDb(
+      headerOd, headerWall, node.weldType ?? "unreinforced_stub", node.branchOdMm ?? node.sbc?.branchOdMm
+    );
+    const aivLof = isAivDiscontinuity ? computeAivLofFromMargin(aivPwlDb, aivLimitDb) : 0;
+
+    let cavitationSigma: number | undefined;
+    let cavitationLof = 0;
+    const recommendations: string[] = [];
+
+    const cavSeg = resolveNodeHostSegment(segs, node.acousticSource?.hostSegmentId) ?? headerSeg;
+    if (node.acousticSource && cavSeg?.fluidPhase === "liquid") {
+      const cav = evaluateLiquidCavitation(node.acousticSource);
+      cavitationSigma = cav.sigma;
+      cavitationLof = cav.lof;
+      if (cav.note) recommendations.push(cav.note);
+    }
+
+    let deadLegFreqHz: number | undefined;
+    let deadLegStrouhal: number | undefined;
+    let deadLegLof = 0;
+    let deadLegT26Lof: number | undefined;
+    let deadLegT26Ratio: number | undefined;
+    const dlSeg = resolveNodeHostSegment(segs, node.deadLeg?.hostSegmentId) ?? headerSeg;
+    if (node.deadLeg && dlSeg) {
+      const sec = computePipeSection(dlSeg.outerDiameterMm, dlSeg.wallThicknessMm);
+      const dl = evaluateDeadLegResonance(node.deadLeg, dlSeg.fluidVelocityMs, dlSeg.speedOfSoundMs, {
+        densityKgM3: dlSeg.fluidDensityKgM3,
+        viscosityPaS: dlSeg.fluidViscosityPaS,
+        mainIdMm: sec.idMm,
+      });
+      deadLegFreqHz = dl.quarterWaveHz;
+      deadLegStrouhal = dl.strouhal;
+      deadLegLof = dl.lof;
+      deadLegT26Lof = dl.t26Lof;
+      deadLegT26Ratio = dl.t26Ratio;
+      if (dl.note) recommendations.push(dl.note);
+    }
+
+    let sbcNaturalFreqHz: number | undefined;
+    let sbcLof = 0;
+    if (node.sbc) {
+      const sbcOut = evaluateSbcRisk(node.sbc, Math.max(sbcHostFitLof, mainlineFitLof, aivLof));
+      sbcNaturalFreqHz = sbcOut.naturalFreqHz;
+      sbcLof = sbcOut.lof;
+      if (sbcOut.note) recommendations.push(sbcOut.note);
+    }
+
+    let twMountedHz: number | undefined;
+    let twFreqRatio: number | undefined;
+    let twLof = 0;
+    const twSeg = resolveNodeHostSegment(segs, node.thermowell?.hostSegmentId) ?? headerSeg;
+    if (node.thermowell && twSeg) {
+      const twOut = evaluateThermowellRisk(node.thermowell, twSeg);
+      twMountedHz = twOut.mountedHz;
+      twFreqRatio = twOut.freqRatio;
+      twLof = twOut.lof;
+      if (twOut.note) recommendations.push(twOut.note);
+    }
+
+    if (aivLof >= 0.5) {
+      recommendations.push(
+        `HIGH AIV risk at ${node.label} (P_WL=${aivPwlDb.toFixed(1)} dB vs limit ${aivLimitDb.toFixed(1)} dB): upgrade weld to full-encirclement saddle/forged tee or increase wall thickness.`
+      );
+    } else if (aivLof >= 0.3) {
+      recommendations.push(
+        `MEDIUM AIV risk at ${node.label} (P_WL=${aivPwlDb.toFixed(1)} dB): perform Stage 2/3 shell PSD fatigue check.`
+      );
+    }
+
+    const candidates: Array<[EiFailureMechanism, number]> = [
+      ["FIT", mainlineFitLof],
+      ["AIV", aivLof],
+      ["CAV", cavitationLof],
+      ["HFAE", deadLegLof],
+      ["SBC", sbcLof],
+      ["TW", twLof],
+    ];
+    candidates.sort((x, y) => y[1] - x[1]);
+    const [nodeMech, nodeLof] = candidates[0];
+    const nodeBand = classifyLofBand(nodeLof);
+
+    if (nodeLof > maxLof) {
+      maxLof = nodeLof;
+      governingMechanism = nodeMech;
+    }
+    if (nodeBand === "high") highRiskCount += 1;
+    else if (nodeBand === "medium") mediumRiskCount += 1;
+
+    if (nodeBand === "high" && recommendations.length > 0) {
+      summaryFindings.push(`[HIGH ${nodeMech}] ${node.label}: LOF=${nodeLof.toFixed(2)} — ${recommendations[0]}`);
+    }
+
+    nodeResults[node.id] = {
+      nodeId: node.id,
+      aivPwlDb,
+      aivLimitDb,
+      aivLof,
+      cavitationSigma,
+      cavitationLof,
+      deadLegFreqHz,
+      deadLegStrouhal,
+      deadLegLof,
+      deadLegT26Lof,
+      deadLegT26Ratio,
+      sbcNaturalFreqHz,
+      sbcLof,
+      twMountedHz,
+      twFreqRatio,
+      twLof: node.thermowell ? twLof : undefined,
+      governingMechanism: nodeMech,
+      governingLof: nodeLof,
+      governingBand: nodeBand,
+      recommendations,
+    };
+  }
+
+  return {
+    networkId: spec.id,
+    networkName: spec.name,
+    evaluatedIso: new Date().toISOString(),
+    maxLof: Number(maxLof.toFixed(3)),
+    governingBand: classifyLofBand(maxLof),
+    governingMechanism,
+    highRiskCount,
+    mediumRiskCount,
+    segmentResults,
+    nodeResults,
+    summaryFindings,
+  };
+}
+
+export class EiAviffEngine implements PipingScreeningPort {
+  evaluateNetwork(spec: PipingNetworkSpec): PipingScreeningReport {
+    return evaluatePipingNetwork(spec);
+  }
+  parsePcf(pcfText: string, name?: string): PipingNetworkSpec {
+    return parsePcfToPipingNetwork(pcfText, name);
+  }
+  parseEit(eitText: string, name?: string): EitProjectData {
+    return parseEitProject(eitText, name);
+  }
+  parseUxml(uxmlText: string, name?: string): UxmlParseResult {
+    return parseUxmlToPipingNetwork(uxmlText, name);
+  }
+  exportUxml(spec: PipingNetworkSpec): string {
+    return exportPipingNetworkToUxml(spec);
+  }
+  listPipeSchedules(): readonly PipeScheduleInfo[] {
+    return ASME_PIPE_SCHEDULES;
+  }
+  traceAivPaths(spec: PipingNetworkSpec): AivNetworkPathRow[] {
+    return traceAivNetworkPaths(spec);
+  }
+}

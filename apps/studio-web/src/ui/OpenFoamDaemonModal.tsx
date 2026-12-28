@@ -1,0 +1,389 @@
+import type {
+  CfdExporterPort,
+  MeshBufferPayload,
+  OpenFoamCaseSpec,
+  OpenFoamCheckMeshAudit,
+  OpenFoamDaemonHealth,
+  OpenFoamDaemonPort,
+  OpenFoamDomainMode,
+  OpenFoamForcePoint,
+  OpenFoamJobStage,
+  OpenFoamProbePoint,
+  OpenFoamResidualPoint,
+  OpenFoamSolverKind,
+  OpenFoamTurbulenceModel,
+  OpenFoamVtkSlicePayload,
+} from "@g3d/core-contracts";
+import { useEffect, useRef, useState } from "react";
+import {
+  ForceCoeffsConvergenceSvg,
+  ProbePressurePsdSvg,
+  ResidualConvergenceSvg,
+  VtkSlicePreviewCanvas,
+} from "./OpenFoamDaemonCharts";
+
+export interface OpenFoamDaemonModalProps {
+  open: boolean;
+  caseName: string;
+  seedFoamSpec?: OpenFoamCaseSpec | null;
+  cfdExporter?: CfdExporterPort;
+  daemonPort?: OpenFoamDaemonPort;
+  activeCadMesh?: MeshBufferPayload | null;
+  onDisplayVtkSlice3d?: (slice: OpenFoamVtkSlicePayload | null, field?: "velocity" | "pressure") => void;
+  onClose: () => void;
+}
+
+export function OpenFoamDaemonModal({
+  open, caseName, seedFoamSpec, cfdExporter, daemonPort, activeCadMesh, onDisplayVtkSlice3d, onClose,
+}: OpenFoamDaemonModalProps) {
+  const [daemonUrl, setDaemonUrl] = useState("http://127.0.0.1:7842");
+  const [health, setHealth] = useState<OpenFoamDaemonHealth | null>(null);
+  const [connError, setConnError] = useState<string | null>(null);
+
+  const [domainMode, setDomainMode] = useState<OpenFoamDomainMode>("external_tunnel");
+  const [pipeIdMm, setPipeIdMm] = useState(154.1);
+  const [branchIdMm, setBranchIdMm] = useState(77.9);
+  const [deadLegLengthM, setDeadLegLengthM] = useState(0.3048);
+  const [operatingPressureBarg, setOperatingPressureBarg] = useState(25);
+  const [surfaceTensionNm, setSurfaceTensionNm] = useState(0.03);
+  const [targetFreqHz, setTargetFreqHz] = useState<number | undefined>(undefined);
+  const [customCaseName, setCustomCaseName] = useState(caseName);
+  const [solver, setSolver] = useState<OpenFoamSolverKind>("simpleFoam");
+  const [turbulence, setTurbulence] = useState<OpenFoamTurbulenceModel>("kOmegaSST");
+  const [inletUx, setInletUx] = useState(15);
+  const [fluidDensity, setFluidDensity] = useState(1.225);
+  const [kinematicVisc, setKinematicVisc] = useState(1.5e-5);
+  const [numProcs, setNumProcs] = useState(4);
+  const [refineLvl, setRefineLvl] = useState<1 | 2 | 3>(2);
+  const [prismLayers, setPrismLayers] = useState(3);
+  const [enableWake, setEnableWake] = useState(true);
+  const [featureAngleDeg, setFeatureAngleDeg] = useState(30);
+  const [maxIters, setMaxIters] = useState(300);
+  const [forceMock, setForceMock] = useState(false);
+
+  const [jobId, setJobId] = useState<string | null>(null);
+  const [stage, setStage] = useState<OpenFoamJobStage | "idle">("idle");
+  const [residuals, setResiduals] = useState<OpenFoamResidualPoint[]>([]);
+  const [forces, setForces] = useState<OpenFoamForcePoint[]>([]);
+  const [probes, setProbes] = useState<OpenFoamProbePoint[]>([]);
+  const [checkMesh, setCheckMesh] = useState<OpenFoamCheckMeshAudit | null>(null);
+  const [logs, setLogs] = useState<string[]>([]);
+  const [vtkSlice, setVtkSlice] = useState<OpenFoamVtkSlicePayload | null>(null);
+  const [sliceField, setSliceField] = useState<"velocity" | "pressure">("velocity");
+
+  const abortRef = useRef<AbortController | null>(null);
+
+  const probeHealth = async () => {
+    if (!daemonPort) return;
+    daemonPort.setBaseUrl(daemonUrl);
+    setConnError(null);
+    try {
+      const h = await daemonPort.checkHealth();
+      setHealth(h);
+      if (h.cpuCount > 0) setNumProcs((cur) => Math.min(cur, h.cpuCount));
+    } catch (err) {
+      setHealth(null);
+      setConnError(err instanceof Error ? err.message : "Daemon unreachable.");
+    }
+  };
+
+  useEffect(() => {
+    if (open && seedFoamSpec) {
+      setCustomCaseName(seedFoamSpec.caseName);
+      setDomainMode(seedFoamSpec.domainMode ?? "external_tunnel");
+      setSolver(seedFoamSpec.solver);
+      setTurbulence(seedFoamSpec.turbulence);
+      setInletUx(seedFoamSpec.inletVelocityMs[0]);
+      setFluidDensity(seedFoamSpec.fluidDensityKgM3);
+      setKinematicVisc(seedFoamSpec.kinematicViscosityM2s);
+      if (seedFoamSpec.pipeIdMm) setPipeIdMm(seedFoamSpec.pipeIdMm);
+      if (seedFoamSpec.branchIdMm) setBranchIdMm(seedFoamSpec.branchIdMm);
+      if (seedFoamSpec.deadLegLengthM) setDeadLegLengthM(seedFoamSpec.deadLegLengthM);
+      if (seedFoamSpec.operatingPressureBarg !== undefined) setOperatingPressureBarg(seedFoamSpec.operatingPressureBarg);
+      if (seedFoamSpec.surfaceTensionNm !== undefined) setSurfaceTensionNm(seedFoamSpec.surfaceTensionNm);
+      setTargetFreqHz(seedFoamSpec.analyticalQuarterWaveHz);
+    }
+  }, [open, seedFoamSpec]);
+
+  useEffect(() => {
+    if (open) void probeHealth();
+    return () => { abortRef.current?.abort(); };
+  }, [open]);
+
+  if (!open) return null;
+
+  const isRunning = !["idle", "completed", "cancelled", "failed"].includes(stage);
+
+  const buildCurrentSpec = (): OpenFoamCaseSpec => ({
+    caseName: (customCaseName || caseName || "cad_wind_tunnel").replace(/[^A-Za-z0-9_-]/g, "_"),
+    domainMode,
+    solver,
+    turbulence,
+    inletVelocityMs: [inletUx, 0, 0],
+    kinematicViscosityM2s: kinematicVisc,
+    fluidDensityKgM3: fluidDensity,
+    pipeIdMm,
+    branchIdMm,
+    deadLegLengthM,
+    operatingPressureBarg,
+    surfaceTensionNm,
+    analyticalQuarterWaveHz: targetFreqHz,
+    ambientTempK: 298.15,
+    obstacleTempK: 358.15,
+    snappyRefinementLevel: refineLvl,
+    boundaryLayerCount: prismLayers,
+    enableWakeRefinement: enableWake,
+    featureAngleDeg,
+    maxIterations: maxIters,
+  });
+
+  const handleDownloadTar = () => {
+    if (!cfdExporter) return;
+    const bundle = cfdExporter.generateOpenFoamCase(buildCurrentSpec(), activeCadMesh ?? undefined);
+    const bytes = cfdExporter.packOpenFoamTar(bundle);
+    const copy = new Uint8Array(bytes.byteLength);
+    copy.set(bytes);
+    const blob = new Blob([copy], { type: "application/x-tar" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${bundle.caseName}_openfoam.tar`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+
+  const handleSubmitAndStream = async () => {
+    if (!cfdExporter || !daemonPort) return;
+    abortRef.current?.abort();
+    const ctrl = new AbortController();
+    abortRef.current = ctrl;
+
+    setConnError(null);
+    setResiduals([]);
+    setForces([]);
+    setProbes([]);
+    setCheckMesh(null);
+    setLogs([]);
+    setVtkSlice(null);
+    setStage("queued");
+
+    try {
+      daemonPort.setBaseUrl(daemonUrl);
+      const bundle = cfdExporter.generateOpenFoamCase(buildCurrentSpec(), activeCadMesh ?? undefined);
+      const tarBytes = cfdExporter.packOpenFoamTar(bundle);
+      const handle = await daemonPort.submitCaseTar(tarBytes, {
+        caseName: bundle.caseName,
+        solver,
+        numProcs,
+        mockMode: forceMock,
+      });
+      setJobId(handle.jobId);
+      setStage(handle.stage);
+
+      await daemonPort.streamJob(
+        handle.jobId,
+        (ev) => {
+          if (ev.type === "stage") setStage(ev.stage);
+          else if (ev.type === "log") setLogs((prev) => [...prev.slice(-140), ev.line]);
+          else if (ev.type === "residual") setResiduals((prev) => [...prev.slice(-400), ev.point]);
+          else if (ev.type === "force") setForces((prev) => [...prev.slice(-400), ev.point]);
+          else if (ev.type === "probe") setProbes((prev) => [...prev.slice(-400), ev.point]);
+          else if (ev.type === "checkMesh") setCheckMesh(ev.audit);
+          else if (ev.type === "error") { setStage("failed"); setConnError(ev.message); }
+          else if (ev.type === "done") {
+            setStage(ev.stage);
+            if (ev.hasSlice) {
+              void daemonPort.fetchSliceVtk(handle.jobId).then((s) => { if (s) setVtkSlice(s); }).catch(() => {});
+            }
+          }
+        },
+        ctrl.signal
+      );
+    } catch (err) {
+      if (!ctrl.signal.aborted) {
+        setStage("failed");
+        setConnError(err instanceof Error ? err.message : String(err));
+      }
+    }
+  };
+
+  const handleCancel = async () => {
+    abortRef.current?.abort();
+    if (daemonPort && jobId) {
+      try { await daemonPort.cancelJob(jobId); } catch { /* ignore */ }
+    }
+    setStage("cancelled");
+  };
+
+  return (
+    <div role="dialog" aria-modal="true" aria-label="Vertical 3 Live WSL2 OpenFOAM CFD Daemon"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-4">
+      <div className="flex max-h-[92vh] w-full max-w-5xl flex-col overflow-hidden rounded-lg border border-slate-700 bg-slate-900 shadow-2xl">
+        <div className="flex items-center justify-between border-b border-slate-800 px-4 py-2.5 text-xs">
+          <div className="flex items-center gap-2.5">
+            <span className="font-semibold text-white">Vertical 3: Live WSL2 OpenFOAM CFD Daemon</span>
+            <span className={`rounded px-2 py-0.5 font-mono text-[10px] font-semibold ${health?.ok ? "bg-emerald-950 text-emerald-300" : "bg-rose-950 text-rose-300"}`}>
+              {health?.ok ? `${health.openFoamVersion} · ${health.cpuCount} CPUs${health.mockMode ? " (MOCK)" : ""}` : "DAEMON OFFLINE"}
+            </span>
+            <span className="rounded bg-slate-800 px-2 py-0.5 font-mono text-[10px] text-sky-300 uppercase">{stage}</span>
+          </div>
+          <button type="button" onClick={onClose} className="rounded bg-slate-800 px-2.5 py-1 text-slate-200 hover:bg-slate-700">Close</button>
+        </div>
+
+        <div className="grid grid-cols-1 gap-4 overflow-y-auto p-4 text-xs md:grid-cols-12">
+          {/* Left: Connection + Solver Config + Actions */}
+          <div className="space-y-2.5 md:col-span-5">
+            <div className="rounded border border-slate-800 bg-slate-950/75 px-2 py-1 font-mono text-[10px] text-slate-300">
+              Domain: {domainMode === "internal_deadleg_tee" ? (
+                <strong className="text-cyan-300">Internal Closed Dead-Leg Tee (ID {pipeIdMm} / Br {branchIdMm} mm)</strong>
+              ) : domainMode === "internal_pipe_bend" ? (
+                <strong className="text-cyan-300">Internal 90° Pipe Elbow (ID {pipeIdMm} mm)</strong>
+              ) : activeCadMesh ? (
+                <strong className="text-emerald-300">Active 3D Solid ({Math.floor(activeCadMesh.indices.length / 3).toLocaleString()} tris)</strong>
+              ) : (
+                <span className="text-amber-300">Default 0.2m cube (or switch to Internal Pipe)</span>
+              )}
+            </div>
+            <div className="text-[11px] font-semibold uppercase tracking-wider text-cyan-400">WSL2 Daemon Endpoint</div>
+            <div className="flex gap-1.5">
+              <input value={daemonUrl} onChange={(e) => setDaemonUrl(e.target.value)} className="flex-1 rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono text-[11px]" />
+              <button type="button" onClick={() => void probeHealth()} className="rounded bg-slate-800 px-2.5 py-1 text-sky-300 hover:bg-slate-700">Ping</button>
+            </div>
+            {!health && (
+              <div className="rounded border border-amber-800/70 bg-amber-950/40 p-2 font-mono text-[10px] text-amber-200">
+                Start daemon in WSL2:<br />
+                <code>bash services/openfoam-daemon/start_daemon_wsl.sh</code><br />
+                (or add <code>--mock</code> to test without OpenFOAM installed)
+              </div>
+            )}
+
+            <div className="grid grid-cols-2 gap-1.5 border-t border-slate-800 pt-2">
+              <label className="col-span-2 space-y-0.5"><span className="text-slate-400">Domain Topology</span>
+                <select value={domainMode} onChange={(e) => setDomainMode(e.target.value as OpenFoamDomainMode)} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono text-[11px]">
+                  <option value="external_tunnel">External Bluff-Body Wind Tunnel</option>
+                  <option value="internal_pipe_bend">Internal 90° Pipe Bend (FIT / Slug)</option>
+                  <option value="internal_deadleg_tee">Internal Closed Dead-Leg Tee (FIP)</option>
+                </select></label>
+              {(domainMode === "internal_pipe_bend" || domainMode === "internal_deadleg_tee") && (
+                <label className="space-y-0.5"><span className="text-slate-400">Pipe ID (mm)</span>
+                  <input type="number" step={1} value={pipeIdMm} onChange={(e) => setPipeIdMm(Number(e.target.value))} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono" /></label>
+              )}
+              {domainMode === "internal_deadleg_tee" && (
+                <>
+                  <label className="space-y-0.5"><span className="text-slate-400">Branch ID (mm)</span>
+                    <input type="number" step={1} value={branchIdMm} onChange={(e) => setBranchIdMm(Number(e.target.value))} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono" /></label>
+                  <label className="space-y-0.5"><span className="text-slate-400">Dead-Leg L (m)</span>
+                    <input type="number" step={0.05} value={deadLegLengthM} onChange={(e) => setDeadLegLengthM(Number(e.target.value))} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono" /></label>
+                </>
+              )}
+              <label className="space-y-0.5"><span className="text-slate-400">OpenFOAM Solver</span>
+                <select value={solver} onChange={(e) => setSolver(e.target.value as OpenFoamSolverKind)} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono text-[11px]">
+                  <option value="simpleFoam">simpleFoam (Steady)</option>
+                  <option value="pimpleFoam">pimpleFoam (Transient)</option>
+                  <option value="buoyantBoussinesqSimpleFoam">buoyantBoussinesq</option>
+                  <option value="rhoPimpleFoam">rhoPimpleFoam (Compressible)</option>
+                  <option value="interFoam">interFoam (VOF Slug)</option>
+                </select></label>
+              <label className="space-y-0.5"><span className="text-slate-400">Turbulence Model</span>
+                <select value={turbulence} onChange={(e) => setTurbulence(e.target.value as OpenFoamTurbulenceModel)} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono text-[11px]">
+                  <option value="kOmegaSST">k-ω SST</option>
+                  <option value="kEpsilon">k-ε</option>
+                  <option value="dynamicKEqn">Dynamic Smagorinsky LES</option>
+                  <option value="kOmegaSSTDDES">k-ω SST DDES</option>
+                  <option value="SpalartAllmarasDDES">Spalart-Allmaras DDES</option>
+                  <option value="laminar">Laminar</option>
+                </select></label>
+              <label className="space-y-0.5"><span className="text-slate-400">Inlet Ux (m/s)</span>
+                <input type="number" step={1} value={inletUx} onChange={(e) => setInletUx(Number(e.target.value))} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono" /></label>
+              <label className="space-y-0.5"><span className="text-slate-400">MPI Cores (-np)</span>
+                <input type="number" min={1} max={health?.cpuCount ?? 16} value={numProcs} onChange={(e) => setNumProcs(Math.max(1, Number(e.target.value)))} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono" /></label>
+              <label className="space-y-0.5"><span className="text-slate-400">Snappy Refine Lvl</span>
+                <select value={refineLvl} onChange={(e) => setRefineLvl(Number(e.target.value) as 1 | 2 | 3)} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono">
+                  <option value={1}>Level 1 (Fast)</option>
+                  <option value={2}>Level 2 (Std)</option>
+                  <option value={3}>Level 3 (Fine)</option>
+                </select></label>
+              <label className="space-y-0.5"><span className="text-slate-400">Prism Layers / Iter</span>
+                <div className="flex gap-1">
+                  <input type="number" min={0} max={10} value={prismLayers} onChange={(e) => setPrismLayers(Number(e.target.value))} className="w-12 rounded border border-slate-700 bg-slate-950 px-1 py-1 font-mono" />
+                  <input type="number" step={50} value={maxIters} onChange={(e) => setMaxIters(Number(e.target.value))} className="flex-1 rounded border border-slate-700 bg-slate-950 px-1.5 py-1 font-mono" />
+                </div></label>
+              <label className="space-y-0.5"><span className="text-slate-400">Feature Angle (°)</span>
+                <input type="number" min={10} max={85} step={5} value={featureAngleDeg} onChange={(e) => setFeatureAngleDeg(Number(e.target.value))} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono" /></label>
+              <label className="flex items-center gap-1.5 pt-4 text-[11px] text-slate-300">
+                <input type="checkbox" checked={enableWake} onChange={(e) => setEnableWake(e.target.checked)} />
+                Wake Box + .eMesh
+              </label>
+            </div>
+
+            <label className="flex items-center gap-2 text-slate-300">
+              <input type="checkbox" checked={forceMock} onChange={(e) => setForceMock(e.target.checked)} />
+              Force Dry-Run Mock Simulation (pipeline verification)
+            </label>
+
+            <div className="flex gap-1.5">
+              <button type="button" disabled={isRunning || !health} onClick={() => void handleSubmitAndStream()}
+                className="flex-1 rounded bg-cyan-600 py-2 font-semibold text-white hover:bg-cyan-500 disabled:opacity-40">
+                {isRunning ? `Running (${stage})...` : "Submit & Solve in WSL2 OpenFOAM"}
+              </button>
+              <button type="button" onClick={handleDownloadTar}
+                className="rounded bg-emerald-700 px-2.5 py-2 font-semibold text-white hover:bg-emerald-600" title="Download ready-to-run OpenFOAM case .tar">
+                .tar
+              </button>
+              {isRunning && (
+                <button type="button" onClick={() => void handleCancel()} className="rounded bg-rose-600 px-3 py-2 font-semibold text-white hover:bg-rose-500">
+                  Stop
+                </button>
+              )}
+            </div>
+
+            {jobId && stage === "completed" && daemonPort && (
+              <a
+                href={daemonPort.getSolvedArchiveUrl(jobId)}
+                download={`${caseName}_solved.tar`}
+                className="block w-full rounded bg-emerald-600 py-1.5 text-center font-semibold text-white hover:bg-emerald-500"
+              >
+                Download Solved OpenFOAM Case (.tar for ParaView)
+              </a>
+            )}
+
+            {checkMesh && (
+              <div className={`rounded border p-2 font-mono text-[10px] ${checkMesh.passed ? "border-emerald-800 bg-emerald-950/30 text-emerald-200" : "border-rose-800 bg-rose-950/40 text-rose-200"}`}>
+                <div className="font-semibold">checkMesh: {checkMesh.passed ? "MESH OK" : "CHECK FAILED"}</div>
+                <div>Cells: {checkMesh.cells.toLocaleString()} · Non-Ortho Max: {checkMesh.maxNonOrthoDeg.toFixed(1)}°</div>
+                <div>Max Skewness: {checkMesh.maxSkewness.toFixed(2)} · Max AR: {checkMesh.maxAspectRatio.toFixed(1)}</div>
+              </div>
+            )}
+
+            {connError && <div className="rounded border border-rose-800 bg-rose-950/60 p-2 font-mono text-[10px] text-rose-200">{connError}</div>}
+          </div>
+
+          {/* Right: Live Residual Chart, Force Coeffs, VTK Midplane Slice & Solver Console */}
+          <div className="space-y-2.5 md:col-span-7">
+            <ResidualConvergenceSvg points={residuals} />
+            {probes.length >= 6 && <ProbePressurePsdSvg probes={probes} targetFreqHz={targetFreqHz} />}
+            {forces.length > 1 && <ForceCoeffsConvergenceSvg points={forces} />}
+
+            {vtkSlice && (
+              <div className="space-y-1">
+                <div className="flex items-center justify-between font-mono text-[10px] text-slate-300">
+                  <span>OpenFOAM VTK Mid-Plane Cut ({vtkSlice.triangleCount.toLocaleString()} tris · Max |U| = {vtkSlice.maxSpeedMs.toFixed(1)} m/s)</span>
+                  <div className="flex gap-1">
+                    <button type="button" onClick={() => { setSliceField("velocity"); onDisplayVtkSlice3d?.(vtkSlice, "velocity"); }} className={`rounded px-1.5 py-0.5 ${sliceField === "velocity" ? "bg-sky-600 text-white" : "bg-slate-800"}`}>|U|</button>
+                    <button type="button" onClick={() => { setSliceField("pressure"); onDisplayVtkSlice3d?.(vtkSlice, "pressure"); }} className={`rounded px-1.5 py-0.5 ${sliceField === "pressure" ? "bg-sky-600 text-white" : "bg-slate-800"}`}>p</button>
+                    {onDisplayVtkSlice3d && <button type="button" onClick={() => onDisplayVtkSlice3d(vtkSlice, sliceField)} className="rounded bg-emerald-700 px-1.5 py-0.5 text-white hover:bg-emerald-600">3D Overlay</button>}
+                  </div>
+                </div>
+                <VtkSlicePreviewCanvas slice={vtkSlice} field={sliceField} />
+              </div>
+            )}
+
+            <pre className="h-32 overflow-auto rounded border border-slate-800 bg-slate-950 p-2 font-mono text-[10px] leading-snug text-slate-300">
+              {logs.length > 0 ? logs.join("\n") : "OpenFOAM daemon console output will stream here in real time..."}
+            </pre>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

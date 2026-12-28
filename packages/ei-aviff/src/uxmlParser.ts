@@ -1,0 +1,374 @@
+import type {
+  PipingNodeKind,
+  PipingNodeSpec,
+  PipingSegmentSpec,
+  PipingSupportClass,
+  UxmlParseResult,
+  Vec3,
+} from "@g3d/core-contracts";
+import { supportSpanClass } from "@g3d/core-contracts";
+import {
+  hydrateNodeAttachmentsFromAttrs,
+  mapUxmlComponentKind,
+  parsePipingSystemXml,
+  parsePointMm,
+  resolveOperatingProps,
+  resolveSectionMm,
+} from "./uxmlExtractors";
+import {
+  decodeRawUxml,
+  extractDiagnostics,
+  numOrNull,
+  parseXmlElementTree,
+  rec,
+  strVal,
+  uxmlPointToThreeM,
+  type ParsedUxmlDocument,
+  type PointMm,
+  type RawRecord,
+} from "./uxmlModel";
+
+const SNAP_MM = 0.5;
+
+function buildNetworkFromRawUxml(doc: ParsedUxmlDocument, fileName: string): UxmlParseResult {
+  const diagnostics = extractDiagnostics(doc);
+  const anchorById = new Map<string, { id: string; compId: string; role: string; pt: PointMm }>();
+  for (const a of doc.anchors) {
+    const pt = parsePointMm(a.point);
+    const id = strVal(a.id);
+    if (!id || !pt) continue;
+    anchorById.set(id, { id, compId: strVal(a.componentId), role: strVal(a.role), pt });
+  }
+
+  // Disjoint-set unification over reciprocal Ports + coincident anchor positions
+  const parent = new Map<string, string>();
+  for (const id of anchorById.keys()) parent.set(id, id);
+  const find = (a: string): string => {
+    let r = a;
+    while (parent.get(r) && parent.get(r) !== r) r = parent.get(r)!;
+    let cur = a;
+    while (cur !== r) {
+      const nxt = parent.get(cur) ?? r;
+      parent.set(cur, r);
+      cur = nxt;
+    }
+    return r;
+  };
+  const unite = (a: string, b: string): void => {
+    const ra = find(a), rb = find(b);
+    if (ra !== rb) parent.set(ra, rb);
+  };
+
+  const portById = new Map(doc.ports.map((p) => [strVal(p.id), p]));
+  for (const p of doc.ports) {
+    const targetId = strVal(p.connectsTo);
+    if (!targetId || targetId === "ENDPOINT") continue;
+    const q = portById.get(targetId);
+    if (!q) {
+      diagnostics.push({ severity: "warning", code: "DANGLING_PORT", recordId: strVal(p.id), message: `Port ${strVal(p.id)} references missing target ${targetId}.` });
+      continue;
+    }
+    const aId = strVal(p.anchorId), bId = strVal(q.anchorId);
+    if (anchorById.has(aId) && anchorById.has(bId)) unite(aId, bId);
+  }
+
+  const allAnchors = [...anchorById.values()];
+  for (let i = 0; i < allAnchors.length; i += 1) {
+    for (let j = i + 1; j < allAnchors.length; j += 1) {
+      const A = allAnchors[i], B = allAnchors[j];
+      if (Math.hypot(A.pt.x - B.pt.x, A.pt.y - B.pt.y, A.pt.z - B.pt.z) <= SNAP_MM) {
+        unite(A.id, B.id);
+      }
+    }
+  }
+
+  const nodes: PipingNodeSpec[] = [];
+  const nodeByRoot = new Map<string, PipingNodeSpec>();
+  const ensureNodeForAnchor = (anchorId: string, kindHint: PipingNodeKind = "free", labelHint?: string): PipingNodeSpec => {
+    const root = find(anchorId);
+    const existing = nodeByRoot.get(root);
+    if (existing) {
+      if (existing.kind === "free" && kindHint !== "free") existing.kind = kindHint;
+      return existing;
+    }
+    const a = anchorById.get(anchorId);
+    const pos = a ? uxmlPointToThreeM(a.pt, doc.unitScaleToM, doc.axes.storedUp) : ([0, 0, 0] as Vec3);
+    const created: PipingNodeSpec = {
+      id: `uxml_n_${nodes.length + 1}`,
+      label: labelHint || a?.compId || `J-${nodes.length + 1}`,
+      positionM: pos,
+      kind: kindHint,
+    };
+    nodes.push(created);
+    nodeByRoot.set(root, created);
+    return created;
+  };
+
+  // Resolve supports onto host straight segments cleanly
+  type HostStation = { id: string; kind: PipingNodeKind; stationMm: number; label: string; extra?: Partial<PipingNodeSpec> };
+  const hostStationsBySeg = new Map<string, HostStation[]>();
+  let unresolvedSupportCount = 0;
+
+  for (const sup of doc.supports) {
+    const supId = strVal(sup.componentId || sup.id);
+    const restraint = rec(sup.restraint);
+    const kindUpper = strVal(sup.supportKind || restraint.kind).toUpperCase();
+    const nKind: PipingNodeKind = kindUpper === "ANCHOR" ? "anchor" : "guide";
+    const candidates = Array.isArray(sup.hostCandidates) ? sup.hostCandidates : [];
+    const host = candidates.map(rec).find((h) => strVal(h.segmentId) && numOrNull(h.stationMm) !== null);
+    if (!host) {
+      unresolvedSupportCount += 1;
+      diagnostics.push({ severity: "warning", code: "UNRESOLVED_SUPPORT", recordId: supId, message: `Support ${supId} lacks host segment candidate.` });
+      continue;
+    }
+    const hostSegId = strVal(host.segmentId);
+    const stationMm = numOrNull(host.stationMm)!;
+    const list = hostStationsBySeg.get(hostSegId) ?? [];
+    list.push({ id: supId, kind: nKind, stationMm, label: `${supId} (${kindUpper || "SUP"})` });
+    hostStationsBySeg.set(hostSegId, list);
+  }
+
+  // Resolve OLET midspan host points onto host pipe segments
+  for (const c of doc.components.filter((x) => strVal(x.normalizedType || x.type).toUpperCase() === "OLET")) {
+    const hostInfo = rec(rec(c.derived).engineeringOutletHost);
+    const hostSegId = strVal(hostInfo.hostSegmentId);
+    const stationMm = numOrNull(hostInfo.stationMm);
+    const rootAnchorId = strVal(hostInfo.rootAnchorId);
+    if (hostSegId && stationMm !== null && rootAnchorId && anchorById.has(rootAnchorId)) {
+      const list = hostStationsBySeg.get(hostSegId) ?? [];
+      const oletId = strVal(c.id);
+      list.push({
+        id: `${oletId}_TAP`,
+        kind: "tee",
+        stationMm,
+        label: `OLET-${oletId.slice(0, 8)}`,
+        extra: { weldType: "weldolet" },
+      });
+      hostStationsBySeg.set(hostSegId, list);
+    }
+  }
+
+  const segments: PipingSegmentSpec[] = [];
+  const compMap = new Map(doc.components.map((c) => [strVal(c.id), c]));
+  let visualElbowCount = 0;
+
+  const pushSeg = (comp: RawRecord, aNode: PipingNodeSpec, bNode: PipingNodeSpec, suffixLabel = "") => {
+    if (aNode.id === bNode.id) return;
+    const compId = strVal(comp.id);
+    const sec = resolveSectionMm(comp);
+    const op = resolveOperatingProps(comp, doc.pressureScaleToPa, diagnostics, compId);
+    const lenM = Math.hypot(
+      bNode.positionM[0] - aNode.positionM[0],
+      bNode.positionM[1] - aNode.positionM[1],
+      bNode.positionM[2] - aNode.positionM[2]
+    );
+    if (lenM < 1e-4) return;
+    let supportClass: PipingSupportClass = op.explicitSupport ?? "medium";
+    if (!op.explicitSupport) {
+      try {
+        supportClass = supportSpanClass(Math.min(762, Math.max(60, sec.odMm)), lenM);
+      } catch {
+        supportClass = "medium";
+      }
+    }
+    const baseLabel = strVal(comp.name || comp.lineKey || comp.pipelineRef || compId);
+    segments.push({
+      id: `uxml_s_${segments.length + 1}`,
+      label: suffixLabel ? `${baseLabel} ${suffixLabel}` : baseLabel,
+      startNodeId: aNode.id,
+      endNodeId: bNode.id,
+      npsLabel: sec.npsLabel,
+      schedule: sec.schedule,
+      outerDiameterMm: Number(sec.odMm.toFixed(2)),
+      wallThicknessMm: Number(sec.wallMm.toFixed(2)),
+      fluidPhase: op.fluidPhase,
+      fluidDensityKgM3: op.fluidDensityKgM3,
+      fluidVelocityMs: op.fluidVelocityMs,
+      speedOfSoundMs: op.speedOfSoundMs,
+      fluidViscosityPaS: op.fluidViscosityPaS,
+      operatingPressurePa: op.operatingPressurePa,
+      supportClass,
+    });
+  };
+
+  // Emit Segments (splitting PIPE_AXIS at mid-span supports/OLET hosts)
+  for (const s of doc.segments) {
+    const sType = strVal(s.type).toUpperCase();
+    if (sType === "SUPPORT_ASSOCIATION") continue;
+    const compId = strVal(s.componentId);
+    const comp = compMap.get(compId);
+    if (!comp) continue;
+    const startA = strVal(s.startAnchorId), endA = strVal(s.endAnchorId);
+    if (!startA || !endA || !anchorById.has(startA) || !anchorById.has(endA)) continue;
+
+    const cKind = strVal(comp.normalizedType || comp.type).toUpperCase();
+    if (cKind === "TEE" || cKind === "CROSS") continue; // Handled explicitly via CP below
+
+    const aAnchor = anchorById.get(startA)!;
+    const bAnchor = anchorById.get(endA)!;
+    const totalMm = Math.hypot(bAnchor.pt.x - aAnchor.pt.x, bAnchor.pt.y - aAnchor.pt.y, bAnchor.pt.z - aAnchor.pt.z);
+    const startNode = ensureNodeForAnchor(startA, mapUxmlComponentKind(cKind));
+    const endNode = ensureNodeForAnchor(endA, mapUxmlComponentKind(cKind));
+
+    const stations = [...(hostStationsBySeg.get(strVal(s.id)) ?? [])].sort((x, y) => x.stationMm - y.stationMm);
+    if (sType === "PIPE_AXIS" && stations.length > 0 && totalMm > 1) {
+      let prevNode = startNode;
+      let splitIdx = 1;
+      for (const st of stations) {
+        if (st.stationMm <= SNAP_MM) {
+          if (st.kind === "anchor" || startNode.kind === "free") startNode.kind = st.kind;
+          if (st.extra?.weldType) startNode.weldType = st.extra.weldType;
+          continue;
+        }
+        if (totalMm - st.stationMm <= SNAP_MM) {
+          if (st.kind === "anchor" || endNode.kind === "free") endNode.kind = st.kind;
+          if (st.extra?.weldType) endNode.weldType = st.extra.weldType;
+          continue;
+        }
+        const t = st.stationMm / totalMm;
+        const ptMm: PointMm = {
+          x: aAnchor.pt.x + (bAnchor.pt.x - aAnchor.pt.x) * t,
+          y: aAnchor.pt.y + (bAnchor.pt.y - aAnchor.pt.y) * t,
+          z: aAnchor.pt.z + (bAnchor.pt.z - aAnchor.pt.z) * t,
+        };
+        const stNode: PipingNodeSpec = {
+          id: `uxml_n_${nodes.length + 1}`,
+          label: st.label,
+          positionM: uxmlPointToThreeM(ptMm, doc.unitScaleToM, doc.axes.storedUp),
+          kind: st.kind,
+          ...st.extra,
+        };
+        nodes.push(stNode);
+        pushSeg(comp, prevNode, stNode, `[${splitIdx++}]`);
+        prevNode = stNode;
+      }
+      pushSeg(comp, prevNode, endNode, splitIdx > 1 ? `[${splitIdx}]` : "");
+    } else {
+      pushSeg(comp, startNode, endNode);
+    }
+  }
+
+  // Emit TEE / CROSS center-to-port legs & mark branchOdMm
+  for (const c of doc.components) {
+    const kindUpper = strVal(c.normalizedType || c.type).toUpperCase();
+    const attrs = rec(c.rawAttributes);
+    const derived = rec(c.derived);
+    const geom = rec(derived.engineeringGeometry);
+    const cpAnchor = (Array.isArray(c.anchorIds) ? (c.anchorIds as unknown[]).map(strVal) : []).find(
+      (id) => anchorById.get(id)?.role === "CP"
+    );
+
+    if (kindUpper === "ELBOW") {
+      if (cpAnchor) {
+        const cpNode = ensureNodeForAnchor(cpAnchor, "elbow", strVal(c.name || c.id));
+        cpNode.kind = "elbow";
+      }
+      const basis = strVal(attrs["ENGINEERING-BEND-BASIS"] || derived.engineeringGeometryStatus);
+      if (basis.includes("VISUAL_CORNER_ONLY")) {
+        visualElbowCount += 1;
+        diagnostics.push({
+          severity: "warning",
+          code: "VISUAL_CORNER_ONLY",
+          recordId: strVal(c.id),
+          message: `Elbow ${strVal(c.id)}: visual corner only (unconverted tangent arc).`,
+        });
+      }
+    }
+
+    if ((kindUpper === "TEE" || kindUpper === "CROSS") && cpAnchor) {
+      const cpNode = ensureNodeForAnchor(cpAnchor, "tee", strVal(c.name || c.id));
+      cpNode.kind = "tee";
+      cpNode.branchOdMm = numOrNull(geom.branchOdMm) ?? numOrNull(c.branchBore) ?? undefined;
+      for (const aId of Array.isArray(c.anchorIds) ? (c.anchorIds as unknown[]).map(strVal) : []) {
+        if (aId === cpAnchor || !anchorById.has(aId)) continue;
+        const legEnd = ensureNodeForAnchor(aId, "free");
+        pushSeg(c, cpNode, legEnd);
+      }
+    }
+
+    // Hydrate round-tripped EI node attachments (if present in rawAttributes)
+    const targetNodeAnchor = cpAnchor || (Array.isArray(c.anchorIds) ? strVal((c.anchorIds as unknown[])[0]) : "");
+    if (targetNodeAnchor && anchorById.has(targetNodeAnchor)) {
+      hydrateNodeAttachmentsFromAttrs(ensureNodeForAnchor(targetNodeAnchor), attrs);
+    }
+  }
+
+  // Hydrate attachment JSON stored on SUPPORT records (when round-tripping exported UXML)
+  for (const sup of doc.supports) {
+    const aId = strVal(sup.supportAnchorId);
+    const a = aId ? anchorById.get(aId) : undefined;
+    const comp = compMap.get(strVal(sup.componentId));
+    if (!a || !comp) continue;
+    const attrs = rec(comp.rawAttributes);
+    const posM = uxmlPointToThreeM(a.pt, doc.unitScaleToM, doc.axes.storedUp);
+    let bestNode: PipingNodeSpec | undefined;
+    let bestDist = 0.005;
+    for (const candidate of nodes) {
+      const d = Math.hypot(
+        candidate.positionM[0] - posM[0],
+        candidate.positionM[1] - posM[1],
+        candidate.positionM[2] - posM[2]
+      );
+      if (d <= bestDist) {
+        bestDist = d;
+        bestNode = candidate;
+      }
+    }
+    if (bestNode) {
+      const savedLabel = strVal(attrs["NODE-LABEL"]);
+      if (savedLabel) bestNode.label = savedLabel;
+      hydrateNodeAttachmentsFromAttrs(bestNode, attrs);
+    }
+  }
+
+  if (nodes.length === 0) {
+    throw new Error("UXML contained no valid geometry anchors.");
+  }
+  if (!nodes.some((n) => n.kind === "anchor")) {
+    nodes[0].kind = "anchor";
+  }
+
+  const name = strVal(doc.header.modelId || fileName.replace(/\.(uxml|xml)$/i, "") || "Imported UXML");
+  const meta = {
+    schemaVersion: doc.schemaVersion,
+    profile: doc.profile,
+    modelId: name,
+    purpose: strVal(doc.header.purpose || doc.adapter.schema),
+    axes: doc.axes,
+    exportLocks: doc.exportLocks,
+    diagnostics,
+    componentCount: doc.components.length,
+    anchorCount: doc.anchors.length,
+    portCount: doc.ports.length,
+    segmentCount: doc.segments.length,
+    supportCount: doc.supports.length,
+    visualElbowCount,
+    unresolvedSupportCount,
+  };
+
+  return {
+    dialect: "uxml-topology-v1",
+    network: {
+      id: `uxml_${Date.now().toString(36)}`,
+      name,
+      description: `Imported UXML (${doc.components.length} components, ${segments.length} spans, ${doc.supports.length} supports)`,
+      nodes,
+      segments,
+      uxmlMeta: meta,
+    },
+    meta,
+  };
+}
+
+/**
+ * Parses a legacy CFDEI UXML topology document (`uxml-topology-v1` / `UXML-TOPOLOGY-FULL`
+ * or `<PipingSystem>` XML) into a connected 3D `PipingNetworkSpec` + diagnostics metadata.
+ */
+export function parseUxmlToPipingNetwork(xmlText: string, fileName = "Imported UXML"): UxmlParseResult {
+  const root = parseXmlElementTree(xmlText);
+  if (root.tag === "PipingSystem") {
+    return parsePipingSystemXml(root, fileName);
+  }
+  const parsed = decodeRawUxml(root);
+  return buildNetworkFromRawUxml(parsed, fileName);
+}
