@@ -7,6 +7,7 @@ import type {
   Vec3,
 } from "@g3d/core-contracts";
 import { supportSpanClass } from "@g3d/core-contracts";
+import { parseAuthoredNetworkV2 } from "./authoredUxmlV2";
 import {
   hydrateNodeAttachmentsFromAttrs,
   mapUxmlComponentKind,
@@ -16,6 +17,7 @@ import {
   resolveSectionMm,
 } from "./uxmlExtractors";
 import {
+  AUTHORED_UXML_SCHEMA,
   decodeRawUxml,
   extractDiagnostics,
   numOrNull,
@@ -325,7 +327,7 @@ function buildNetworkFromRawUxml(doc: ParsedUxmlDocument, fileName: string): Uxm
     throw new Error("UXML contained no valid geometry anchors.");
   }
   if (!nodes.some((n) => n.kind === "anchor")) {
-    nodes[0].kind = "anchor";
+    diagnostics.push({ severity: "warning", code: "NO_SOURCE_ANCHOR", message: "No explicit anchor in UXML source; no restraint was invented." });
   }
 
   const name = strVal(doc.header.modelId || fileName.replace(/\.(uxml|xml)$/i, "") || "Imported UXML");
@@ -370,5 +372,7 @@ export function parseUxmlToPipingNetwork(xmlText: string, fileName = "Imported U
     return parsePipingSystemXml(root, fileName);
   }
   const parsed = decodeRawUxml(root);
-  return buildNetworkFromRawUxml(parsed, fileName);
+  return parsed.adapter.schema === AUTHORED_UXML_SCHEMA
+    ? parseAuthoredNetworkV2(parsed, fileName)
+    : buildNetworkFromRawUxml(parsed, fileName);
 }

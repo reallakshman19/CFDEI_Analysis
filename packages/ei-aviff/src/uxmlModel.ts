@@ -1,6 +1,7 @@
 import type { UxmlAxisContract, UxmlDiagnostic, Vec3 } from "@g3d/core-contracts";
 
 export const UXML_SCHEMA = "uxml-topology-v1";
+export const AUTHORED_UXML_SCHEMA = "CFDEI-piping-authoring/2";
 export const UXML_PROFILE = "UXML-TOPOLOGY-FULL";
 export const MAX_UXML_BYTES = 16 * 1024 * 1024;
 
