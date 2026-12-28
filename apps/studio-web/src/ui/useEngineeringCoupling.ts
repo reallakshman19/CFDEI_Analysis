@@ -1,7 +1,8 @@
 import {
   applyAcousticForcesToPipeStress,
   applySurgeThrustsToPipeStress,
-  buildPipeStressFromEiNetwork,
+  reviewNetworkForPipeStress,
+  type PipeStressReviewInput,
   buildTeeSubmodelFromEiNode,
   type AcousticNetworkResult,
   type AcousticNetworkSpec,
@@ -72,19 +73,13 @@ export function handoffEiNodeToTeeSubmodel(
 
 export function handoffEiNetworkToPipeStress(
   doc: Generic3dDocument,
-  network: PipingNetworkSpec
-): string {
-  const { pipeStressSpec, link, couplingLinks } = buildPipeStressFromEiNetwork(
-    network,
-    110,
-    doc.engineering?.couplingLinks
-  );
-  commitEngineeringPatch(
-    doc,
-    { pipingNetwork: network, pipeStressSpec, couplingLinks },
-    `Couple EI -> B31.3 Stress (${network.name})`
-  );
-  return link.summary;
+  network: PipingNetworkSpec,
+  reviewed: PipeStressReviewInput
+): { ok: boolean; message: string } {
+  const result = reviewNetworkForPipeStress(network, reviewed);
+  if (!result.spec) return { ok: false, message: `Pipe Stress HOLD: ${result.issues.length} unresolved review issues.` };
+  commitEngineeringPatch(doc, { pipingNetwork: network, pipeStressSpec: result.spec }, `Reviewed EI -> B31.3 Stress (${network.name})`);
+  return { ok: true, message: `Transferred ${result.spec.elements.length} reviewed members and ${result.spec.supports.length} exact restraint records. Candidate only.` };
 }
 
 export function handoffAcousticForcesToPipeStress(

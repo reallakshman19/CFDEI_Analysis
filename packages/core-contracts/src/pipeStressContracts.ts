@@ -40,6 +40,7 @@ export interface OccasionalNodalForceSpec {
 
 export interface NonlinearPipeStressSpec {
   name?: string;
+  reviewedSource?: { networkId: string; nodeIds: string[]; supportRecordIds: string[] };
   nodesM: Vec3[];
   elements: PipeStressElementSpec[];
   supports: NonlinearPipeSupportSpec[];
@@ -128,4 +129,5 @@ export interface PipeStressPort {
   parseCaesarCii(ciiText: string, name?: string): NonlinearPipeStressSpec;
   solvePipeStressFastTs(spec: NonlinearPipeStressSpec): NonlinearPipeStressResult;
   solvePipeStressWasm(spec: NonlinearPipeStressSpec): Promise<NonlinearPipeStressResult>;
+  cancelPipeStressWasm?(): void;
 }

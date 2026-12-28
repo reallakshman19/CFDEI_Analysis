@@ -61,7 +61,7 @@ export function solveDenseSymmetricLinear(n: number, aFlat: Float64Array, b: Flo
       const v = Math.abs(A[r * n + col]);
       if (v > maxV) { maxV = v; piv = r; }
     }
-    if (maxV < 1e-18) A[col * n + col] += 1e-6;
+    if (!Number.isFinite(maxV) || maxV < 1e-18) throw new Error("Pipe stress HOLD: singular stiffness matrix.");
     else if (piv !== col) {
       for (let c = col; c < n; c += 1) {
         const tmp = A[col * n + c]; A[col * n + c] = A[piv * n + c]; A[piv * n + c] = tmp;

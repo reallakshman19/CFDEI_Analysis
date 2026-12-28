@@ -72,7 +72,12 @@ function buildNetworkFromRawUxml(doc: ParsedUxmlDocument, fileName: string): Uxm
       continue;
     }
     const aId = strVal(p.anchorId), bId = strVal(q.anchorId);
-    if (anchorById.has(aId) && anchorById.has(bId)) unite(aId, bId);
+    if (strVal(q.connectsTo) !== strVal(p.id)) diagnostics.push({ severity: "warning", code: "STRUCTURAL_ONE_WAY_PORT", recordId: strVal(p.id), message: "Reciprocal connectivity not confirmed; structural review required." });
+    if (anchorById.has(aId) && anchorById.has(bId)) {
+      const a = anchorById.get(aId)!.pt, b = anchorById.get(bId)!.pt;
+      if (Math.hypot(a.x-b.x,a.y-b.y,a.z-b.z)>SNAP_MM) diagnostics.push({ severity: "warning", code: "STRUCTURAL_PORT_OFFSET", recordId: strVal(p.id), message: "Connected ports have inconsistent coordinates; structural review required." });
+      unite(aId, bId);
+    }
   }
 
   const allAnchors = [...anchorById.values()];
@@ -80,11 +85,14 @@ function buildNetworkFromRawUxml(doc: ParsedUxmlDocument, fileName: string): Uxm
     for (let j = i + 1; j < allAnchors.length; j += 1) {
       const A = allAnchors[i], B = allAnchors[j];
       if (Math.hypot(A.pt.x - B.pt.x, A.pt.y - B.pt.y, A.pt.z - B.pt.z) <= SNAP_MM) {
+        if (find(A.id) !== find(B.id) && A.compId !== B.compId) diagnostics.push({ severity: "warning", code: "STRUCTURAL_COINCIDENT_JOIN", recordId: A.id, message: `Graphical proximity join ${A.id} ↔ ${B.id} lacks proven reciprocal connection; structural review required.` });
         unite(A.id, B.id);
       }
     }
   }
 
+  const anchorsByRoot = new Map<string, string[]>();
+  for (const id of anchorById.keys()) { const k=find(id); const a=anchorsByRoot.get(k)??[]; a.push(id); anchorsByRoot.set(k,a); }
   const nodes: PipingNodeSpec[] = [];
   const nodeByRoot = new Map<string, PipingNodeSpec>();
   const ensureNodeForAnchor = (anchorId: string, kindHint: PipingNodeKind = "free", labelHint?: string): PipingNodeSpec => {
@@ -100,6 +108,7 @@ function buildNetworkFromRawUxml(doc: ParsedUxmlDocument, fileName: string): Uxm
       id: `uxml_n_${nodes.length + 1}`,
       label: labelHint || a?.compId || `J-${nodes.length + 1}`,
       positionM: pos,
+      sourceAnchorIds: anchorsByRoot.get(root),
       kind: kindHint,
     };
     nodes.push(created);
@@ -128,7 +137,7 @@ function buildNetworkFromRawUxml(doc: ParsedUxmlDocument, fileName: string): Uxm
     const hostSegId = strVal(host.segmentId);
     const stationMm = numOrNull(host.stationMm)!;
     const supComp = compMap.get(supId);
-    const supRecords = extractUxmlSupportRecords(sup, supComp, supId, doc.axes.storedUp);
+    const supRecords = extractUxmlSupportRecords(sup, supComp, supId, doc.axes.storedUp).map(r => ({ ...r, hostSegmentId: hostSegId, sourceAttrs: { ...r.sourceAttrs, sourceSupportAnchorId: strVal(sup.supportAnchorId), stationMm } }));
     const list = hostStationsBySeg.get(hostSegId) ?? [];
     list.push({ id: supId, kind: nKind, stationMm, label: `${supId} (${kindUpper || "SUP"})`, extra: { supports: supRecords } });
     hostStationsBySeg.set(hostSegId, list);
@@ -157,7 +166,7 @@ function buildNetworkFromRawUxml(doc: ParsedUxmlDocument, fileName: string): Uxm
   const segments: PipingSegmentSpec[] = [];
   let visualElbowCount = 0;
 
-  const pushSeg = (comp: RawRecord, aNode: PipingNodeSpec, bNode: PipingNodeSpec, suffixLabel = "") => {
+  const pushSeg = (comp: RawRecord, aNode: PipingNodeSpec, bNode: PipingNodeSpec, suffixLabel = "", sourceBinding?: PipingSegmentSpec["sourceBinding"]) => {
     if (aNode.id === bNode.id) return;
     const compId = strVal(comp.id);
     const sec = resolveSectionMm(comp);
@@ -183,6 +192,7 @@ function buildNetworkFromRawUxml(doc: ParsedUxmlDocument, fileName: string): Uxm
       label: suffixLabel ? `${baseLabel} ${suffixLabel}` : baseLabel,
       startNodeId: aNode.id,
       endNodeId: bNode.id,
+      sourceBinding,
       npsLabel: sec.npsLabel,
       schedule: sec.schedule,
       outerDiameterMm: Number(sec.odMm.toFixed(2)),
@@ -230,6 +240,7 @@ function buildNetworkFromRawUxml(doc: ParsedUxmlDocument, fileName: string): Uxm
     const stations = [...(hostStationsBySeg.get(strVal(s.id)) ?? [])].sort((x, y) => x.stationMm - y.stationMm);
     if (sType === "PIPE_AXIS" && stations.length > 0 && totalMm > 1) {
       let prevNode = startNode;
+      let prevStationMm = 0;
       let splitIdx = 1;
       for (const st of stations) {
         if (st.stationMm <= SNAP_MM) {
@@ -256,12 +267,12 @@ function buildNetworkFromRawUxml(doc: ParsedUxmlDocument, fileName: string): Uxm
           ...st.extra,
         };
         nodes.push(stNode);
-        pushSeg(comp, prevNode, stNode, `[${splitIdx++}]`);
-        prevNode = stNode;
+        pushSeg(comp, prevNode, stNode, `[${splitIdx++}]`, {componentId:compId, segmentId:strVal(s.id), startAnchorId:startA, endAnchorId:endA, startStationMm:prevStationMm, endStationMm:st.stationMm});
+        prevNode = stNode; prevStationMm = st.stationMm;
       }
-      pushSeg(comp, prevNode, endNode, splitIdx > 1 ? `[${splitIdx}]` : "");
+      pushSeg(comp, prevNode, endNode, splitIdx > 1 ? `[${splitIdx}]` : "", {componentId:compId,segmentId:strVal(s.id),startAnchorId:startA,endAnchorId:endA,startStationMm:prevStationMm,endStationMm:totalMm});
     } else {
-      pushSeg(comp, startNode, endNode);
+      pushSeg(comp, startNode, endNode, "", {componentId:compId,segmentId:strVal(s.id),startAnchorId:startA,endAnchorId:endA,startStationMm:0,endStationMm:totalMm});
     }
   }
 
@@ -299,7 +310,7 @@ function buildNetworkFromRawUxml(doc: ParsedUxmlDocument, fileName: string): Uxm
       for (const aId of Array.isArray(c.anchorIds) ? (c.anchorIds as unknown[]).map(strVal) : []) {
         if (aId === cpAnchor || !anchorById.has(aId)) continue;
         const legEnd = ensureNodeForAnchor(aId, "free");
-        pushSeg(c, cpNode, legEnd);
+        pushSeg(c, cpNode, legEnd, "", {componentId:strVal(c.id),segmentId:`tee-leg:${cpAnchor}:${aId}`,startAnchorId:cpAnchor,endAnchorId:aId});
       }
     }
 
@@ -342,6 +353,7 @@ function buildNetworkFromRawUxml(doc: ParsedUxmlDocument, fileName: string): Uxm
     throw new Error("UXML contained no valid geometry anchors.");
   }
   if (!nodes.some((n) => n.kind === "anchor")) {
+    diagnostics.push({ severity: "warning", code: "STRUCTURAL_GRAPHIC_ANCHOR", recordId: nodes[0].id, message: "Graphic fallback anchor is not a source restraint; structural review required." });
     nodes[0].kind = "anchor";
   }
 

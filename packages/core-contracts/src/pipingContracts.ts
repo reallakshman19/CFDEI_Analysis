@@ -153,6 +153,7 @@ export interface PipingNodeSpec {
   id: string;
   label: string;
   positionM: Vec3;
+  sourceAnchorIds?: string[];
   kind: PipingNodeKind;
   supportClass?: PipingSupportClass;
   weldType?: BranchWeldType;
@@ -173,6 +174,7 @@ export interface PipingSegmentSpec {
   label: string;
   startNodeId: string;
   endNodeId: string;
+  sourceBinding?: { componentId: string; segmentId: string; startAnchorId: string; endAnchorId: string; startStationMm?: number; endStationMm?: number };
   npsLabel: string;
   schedule: string;
   outerDiameterMm: number;

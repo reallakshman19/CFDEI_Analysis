@@ -219,7 +219,8 @@ function mapSingleUxmlRestraint(id: string, r: RawRecord, fallbackKind: string, 
     family: rawKind,
     axis: mappedDir.axis,
     sign: mappedDir.sign,
-    gapMm: gapNum !== null && gapNum > 0 ? gapNum : undefined,
+    gapMm: gapNum !== null && gapNum >= 0 ? gapNum : undefined,
+    sourceAttrs: { ...r },
     springResolved: springRate !== null && springRate > 0 ? true : undefined,
   };
 }

@@ -1,0 +1,56 @@
+import type { NonlinearPipeStressResult, NonlinearPipeStressSpec, PipeFittingKind, Vec3 } from "@g3d/core-contracts";
+import { validatePipeStressSpec } from "./pipeStressValidation";
+
+/** Separate candidate single-thread Rust artifact. Other FEA entry points retain the existing threaded binary. */
+export async function solvePipeStressWasmCandidate(spec: NonlinearPipeStressSpec): Promise<NonlinearPipeStressResult> {
+    validatePipeStressSpec(spec);
+    const wasm = await import("./wasm-pkg-seq/fea_kernel_rs.js");
+    await wasm.default();
+    const raw = wasm.run_nonlinear_pipe_stress_wasm({
+      nodes_m: spec.nodesM,
+      elements: spec.elements.map((e) => ({
+        id: e.id, start_node: e.startNode, end_node: e.endNode,
+        outer_diameter_mm: e.outerDiameterMm, wall_thickness_mm: e.wallThicknessMm,
+        corrosion_allowance_mm: e.corrosionAllowanceMm ?? null, fitting_kind: e.fittingKind,
+        bend_radius_m: e.bendRadiusM ?? null, pad_thickness_mm: e.padThicknessMm ?? null,
+        branch_od_mm: e.branchOdMm ?? null, branch_wall_mm: e.branchWallMm ?? null,
+        pressure_pa: e.pressurePa, delta_temp_c: e.deltaTempC,
+        fluid_density_kg_m3: e.fluidDensityKgM3, insulation_mass_kg_m: e.insulationMassKgM ?? 0,
+      })),
+      supports: spec.supports.map((s) =>
+        s.kind === "anchor" ? { kind: "anchor", node_index: s.nodeIndex }
+        : s.kind === "rest_y" ? { kind: "rest_y", node_index: s.nodeIndex, gap_m: s.gapM, friction_mu: s.frictionMu, stiffness_n_m: s.stiffnessNm ?? null }
+        : s.kind === "guide_gap" ? { kind: "guide_gap", node_index: s.nodeIndex, direction: s.direction, gap_m: s.gapM, stiffness_n_m: s.stiffnessNm ?? null }
+        : s.kind === "limit_stop" ? { kind: "limit_stop", node_index: s.nodeIndex, direction: s.direction, pos_gap_m: s.posGapM, neg_gap_m: s.negGapM ?? null, stiffness_n_m: s.stiffnessNm ?? null }
+        : { kind: "spring_hanger", node_index: s.nodeIndex, cold_load_n: s.coldLoadN, spring_rate_n_m: s.springRateNm }
+      ),
+      occasional_forces: (spec.occasionalForces ?? []).map((f) => ({ node_index: f.nodeIndex, force_n: f.forceN })),
+      youngs_modulus_pa: spec.youngsModulusPa, poissons_ratio: spec.poissonsRatio,
+      metal_density_kg_m3: spec.metalDensityKgM3, thermal_alpha_per_k: spec.thermalAlphaPerK,
+      allowable_sc_pa: spec.allowableScPa, allowable_sh_pa: spec.allowableShPa,
+      cyclic_factor_f: spec.cyclicFactorF ?? 1.0, use_liberal_allowable: spec.useLiberalAllowable !== false,
+      num_modes: spec.numModes ?? 4, seismic_accel_g: spec.seismicAccelG ?? null, extra_thermal_scale_cases: spec.extraThermalScaleCases ?? null,
+    });
+    if (!raw.sus_converged || !raw.ope_converged || !raw.occ_converged) throw new Error("Pipe stress HOLD: WASM did not converge all required cases.");
+    return {
+      dofCount: raw.dof_count, susConverged: Boolean(raw.sus_converged), opeConverged: Boolean(raw.ope_converged),
+      occConverged: Boolean(raw.occ_converged), maxSusRatio: raw.max_sus_ratio, maxExpRatio: raw.max_exp_ratio,
+      maxOccRatio: raw.max_occ_ratio, passesB313: Boolean(raw.sus_converged && raw.ope_converged && raw.occ_converged && raw.passes_b313),
+      liftedSupportCountOpe: raw.lifted_support_count_ope, maxOpeDispMm: raw.max_ope_disp_mm,
+      coldModesHz: raw.cold_modes_hz ?? [], hotOperatingModesHz: raw.hot_operating_modes_hz ?? [],
+      supportReactions: (raw.support_reactions ?? []).map((r: Record<string, unknown>) => ({
+        supportIndex: r.support_index as number, nodeIndex: r.node_index as number, kind: r.kind as string,
+        susStatus: r.sus_status as string, opeStatus: r.ope_status as string,
+        susReactionN: r.sus_reaction_n as Vec3, opeReactionN: r.ope_reaction_n as Vec3, opeMomentNm: (r.ope_moment_nm ?? [0, 0, 0]) as Vec3,
+        opeFrictionN: r.ope_friction_n as number, opeDispMm: r.ope_disp_mm as Vec3,
+      })),
+      elementStresses: (raw.element_stresses ?? []).map((e: Record<string, unknown>) => ({
+        elementId: e.element_id as string, fittingKind: e.fitting_kind as PipeFittingKind,
+        flexibilityK: e.flexibility_k as number, sifIi: e.sif_ii as number, sifIo: e.sif_io as number,
+        susStressMpa: e.sus_stress_mpa as number, susAllowableMpa: e.sus_allowable_mpa as number, susRatio: e.sus_ratio as number,
+        expStressMpa: e.exp_stress_mpa as number, expAllowableMpa: e.exp_allowable_mpa as number, expRatio: e.exp_ratio as number,
+        occStressMpa: e.occ_stress_mpa as number, occAllowableMpa: e.occ_allowable_mpa as number, occRatio: e.occ_ratio as number,
+      })),
+      opeDispM: raw.ope_disp_m ?? [],
+    };
+}

@@ -318,7 +318,7 @@ export function App({
               onSelectModeIndex={(idx) => { setActiveModeIndex(idx); if (activeMesh && activeModal) showModalMode(activeMesh, activeModal, idx); }}
               onSetPipingSel={setPipingSel} onSetPipingNet={setPipingNet} onNewBlankPiping={newBlankPiping}
               onTriggerPcfImport={() => pcfInputRef.current?.click()} onTriggerEitImport={() => eitInputRef.current?.click()} onTriggerUxmlImport={() => uxmlInputRef.current?.click()} onTriggerJsonNetImport={() => jsonNetInputRef.current?.click()}
-              onPushPipingToStress={() => { setStatus(handoffEiNetworkToPipeStress(doc, pipingNet)); setModal("pipeStress", true); }}
+              onPushPipingToStress={(review) => { const receipt = handoffEiNetworkToPipeStress(doc, pipingNet, review); setStatus(receipt.message); if (receipt.ok) setModal("pipeStress", true); }}
               onFitViewport={() => setTimeout(() => viewportRef.current?.fitToScene(), 50)}
             />
           </aside>

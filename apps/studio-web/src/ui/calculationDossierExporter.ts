@@ -100,9 +100,9 @@ export function buildComplianceMatrix(input: CalculationDossierInput): DossierCo
     rows.push({
       module: "3D Nonlinear Pipe Stress",
       standard: "ASME B31.3 / B31J",
-      governingMetric: `Peak Util = ${peakPct.toFixed(1)}% (Lifted Shoes: ${ps.liftedSupportCountOpe})`,
+      governingMetric: ps.susConverged && ps.opeConverged && ps.occConverged ? `Candidate peak util = ${peakPct.toFixed(1)}% (Lifted Shoes: ${ps.liftedSupportCountOpe}); not qualified` : "HOLD: unconverged; no accepted utilization",
       limitText: "SUS / EXP / OCC ≤ 100%",
-      status: ps.passesB313 ? "PASS" : "FAIL",
+      status: ps.susConverged && ps.opeConverged && ps.occConverged ? "REVIEW" : "NOT_RUN",
     });
   } else {
     rows.push({ module: "3D Nonlinear Pipe Stress", standard: "ASME B31.3 / B31J", governingMetric: "Not Evaluated", limitText: "≤ 100%", status: "NOT_RUN" });

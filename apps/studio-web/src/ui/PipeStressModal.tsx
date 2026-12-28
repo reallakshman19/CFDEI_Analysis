@@ -118,12 +118,13 @@ export function PipeStressModal({ open, pipeStressPort, savedSpec, unitSystem = 
   useEffect(() => { setMatGradeId(asmeMaterialId); }, [asmeMaterialId]);
   const evalAsme = useMemo(() => evaluateAsmeMaterialAtTemp(matGradeId, 20 + deltaTempC), [matGradeId, deltaTempC]);
 
-  const [wasmRes, setWasmRes] = useState<NonlinearPipeStressResult | null>(null);
+  const [wasmRes, setWasmRes] = useState<{ specKey: string; result: NonlinearPipeStressResult } | null>(null);
   const [busy, setBusy] = useState(false);
   const [errText, setErrText] = useState<string | null>(null);
 
   const activeSpec = useMemo(() => {
     const base = customSpec ?? buildPipeStressPreset(preset, deltaTempC, pressureBar, frictionMu, guideGapMm, occForceKn);
+    if (base.reviewedSource) return base;
     return {
       ...base,
       youngsModulusPa: evalAsme.youngsModulusPa,
@@ -135,13 +136,16 @@ export function PipeStressModal({ open, pipeStressPort, savedSpec, unitSystem = 
     };
   }, [customSpec, preset, deltaTempC, pressureBar, frictionMu, guideGapMm, occForceKn, evalAsme]);
 
-  const liveRes = useMemo(() => {
-    if (!pipeStressPort) return null;
-    try { return pipeStressPort.solvePipeStressFastTs(activeSpec); }
-    catch { return null; }
+  const specKey = JSON.stringify(activeSpec);
+  useEffect(() => () => { pipeStressPort?.cancelPipeStressWasm?.(); }, [pipeStressPort, specKey]);
+  const live = useMemo(() => {
+    if (!pipeStressPort) return { result: null, error: null };
+    try { return { result: pipeStressPort.solvePipeStressFastTs(activeSpec), error: null }; }
+    catch (e) { return { result: null, error: e instanceof Error ? e.message : String(e) }; }
   }, [pipeStressPort, activeSpec]);
-
-  const shown = wasmRes ?? liveRes;
+  const validWasm = wasmRes?.specKey === specKey ? wasmRes.result : null;
+  const currentResult = validWasm ?? live.result;
+  const shown = currentResult?.susConverged && currentResult.opeConverged && currentResult.occConverged ? currentResult : null;
   const nozzleEval = useMemo(() => {
     if (!shown) return null;
     const anc = shown.supportReactions.find((s) => s.opeStatus === "ANCHORED") ?? shown.supportReactions[0];
@@ -163,7 +167,7 @@ export function PipeStressModal({ open, pipeStressPort, savedSpec, unitSystem = 
   const handleVerifyWasm = async () => {
     if (!pipeStressPort) return;
     setBusy(true); setErrText(null);
-    try { setWasmRes(await pipeStressPort.solvePipeStressWasm(activeSpec)); }
+    try { setWasmRes({ specKey, result: await pipeStressPort.solvePipeStressWasm(activeSpec) }); }
     catch (err) { setErrText(err instanceof Error ? err.message : String(err)); }
     finally { setBusy(false); }
   };
@@ -201,14 +205,14 @@ export function PipeStressModal({ open, pipeStressPort, savedSpec, unitSystem = 
               <option value="expansion_loop_guide">3D Expansion Loop + Bilateral Gap Guides</option>
             </select>
 
-            <div className="space-y-1">
+            {customSpec?.reviewedSource ? <div className="rounded border border-sky-700 p-2 text-sky-200">Reviewed source material locked: E={fmtModulus(activeSpec.youngsModulusPa, unitSystem, 1)} · Sc={fmtStress(activeSpec.allowableScPa, unitSystem, 1)} · Sh={fmtStress(activeSpec.allowableShPa, unitSystem, 1)} · α={(activeSpec.thermalAlphaPerK*1e6).toFixed(2)}µ. Return to source review to change.</div> : <div className="space-y-1">
               <select value={matGradeId} onChange={(e) => { setMatGradeId(e.target.value); setWasmRes(null); }} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono text-[11px] text-emerald-300">
                 {ASME_MATERIALS_DB.map((g) => <option key={g.id} value={g.id}>{g.specName} (ASME II-D)</option>)}
               </select>
               <div className="font-mono text-[10px] text-slate-400">
                 E(T)={fmtModulus(evalAsme.youngsModulusPa, unitSystem, 1)} · S_h(T)={fmtStress(evalAsme.b313HotShPa, unitSystem, 1)} · α={(evalAsme.alphaMeanPerK * 1e6).toFixed(1)}µ
               </div>
-            </div>
+            </div>}
             {!customSpec && (
               <div className="grid grid-cols-2 gap-1.5">
                 <label className="space-y-0.5"><span className="text-slate-400">Thermal ΔT (°C)</span>
@@ -232,7 +236,7 @@ export function PipeStressModal({ open, pipeStressPort, savedSpec, unitSystem = 
                   <tbody className="text-slate-300">
                     {shown.supportReactions.map((s) => (
                       <tr key={s.supportIndex}>
-                        <td>N{s.nodeIndex}</td>
+                        <td>{activeSpec.reviewedSource?.nodeIds[s.nodeIndex] ?? `N${s.nodeIndex}`}</td>
                         <td className="truncate">{s.kind.split(" ")[0]}</td>
                         <td className={s.opeStatus === "LIFT_OFF" ? "font-bold text-rose-400" : s.opeStatus === "SLIDING" ? "text-amber-300" : "text-emerald-300"}>{s.opeStatus}</td>
                         <td>{(s.opeReactionN[1] / 1000).toFixed(1)}</td>
@@ -260,6 +264,8 @@ export function PipeStressModal({ open, pipeStressPort, savedSpec, unitSystem = 
               className="w-full rounded bg-amber-600 py-2 font-semibold text-white hover:bg-amber-500 disabled:opacity-40">
               {busy ? "Solving Nonlinear B31.3 in Rust WASM..." : "Verify Full Nonlinear System in Rust WASM"}
             </button>
+            {live.error && !validWasm && <div role="alert" className="rounded border border-rose-800 bg-rose-950 p-2">{live.error}</div>}
+            {currentResult && !shown && <div role="alert" className="rounded border border-rose-800 bg-rose-950 p-2">HOLD: one or more cases did not converge. Physical results withheld.</div>}
             {errText && <div className="rounded border border-rose-800 bg-rose-950/60 p-2 font-mono text-[10px] text-rose-200">{errText}</div>}
           </div>
 
@@ -268,10 +274,10 @@ export function PipeStressModal({ open, pipeStressPort, savedSpec, unitSystem = 
               <>
                 <div className="flex items-center justify-between">
                   <span className="font-semibold text-slate-200">
-                    ASME B31.3 Code Check ({shown.dofCount} DOFs · Lifted Shoes: {shown.liftedSupportCountOpe} {wasmRes ? "· Rust WASM" : "· Live"})
+                    ASME B31.3 Code Check ({shown.dofCount} DOFs · Lifted Shoes: {shown.liftedSupportCountOpe} {validWasm ? "· Rust WASM" : "· Live"})
                   </span>
                   <span className={`rounded px-2 py-0.5 font-mono text-[11px] font-bold ${shown.passesB313 ? "bg-emerald-950 text-emerald-300" : "bg-rose-950 text-rose-300"}`}>
-                    {shown.passesB313 ? "PASS ASME B31.3" : "EXCEEDS B31.3 LIMIT"}
+                    {shown.passesB313 ? "Candidate ratios within limits" : "Candidate ratio exceeds limit"}
                   </span>
                 </div>
 
@@ -292,7 +298,7 @@ export function PipeStressModal({ open, pipeStressPort, savedSpec, unitSystem = 
                 {nozzleEval && (
                   <div className={`rounded border p-2 font-mono text-[10px] ${nozzleEval.passes ? "border-emerald-800 bg-emerald-950/30 text-emerald-200" : "border-rose-800 bg-rose-950/40 text-rose-200"}`}>
                     <div className="mb-1 flex items-center justify-between gap-2">
-                      <strong>Equipment Nozzle Check (Anchor N0): {nozzleEval.passes ? "PASS" : "FAIL"} ({(nozzleEval.utilizationRatio * 100).toFixed(0)}%)</strong>
+                      <strong>Illustrative nozzle check (first anchor): {nozzleEval.passes ? "Within candidate limit" : "Exceeds candidate limit"} ({(nozzleEval.utilizationRatio * 100).toFixed(0)}%)</strong>
                       <div className="flex gap-1">
                         <select value={nozzleStd} onChange={(e) => setNozzleStd(e.target.value as EquipmentNozzleStandard)} className="rounded border border-slate-700 bg-slate-950 px-1 py-0.5 text-[10px] text-slate-200">
                           <option value="API_610">API 610 Pump</option>

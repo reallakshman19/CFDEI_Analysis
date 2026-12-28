@@ -8,7 +8,7 @@ import {
   type MaterialSpec,
   type ModalResultPayload,
   type PipeScheduleInfo,
-  type PipingNetworkSpec,
+  type PipingNetworkSpec, type PipeStressReviewInput,
   type PipingNodeSpec,
   type PipingScreeningReport,
   type PipingSegmentSpec,
@@ -60,7 +60,7 @@ export interface StudioLeftSidebarProps {
   onTriggerEitImport?: () => void;
   onTriggerUxmlImport?: () => void;
   onTriggerJsonNetImport: () => void;
-  onPushPipingToStress: () => void;
+  onPushPipingToStress: (review: PipeStressReviewInput) => void;
   onFitViewport: () => void;
 }
 

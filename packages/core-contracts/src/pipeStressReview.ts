@@ -1,0 +1,119 @@
+import type { NonlinearPipeStressSpec, NonlinearPipeSupportSpec, PipeStressElementSpec } from "./pipeStressContracts";
+import type { Vec3 } from "./math3d";
+import type { PipingNetworkSpec, PipingSupportRecordSpec } from "./pipingContracts";
+
+/** Owner-reviewed inputs; no value in this contract is derived from a glyph or demo default. */
+export type ReviewedPipeMaterial = Pick<NonlinearPipeStressSpec,
+  "youngsModulusPa" | "poissonsRatio" | "metalDensityKgM3" | "thermalAlphaPerK" |
+  "allowableScPa" | "allowableShPa" | "cyclicFactorF" | "useLiberalAllowable">;
+export type ReviewedPipeOperating = Pick<PipeStressElementSpec, "pressurePa" | "deltaTempC" |
+  "fluidDensityKgM3" | "insulationMassKgM" | "corrosionAllowanceMm">;
+export interface PipeStressReviewInput {
+  material: ReviewedPipeMaterial;
+  operatingBySegment: Record<string, ReviewedPipeOperating>;
+  /** Exact source restraint ID. A record's law is reviewed individually, never by node type. */
+  supportsByRecord: Record<string, NonlinearPipeSupportSpec>;
+}
+export interface PipeStressReviewIssue {
+  code: string; entity: "node" | "segment" | "support" | "model"; id: string; message: string;
+}
+export interface PipeStressReview {
+  issues: PipeStressReviewIssue[];
+  spec: NonlinearPipeStressSpec | null;
+  nodeIds: string[];
+  supportRecordIds: string[];
+}
+const number = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
+const nonnegative = (v: unknown): v is number => number(v) && v >= 0;
+const positive = (v: unknown): v is number => number(v) && v > 0;
+const vec = (v: unknown): v is Vec3 => Array.isArray(v) && v.length === 3 && v.every(number);
+
+/** Bounded, source-faithful first gate. Complex source fittings remain explicit HOLD until physical models exist. */
+export function reviewNetworkForPipeStress(network: PipingNetworkSpec, review?: PipeStressReviewInput): PipeStressReview {
+  const issues: PipeStressReviewIssue[] = [];
+  const add = (code: string, entity: PipeStressReviewIssue["entity"], id: string, message: string) => issues.push({ code, entity, id, message });
+  for (const d of network.uxmlMeta?.diagnostics ?? []) if (d.code.startsWith("STRUCTURAL_") || ["DANGLING_PORT", "UNRESOLVED_SUPPORT", "VISUAL_CORNER_ONLY"].includes(d.code))
+    add("SOURCE_TOPOLOGY", "model", d.recordId ?? network.id, d.message);
+  if (network.uxmlMeta?.profile === "XML-ELBOW-TOPOLOGY") add("SOURCE_TOPOLOGY", "model", network.id, "Legacy graphical elbow topology is not a source-authoritative structural model.");
+  const idx = new Map<string, number>();
+  const degree = network.nodes.map(() => 0);
+  const adjacency = network.nodes.map(() => [] as number[]);
+  const nodesM = network.nodes.map((n, i) => {
+    if (!n.id || idx.has(n.id)) add("NODE_ID", "node", n.id, "Duplicate or missing stable node ID.");
+    idx.set(n.id, i);
+    if (!vec(n.positionM)) add("NODE_COORD", "node", n.id, "Nonfinite source coordinates.");
+    return [...n.positionM] as Vec3;
+  });
+  const elements: PipeStressElementSpec[] = [];
+  const segIds = new Set<string>();
+  for (const seg of network.segments) {
+    if (!seg.id || segIds.has(seg.id)) add("SEGMENT_ID", "segment", seg.id, "Duplicate or missing stable segment ID.");
+    segIds.add(seg.id);
+    const startNode = idx.get(seg.startNodeId), endNode = idx.get(seg.endNodeId);
+    if (startNode === undefined || endNode === undefined || startNode === endNode) {
+      add("SEGMENT_PORT", "segment", seg.id, "Missing or identical end ports."); continue;
+    }
+    degree[startNode]++; degree[endNode]++;
+    adjacency[startNode].push(endNode); adjacency[endNode].push(startNode);
+    if (Math.hypot(...nodesM[startNode].map((v, j) => v - nodesM[endNode][j])) < 1e-6) add("ZERO_LENGTH", "segment", seg.id, "Zero-length physical member.");
+    if ((seg.componentClass ?? "PIPE") !== "PIPE") add("FITTING_MECHANICS", "segment", seg.id, "Physical fitting stiffness, mass and ports not represented by reviewed straight-beam method.");
+    if (!positive(seg.outerDiameterMm) || !positive(seg.wallThicknessMm) || 2 * seg.wallThicknessMm >= seg.outerDiameterMm) add("SECTION", "segment", seg.id, "Invalid pipe annulus.");
+    const op = review?.operatingBySegment[seg.id];
+    if (!op || !nonnegative(op.pressurePa) || !number(op.deltaTempC) || !nonnegative(op.fluidDensityKgM3) || !nonnegative(op.insulationMassKgM) || !nonnegative(op.corrosionAllowanceMm) || op.corrosionAllowanceMm >= seg.wallThicknessMm) {
+      add("OPERATING_REVIEW", "segment", seg.id, "Review pressure, ΔT, fluid density, insulation and corrosion explicitly.");
+    } else {
+      elements.push({ id: seg.id, startNode, endNode, fittingKind: "straight", outerDiameterMm: seg.outerDiameterMm, wallThicknessMm: seg.wallThicknessMm, ...op });
+    }
+  }
+  const supportRecordIds: string[] = [], supports: NonlinearPipeSupportSpec[] = [];
+  const recordIds = new Set<string>(), anchorIndices = new Set<number>();
+  network.nodes.forEach((n, nodeIndex) => {
+    if (!degree[nodeIndex]) add("ISOLATED_NODE", "node", n.id, "Node is outside the member graph. Review attachment/topology; do not auto-delete.");
+    if (["elbow", "tee", "reducer", "valve", "psv", "flange", "sbc", "dead_leg"].includes(n.kind))
+      add("NODE_FITTING", "node", n.id, "Node-resident fitting requires physical representation and review.");
+    if (["anchor", "guide"].includes(n.kind) && !(n.supports?.length)) add("SUPPORT_RECORD", "node", n.id, "Graphic support has no explicit restraint record.");
+    for (const r of n.supports ?? []) {
+      if (!r.id || recordIds.has(r.id)) add("SUPPORT_ID", "support", r.id, "Duplicate or missing restraint ID.");
+      recordIds.add(r.id);
+      supportRecordIds.push(r.id);
+      if (r.hostSegmentId && !network.segments.some(s => (s.id === r.hostSegmentId || s.sourceBinding?.segmentId === r.hostSegmentId) && (s.startNodeId === n.id || s.endNodeId === n.id))) {
+        add("SUPPORT_HOST", "support", r.id, "Support host/station not bound to a physical endpoint.");
+      }
+      const law = review?.supportsByRecord[r.id];
+      if (!law || law.nodeIndex !== nodeIndex || !validReviewedLaw(r, law)) {
+        add("SUPPORT_LAW", "support", r.id, "Review exact restraint family, direction, sign, gap, stiffness, friction and/or spring preload."); continue;
+      }
+      supports.push(structuredClone(law));
+      if (law.kind === "anchor") anchorIndices.add(nodeIndex);
+    }
+  });
+  for (const r of Object.keys(review?.supportsByRecord ?? {})) if (!recordIds.has(r)) add("EXTRA_SUPPORT", "support", r, "Reviewed support is not an actual source restraint.");
+  for (const r of Object.keys(review?.operatingBySegment ?? {})) if (!segIds.has(r)) add("EXTRA_OPERATING", "segment", r, "Reviewed member not present in network.");
+  const visited = new Set<number>();
+  for (let i = 0; i < degree.length; i++) {
+    if (visited.has(i) || !degree[i]) continue;
+    const group = [i]; visited.add(i);
+    for (let j = 0; j < group.length; j++) for (const n of adjacency[group[j]]) if (!visited.has(n)) { visited.add(n); group.push(n); }
+    if (!group.some(n => anchorIndices.has(n))) add("UNRESTRAINED_GROUP", "node", network.nodes[i].id, "Connected component has no reviewed anchor for bounded beam solve.");
+  }
+  if (network.nodes.length < 2 || network.segments.length < 1) add("EMPTY_MODEL", "model", network.id, "No physical model.");
+  const m = review?.material;
+  if (!m || !positive(m.youngsModulusPa) || !number(m.poissonsRatio) || m.poissonsRatio < 0 || m.poissonsRatio >= 0.5 ||
+      !positive(m.metalDensityKgM3) || !number(m.thermalAlphaPerK) || !positive(m.allowableScPa) || !positive(m.allowableShPa) ||
+      !positive(m.cyclicFactorF) || typeof m.useLiberalAllowable !== "boolean") add("MATERIAL_REVIEW", "model", network.id, "Review uniform material, allowables, cyclic factor and liberal allowable basis explicitly.");
+  const spec = issues.length === 0 && m ? { name: network.name, reviewedSource: { networkId: network.id, nodeIds: network.nodes.map(n => n.id), supportRecordIds }, nodesM, elements, supports, occasionalForces: [], ...m, numModes: 4 } : null;
+  return { issues, spec, nodeIds: network.nodes.map(n => n.id), supportRecordIds };
+}
+
+function validReviewedLaw(record: PipingSupportRecordSpec, law: NonlinearPipeSupportSpec): boolean {
+  const f = record.family.toUpperCase().replace(/[_ -]/g, "");
+  const axis = record.axis?.replace(/^[+-]/, "").toUpperCase();
+  const sign = record.sign || record.axis?.match(/^[+-]/)?.[0];
+  const aligned = (direction: Vec3) => !axis || ["X","Y","Z"].some((a,i) => a===axis && Math.abs(direction[i]) / Math.hypot(...direction) > 1-1e-8);
+  const sameGap = (g: number) => record.gapMm === undefined || Math.abs(g*1000-record.gapMm)<1e-8;
+  if (law.kind === "anchor") return f === "ANCHOR";
+  if (law.kind === "rest_y") return f === "REST" && (!axis || axis === "Y") && sign !== "-" && sameGap(law.gapM) && nonnegative(law.gapM) && nonnegative(law.frictionMu) && positive(law.stiffnessNm);
+  if (law.kind === "guide_gap") return f === "GUIDE" && !sign && sameGap(law.gapM) && vec(law.direction) && aligned(law.direction) && Math.hypot(...law.direction) > 0 && nonnegative(law.gapM) && positive(law.stiffnessNm);
+  if (law.kind === "limit_stop") return ["LINESTOP", "LIMITSTOP"].includes(f) && !sign && sameGap(law.posGapM) && vec(law.direction) && aligned(law.direction) && Math.hypot(...law.direction) > 0 && nonnegative(law.posGapM) && (law.negGapM === undefined || nonnegative(law.negGapM)) && positive(law.stiffnessNm);
+  return ["SPRING", "SPRINGHANGER", "SPRINGCAN"].includes(f) && (!axis || axis==="Y") && sign !== "-" && nonnegative(law.coldLoadN) && nonnegative(law.springRateNm);
+}

@@ -2315,3 +2315,31 @@ fn asme_b31j_branch_flexibility_multi_thermal_and_6dof_anchor_moments() {
     let m_anc = single_t.support_reactions[0].ope_moment_nm;
     assert!(m_anc[0].hypot(m_anc[1]).hypot(m_anc[2]) > 500.0);
 }
+
+#[test]
+fn nonlinear_pipe_gravity_fixed_end_recovery_independent_oracle() {
+    let mut cfg = NonlinearPipeStressConfig {
+        nodes_m: vec![[0.0,0.0,0.0],[8.0,0.0,0.0]],
+        elements: vec![PipeStressElementSpec {
+            id:"oracle".into(), start_node:0, end_node:1, outer_diameter_mm:219.1, wall_thickness_mm:8.18,
+            corrosion_allowance_mm:None, fitting_kind:PipeFittingKind::Straight, bend_radius_m:None, pad_thickness_mm:None,
+            branch_od_mm:None, branch_wall_mm:None, pressure_pa:0.0, delta_temp_c:0.0, fluid_density_kg_m3:0.0, insulation_mass_kg_m:Some(0.0)
+        }],
+        supports: vec![NonlinearPipeSupport::Anchor {node_index:0}], occasional_forces:vec![],
+        youngs_modulus_pa:200e9, poissons_ratio:0.3, metal_density_kg_m3:7850.0, thermal_alpha_per_k:12e-6,
+        allowable_sc_pa:138e6, allowable_sh_pa:138e6, cyclic_factor_f:Some(1.0), use_liberal_allowable:false,
+        num_modes:Some(2), seismic_accel_g:None, extra_thermal_scale_cases:None
+    };
+    let ro = 0.2191_f64/2.0;
+    let ri = ro - 0.00818;
+    let w = 7850.0 * std::f64::consts::PI * (ro*ro-ri*ri)*9.80665;
+    let z = std::f64::consts::PI/4.0*(ro.powi(4)-ri.powi(4))/ro;
+    let cantilever=solve_nonlinear_pipe_stress(&cfg).unwrap();
+    assert!((cantilever.element_stresses[0].sus_stress_mpa-w*64.0/2.0/z/1e6).abs()<1e-8);
+    assert!((cantilever.support_reactions[0].ope_moment_nm[2]-w*64.0/2.0).abs()<1e-6);
+    cfg.supports.push(NonlinearPipeSupport::Anchor{node_index:1});
+    cfg.allowable_sc_pa=1e6; cfg.allowable_sh_pa=1e6;
+    let fixed=solve_nonlinear_pipe_stress(&cfg).unwrap();
+    assert!((fixed.element_stresses[0].sus_stress_mpa-w*64.0/12.0/z/1e6).abs()<1e-8);
+    assert!(!fixed.passes_b313);
+}

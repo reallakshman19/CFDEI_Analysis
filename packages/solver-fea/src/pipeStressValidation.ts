@@ -1,0 +1,46 @@
+import type { NonlinearPipeStressSpec } from "@g3d/core-contracts";
+const n = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
+const pos = (v: unknown): v is number => n(v) && v > 0;
+const nonneg = (v: unknown): v is number => n(v) && v >= 0;
+const v3 = (v: unknown): v is [number, number, number] => Array.isArray(v) && v.length === 3 && v.every(n);
+/** Refuse invalid mechanical inputs rather than silently clamp or stabilize. */
+export function validatePipeStressSpec(s: NonlinearPipeStressSpec): void {
+  const fail = (reason: string): never => { throw new Error("Pipe stress HOLD: " + reason); };
+  if (s.nodesM.length < 2 || !s.elements.length || !s.nodesM.every(v3)) fail("invalid nodes or empty system.");
+  const idx = (i: number) => Number.isInteger(i) && i >= 0 && i < s.nodesM.length;
+  if (!pos(s.youngsModulusPa) || !n(s.poissonsRatio) || s.poissonsRatio < 0 || s.poissonsRatio >= .5 ||
+    !pos(s.metalDensityKgM3) || !n(s.thermalAlphaPerK) || !pos(s.allowableScPa) || !pos(s.allowableShPa) ||
+    (s.cyclicFactorF !== undefined && !pos(s.cyclicFactorF))) fail("invalid material or allowable.");
+  const adjacency = s.nodesM.map(() => [] as number[]), ids = new Set<string>();
+  for (const e of s.elements) {
+    if (!e.id || ids.has(e.id)) fail("duplicate or empty member ID: " + e.id);
+    ids.add(e.id);
+    if (!idx(e.startNode) || !idx(e.endNode) || e.startNode === e.endNode) fail("invalid member endpoints: " + e.id);
+    if (Math.hypot(...s.nodesM[e.startNode].map((x, i) => x - s.nodesM[e.endNode][i])) < 1e-6) fail("zero length: " + e.id);
+    adjacency[e.startNode].push(e.endNode); adjacency[e.endNode].push(e.startNode);
+    if (!pos(e.outerDiameterMm) || !pos(e.wallThicknessMm) || e.wallThicknessMm * 2 >= e.outerDiameterMm ||
+      !nonneg(e.corrosionAllowanceMm ?? 0) || (e.corrosionAllowanceMm ?? 0) >= e.wallThicknessMm ||
+      !nonneg(e.pressurePa) || !n(e.deltaTempC) || !nonneg(e.fluidDensityKgM3) || !nonneg(e.insulationMassKgM ?? 0)) fail("invalid member properties: " + e.id);
+  }
+  const anchors = new Set<number>();
+  for (const q of s.supports) {
+    if (!idx(q.nodeIndex)) fail("invalid support node index.");
+    if (q.kind === "anchor") { if (anchors.has(q.nodeIndex)) fail("duplicate anchor."); anchors.add(q.nodeIndex); continue; }
+    if (q.kind === "spring_hanger") { if (!nonneg(q.coldLoadN) || !nonneg(q.springRateNm)) fail("invalid spring preload/rate."); continue; }
+    if (q.stiffnessNm !== undefined && !pos(q.stiffnessNm)) fail("invalid restraint stiffness.");
+    if (q.kind === "rest_y") { if (!nonneg(q.gapM) || !nonneg(q.frictionMu)) fail("invalid rest gap/friction."); continue; }
+    if (!v3(q.direction) || Math.hypot(...q.direction) < 1e-12) fail("invalid restraint direction.");
+    if (q.kind === "guide_gap" ? !nonneg(q.gapM) : !nonneg(q.posGapM) || (q.negGapM !== undefined && !nonneg(q.negGapM))) fail("invalid directional gap.");
+  }
+  const seen = new Set<number>();
+  for (let i = 0; i < adjacency.length; i++) {
+    if (!adjacency[i].length) fail("isolated node " + i);
+    if (seen.has(i)) continue;
+    const group = [i]; seen.add(i);
+    for (let j = 0; j < group.length; j++) for (const k of adjacency[group[j]]) if (!seen.has(k)) { seen.add(k); group.push(k); }
+    if (!group.some(k => anchors.has(k))) fail("unanchored connected component " + i);
+  }
+  for (const f of s.occasionalForces ?? []) if (!idx(f.nodeIndex) || !v3(f.forceN)) fail("invalid occasional load.");
+  if (s.seismicAccelG && !v3(s.seismicAccelG)) fail("invalid seismic acceleration.");
+  if (s.extraThermalScaleCases?.some(x => !n(x))) fail("invalid thermal scale.");
+}

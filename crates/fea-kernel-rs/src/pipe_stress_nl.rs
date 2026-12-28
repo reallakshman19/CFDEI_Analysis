@@ -394,6 +394,7 @@ struct PreparedPipeElem {
     k_loc: [[f64; 12]; 12],
     k_glob: [[f64; 12]; 12],
     m_glob: [[f64; 12]; 12],
+    f_grav_loc: [f64; 12],
     f_grav_glob: [f64; 12],
     f_therm_loc: [f64; 12],
     f_therm_glob: [f64; 12],
@@ -406,13 +407,13 @@ fn build_prepared_elem(
     el: &PipeStressElementSpec,
 ) -> Result<PreparedPipeElem, String> {
     let (r3, len) = beam_frame(cfg.nodes_m[el.start_node], cfg.nodes_m[el.end_node])?;
-    let od = (el.outer_diameter_mm * 0.001).max(0.01);
-    let t_nom = (el.wall_thickness_mm * 0.001).clamp(0.001, od * 0.45);
-    let corr = (el.corrosion_allowance_mm.unwrap_or(0.0) * 0.001).clamp(0.0, t_nom * 0.5);
-    let t_eff = (t_nom - corr).max(0.0005);
+    let od = el.outer_diameter_mm * 0.001;
+    let t_nom = el.wall_thickness_mm * 0.001;
+    let corr = el.corrosion_allowance_mm.unwrap_or(0.0) * 0.001;
+    let t_eff = t_nom - corr;
     let ro = 0.5 * od;
-    let ri = (ro - t_nom).max(1e-4);
-    let ri_eff = (ro - t_eff).max(1e-4);
+    let ri = ro - t_nom;
+    let ri_eff = ro - t_eff;
 
     let a_metal = PI * (ro * ro - ri * ri);
     let a_fluid = PI * ri * ri;
@@ -511,6 +512,7 @@ fn build_prepared_elem(
         k_loc: kl,
         k_glob: rotate_12x12(&kl, &r3),
         m_glob: rotate_12x12(&ml, &r3),
+        f_grav_loc,
         f_grav_glob,
         f_therm_loc,
         f_therm_glob,
@@ -733,11 +735,50 @@ fn extract_linearized_modes(
     (0..k_out).map(|i| eigs[i].sqrt() / (2.0 * PI)).collect()
 }
 
+fn validate_pipe_config(cfg: &NonlinearPipeStressConfig) -> Result<(), String> {
+    let n = cfg.nodes_m.len();
+    let finite = |x:f64| x.is_finite();
+    let pos = |x:f64| x.is_finite() && x>0.0;
+    let nonneg = |x:f64| x.is_finite() && x>=0.0;
+    let invalid = |why:&str| Err(format!("Pipe stress HOLD: {why}"));
+    if n<2 || cfg.elements.is_empty() || !cfg.nodes_m.iter().flatten().all(|&x| finite(x)) { return invalid("invalid geometry"); }
+    if !pos(cfg.youngs_modulus_pa) || !nonneg(cfg.poissons_ratio) || cfg.poissons_ratio>=0.5 || !pos(cfg.metal_density_kg_m3) || !finite(cfg.thermal_alpha_per_k) || !pos(cfg.allowable_sc_pa) || !pos(cfg.allowable_sh_pa) || !pos(cfg.cyclic_factor_f.unwrap_or(1.0)) { return invalid("invalid material"); }
+    let mut adj=vec![Vec::<usize>::new();n]; let mut ids=std::collections::HashSet::new();
+    for e in &cfg.elements {
+        if e.id.is_empty() || !ids.insert(&e.id) || e.start_node>=n || e.end_node>=n || e.start_node==e.end_node { return invalid("invalid member identity/endpoints"); }
+        if !pos(e.outer_diameter_mm) || !pos(e.wall_thickness_mm) || 2.0*e.wall_thickness_mm>=e.outer_diameter_mm || !nonneg(e.corrosion_allowance_mm.unwrap_or(0.0)) || e.corrosion_allowance_mm.unwrap_or(0.0)>=e.wall_thickness_mm || !nonneg(e.pressure_pa) || !finite(e.delta_temp_c) || !nonneg(e.fluid_density_kg_m3) || !nonneg(e.insulation_mass_kg_m.unwrap_or(0.0)) { return invalid("invalid member physical properties"); }
+        adj[e.start_node].push(e.end_node); adj[e.end_node].push(e.start_node);
+    }
+    let mut anchors=std::collections::HashSet::new();
+    let dir_ok=|d:&[f64;3]| d.iter().all(|&v| finite(v)) && norm3(*d)>1e-12;
+    for s in &cfg.supports {
+        let (i,ok)=match s {
+            NonlinearPipeSupport::Anchor{node_index} => (*node_index,anchors.insert(*node_index)),
+            NonlinearPipeSupport::RestY{node_index,gap_m,friction_mu,stiffness_n_m} => (*node_index,nonneg(*gap_m)&&nonneg(*friction_mu)&&stiffness_n_m.is_none_or(pos)),
+            NonlinearPipeSupport::GuideGap{node_index,direction,gap_m,stiffness_n_m} => (*node_index,dir_ok(direction)&&nonneg(*gap_m)&&stiffness_n_m.is_none_or(pos)),
+            NonlinearPipeSupport::LimitStop{node_index,direction,pos_gap_m,neg_gap_m,stiffness_n_m} => (*node_index,dir_ok(direction)&&nonneg(*pos_gap_m)&&neg_gap_m.is_none_or(nonneg)&&stiffness_n_m.is_none_or(pos)),
+            NonlinearPipeSupport::SpringHanger{node_index,cold_load_n,spring_rate_n_m} => (*node_index,nonneg(*cold_load_n)&&nonneg(*spring_rate_n_m)),
+        };
+        if i>=n || !ok {return invalid("invalid support law or node");}
+    }
+    let mut visited=vec![false;n];
+    for i in 0..n {
+        if adj[i].is_empty(){return invalid("isolated node");}
+        if visited[i]{continue;}
+        let mut q=vec![i]; visited[i]=true; let mut k=0;
+        while k<q.len(){for &j in &adj[q[k]]{if !visited[j]{visited[j]=true;q.push(j);}}k+=1;}
+        if !q.iter().any(|v| anchors.contains(v)){return invalid("unanchored component");}
+    }
+    if cfg.occasional_forces.iter().any(|f|f.node_index>=n||!f.force_n.iter().all(|&v|finite(v))) || cfg.seismic_accel_g.is_some_and(|d|!d.iter().all(|&v|finite(v))) || cfg.extra_thermal_scale_cases.as_ref().is_some_and(|v|v.iter().any(|&x|!finite(x))) {return invalid("invalid load");}
+    Ok(())
+}
+
 /// Solves a full 3D nonlinear piping system across ASME B31.3 Sustained (SUS), Operating (OPE),
 /// Expansion Range (EXP = OPE - SUS), and Occasional (OCC) cases, plus Cold & Hot Operating Modes.
 pub fn solve_nonlinear_pipe_stress(
     cfg: &NonlinearPipeStressConfig,
 ) -> Result<NonlinearPipeStressResult, String> {
+    validate_pipe_config(cfg)?;
     let n_nodes = cfg.nodes_m.len();
     if n_nodes < 2 || cfg.elements.is_empty() {
         return Err("Pipe stress system requires >= 2 nodes and >= 1 element.".into());
@@ -868,18 +909,8 @@ pub fn solve_nonlinear_pipe_stress(
             let rhs_col = Col::<f64>::from_fn(dof_count, |i| res[i]);
             let du = llt.solve(&rhs_col);
 
-            let mut du_sq = 0.0_f64;
-            let mut u_sq = 0.0_f64;
             for d in 0..dof_count {
-                if !fixed_mask[d] {
-                    u[d] += du[d];
-                    du_sq += du[d] * du[d];
-                    u_sq += u[d] * u[d];
-                }
-            }
-            if du_sq.sqrt() / u_sq.sqrt().max(1e-12) < 1e-7 && res_sq.sqrt() / f_ref < 1e-5 {
-                converged = true;
-                break;
+                if !fixed_mask[d] { u[d] += du[d]; }
             }
         }
 
@@ -908,6 +939,7 @@ pub fn solve_nonlinear_pipe_stress(
     let (u_sus, sus_ok, sus_sups, k_sup_cold) = solve_case(&f_sus, None)?;
     let (u_ope, ope_ok, ope_sups, k_sup_hot) = solve_case(&f_ope, Some(&u_sus))?;
     let (u_occ, occ_ok, _, _) = solve_case(&f_occ, Some(&u_sus))?;
+    if !(sus_ok && ope_ok && occ_ok) { return Err(format!("Pipe stress HOLD: SUS={sus_ok}, OPE={ope_ok}, OCC={occ_ok}; no accepted physical results.")); }
     let mut extra_ope_sols: Vec<(f64, Vec<f64>)> = Vec::new();
     if let Some(scales) = &cfg.extra_thermal_scale_cases {
         for &sc in scales {
@@ -919,9 +951,9 @@ pub fn solve_nonlinear_pipe_stress(
                 ];
                 for i in 0..12 { f_t[dofs[i]] += sc * pe.f_therm_glob[i]; }
             }
-            if let Ok((u_ex, true, _, _)) = solve_case(&f_t, Some(&u_sus)) {
-                extra_ope_sols.push((sc, u_ex));
-            }
+            let (u_ex, ok, _, _) = solve_case(&f_t, Some(&u_sus))?;
+            if !ok { return Err(format!("Pipe stress HOLD: thermal scale {sc} did not converge.")); }
+            extra_ope_sols.push((sc, u_ex));
         }
     }
 
@@ -940,7 +972,7 @@ pub fn solve_nonlinear_pipe_stress(
         let ul = to_local_12(&ug, &pe.r3);
         let mut fl = [0.0; 12];
         for r in 0..12 {
-            let mut s = 0.0;
+            let mut s = -pe.f_grav_loc[r];
             for c in 0..12 { s += pe.k_loc[r][c] * ul[c]; }
             if include_therm { s -= pe.f_therm_loc[r]; }
             if include_press { s -= pe.f_press_loc[r]; }
@@ -1080,7 +1112,7 @@ pub fn solve_nonlinear_pipe_stress(
         max_sus_ratio: max_sus_r,
         max_exp_ratio: max_exp_r,
         max_occ_ratio: max_occ_r,
-        passes_b313: max_sus_r <= 1.0 && max_exp_r <= 1.0 && max_occ_r <= 1.0,
+        passes_b313: sus_ok && ope_ok && occ_ok && max_sus_r <= 1.0 && max_exp_r <= 1.0 && max_occ_r <= 1.0,
         lifted_support_count_ope: lifted_cnt,
         max_ope_disp_mm,
         cold_modes_hz,

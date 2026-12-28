@@ -8,6 +8,7 @@ import type {
   PipeSupportReactionResult,
   Vec3,
 } from "@g3d/core-contracts";
+import { validatePipeStressSpec } from "./pipeStressValidation";
 import { parseCaesarCiiText } from "./caesarCiiParser";
 import {
   beamFrameTs,
@@ -18,13 +19,15 @@ import {
   toGlobal12Ts,
   toLocal12Ts,
 } from "./pipeStressMath";
-import { ensureRustFeaWasm } from "./wasmSolverWorker";
+import { solvePipeStressWasmCandidate } from "./pipeStressWasmCandidate";
 
 const G_ACCEL = 9.80665;
 
 /** Exact TypeScript mirror of Rust `solve_nonlinear_pipe_stress` for instant UI interactivity & Vitest V&V. */
 export function solveNonlinearPipeStressTs(spec: NonlinearPipeStressSpec): NonlinearPipeStressResult {
+  validatePipeStressSpec(spec);
   const nNodes = spec.nodesM.length;
+  if (nNodes > 60) throw new Error("Pipe stress HOLD: dense TS diagnostic restricted to 60 nodes; use qualified sparse candidate.");
   const dofCount = nNodes * 6;
   const eMod = spec.youngsModulusPa;
   const nu = spec.poissonsRatio;
@@ -39,10 +42,10 @@ export function solveNonlinearPipeStressTs(spec: NonlinearPipeStressSpec): Nonli
 
   const prepared = spec.elements.map((el) => {
     const { r3, len } = beamFrameTs(spec.nodesM[el.startNode], spec.nodesM[el.endNode]);
-    const od = Math.max(0.01, el.outerDiameterMm * 0.001);
-    const tNom = Math.max(0.001, Math.min(od * 0.45, el.wallThicknessMm * 0.001));
-    const tEff = Math.max(0.0005, tNom - Math.min(tNom * 0.5, (el.corrosionAllowanceMm ?? 0) * 0.001));
-    const ro = 0.5 * od, ri = Math.max(1e-4, ro - tNom), riEff = Math.max(1e-4, ro - tEff);
+    const od = el.outerDiameterMm * 0.001;
+    const tNom = el.wallThicknessMm * 0.001;
+    const tEff = tNom - (el.corrosionAllowanceMm ?? 0) * 0.001;
+    const ro = 0.5 * od, ri = ro - tNom, riEff = ro - tEff;
     const aMetal = Math.PI * (ro * ro - ri * ri);
     const aFluid = Math.PI * ri * ri;
     const iBend = (Math.PI / 4) * (ro ** 4 - ri ** 4);
@@ -96,7 +99,7 @@ export function solveNonlinearPipeStressTs(spec: NonlinearPipeStressSpec): Nonli
     return {
       el, r3, aMetal, zMod, od, tEff, factors, kl,
       kg: rotate12x12Ts(kl, r3), mg: rotate12x12Ts(ml, r3),
-      fGravG: toGlobal12Ts(fGravLoc, r3), fThermLoc, fThermG: toGlobal12Ts(fThermLoc, r3),
+      fGravLoc, fGravG: toGlobal12Ts(fGravLoc, r3), fThermLoc, fThermG: toGlobal12Ts(fThermLoc, r3),
       fPressLoc, fPressG: toGlobal12Ts(fPressLoc, r3),
     };
   });
@@ -266,7 +269,14 @@ export function solveNonlinearPipeStressTs(spec: NonlinearPipeStressSpec): Nonli
   const sus = solveCase(fSus);
   const ope = solveCase(fOpe, sus.u);
   const occ = solveCase(fOcc, sus.u);
+  if (!sus.converged || !ope.converged || !occ.converged) throw new Error(`Pipe stress HOLD: SUS=${sus.converged}, OPE=${ope.converged}, OCC=${occ.converged}; no accepted physical results.`);
 
+  const extra = (spec.extraThermalScaleCases ?? []).map(sc => {
+    const f = Float64Array.from(fSus, (v, d) => v + sc * (fOpe[d] - v));
+    const sol = solveCase(f, sus.u);
+    if (!sol.converged) throw new Error(`Pipe stress HOLD: thermal scale ${sc} did not converge.`);
+    return { sc, u: sol.u };
+  });
   const nModes = spec.numModes ?? 4;
   const coldModesHz = extractLowestPipeModesTs(dofCount, fixedMask, sus.Kt, MBase, nModes);
   const hotOperatingModesHz = extractLowestPipeModesTs(dofCount, fixedMask, ope.Kt, MBase, nModes);
@@ -277,7 +287,7 @@ export function solveNonlinearPipeStressTs(spec: NonlinearPipeStressSpec): Nonli
     const ul = toLocal12Ts(ug, pe.r3);
     const fl = new Float64Array(12);
     for (let r = 0; r < 12; r += 1) {
-      let s = 0;
+      let s = -pe.fGravLoc[r];
       for (let c = 0; c < 12; c += 1) s += pe.kl[r * 12 + c] * ul[c];
       if (th) s -= pe.fThermLoc[r];
       if (pr) s -= pe.fPressLoc[r];
@@ -287,7 +297,7 @@ export function solveNonlinearPipeStressTs(spec: NonlinearPipeStressSpec): Nonli
   };
 
   const scMpa = spec.allowableScPa / 1e6, shMpa = spec.allowableShPa / 1e6;
-  const fCyc = spec.cyclicFactorF ?? 1.0, occAllow = 1.33 * shMpa;
+  const fCyc = Math.max(0.1, Math.min(1.2, spec.cyclicFactorF ?? 1.0)), occAllow = 1.33 * shMpa;
   let maxSusR = 0, maxExpR = 0, maxOccR = 0;
 
   const elementStresses: PipeElementStressResult[] = prepared.map((pe) => {
@@ -310,7 +320,13 @@ export function solveNonlinearPipeStressTs(spec: NonlinearPipeStressSpec): Nonli
 
     const susMpa = Math.max(evalEnd(flS, 0, spMpa, false), evalEnd(flS, 6, spMpa, false));
     const occMpa = Math.max(evalEnd(flC, 0, spMpa, false), evalEnd(flC, 6, spMpa, false));
-    const expMpa = Math.max(evalEnd(dfE, 0, 0, true), evalEnd(dfE, 6, 0, true));
+    let expMpa = Math.max(evalEnd(dfE, 0, 0, true), evalEnd(dfE, 6, 0, true));
+    for (const {sc, u} of extra) {
+      const fx = elemLocalF(pe, u, false, true);
+      for (let k = 0; k < 12; k++) fx[k] -= sc * pe.fThermLoc[k];
+      const a = Float64Array.from(fx, (v, k) => v - flS[k]), b = Float64Array.from(fx, (v, k) => flO[k] - v);
+      expMpa = Math.max(expMpa, evalEnd(a, 0, 0, true), evalEnd(a, 6, 0, true), evalEnd(b, 0, 0, true), evalEnd(b, 6, 0, true));
+    }
     const saAllow = fCyc * (1.25 * scMpa + 0.25 * shMpa) + (spec.useLiberalAllowable !== false ? fCyc * Math.max(0, shMpa - susMpa) : 0);
 
     const rS = susMpa / shMpa, rE = expMpa / saAllow, rO = occMpa / occAllow;
@@ -347,7 +363,7 @@ export function solveNonlinearPipeStressTs(spec: NonlinearPipeStressSpec): Nonli
   return {
     dofCount, susConverged: sus.converged, opeConverged: ope.converged, occConverged: occ.converged,
     maxSusRatio: maxSusR, maxExpRatio: maxExpR, maxOccRatio: maxOccR,
-    passesB313: maxSusR <= 1 && maxExpR <= 1 && maxOccR <= 1,
+    passesB313: sus.converged && ope.converged && occ.converged && maxSusR <= 1 && maxExpR <= 1 && maxOccR <= 1,
     liftedSupportCountOpe: liftedCnt, maxOpeDispMm, coldModesHz, hotOperatingModesHz,
     supportReactions, elementStresses, opeDispM,
   };
@@ -363,52 +379,27 @@ export class PipeStressClient implements PipeStressPort {
   solvePipeStressFastTs(spec: NonlinearPipeStressSpec): NonlinearPipeStressResult {
     return solveNonlinearPipeStressTs(spec);
   }
+  private inFlight: { worker: Worker; reject: (e: Error) => void } | null = null;
+  cancelPipeStressWasm(): void {
+    const prior = this.inFlight;
+    this.inFlight = null;
+    if (prior) { prior.worker.terminate(); prior.reject(new Error("Pipe stress candidate calculation cancelled.")); }
+  }
   async solvePipeStressWasm(spec: NonlinearPipeStressSpec): Promise<NonlinearPipeStressResult> {
-    const wasm = await ensureRustFeaWasm();
-    const raw = wasm.run_nonlinear_pipe_stress_wasm({
-      nodes_m: spec.nodesM,
-      elements: spec.elements.map((e) => ({
-        id: e.id, start_node: e.startNode, end_node: e.endNode,
-        outer_diameter_mm: e.outerDiameterMm, wall_thickness_mm: e.wallThicknessMm,
-        corrosion_allowance_mm: e.corrosionAllowanceMm ?? null, fitting_kind: e.fittingKind,
-        bend_radius_m: e.bendRadiusM ?? null, pad_thickness_mm: e.padThicknessMm ?? null,
-        pressure_pa: e.pressurePa, delta_temp_c: e.deltaTempC,
-        fluid_density_kg_m3: e.fluidDensityKgM3, insulation_mass_kg_m: e.insulationMassKgM ?? 0,
-      })),
-      supports: spec.supports.map((s) =>
-        s.kind === "anchor" ? { kind: "anchor", node_index: s.nodeIndex }
-        : s.kind === "rest_y" ? { kind: "rest_y", node_index: s.nodeIndex, gap_m: s.gapM, friction_mu: s.frictionMu, stiffness_n_m: s.stiffnessNm ?? null }
-        : s.kind === "guide_gap" ? { kind: "guide_gap", node_index: s.nodeIndex, direction: s.direction, gap_m: s.gapM, stiffness_n_m: s.stiffnessNm ?? null }
-        : s.kind === "limit_stop" ? { kind: "limit_stop", node_index: s.nodeIndex, direction: s.direction, pos_gap_m: s.posGapM, neg_gap_m: s.negGapM ?? null, stiffness_n_m: s.stiffnessNm ?? null }
-        : { kind: "spring_hanger", node_index: s.nodeIndex, cold_load_n: s.coldLoadN, spring_rate_n_m: s.springRateNm }
-      ),
-      occasional_forces: (spec.occasionalForces ?? []).map((f) => ({ node_index: f.nodeIndex, force_n: f.forceN })),
-      youngs_modulus_pa: spec.youngsModulusPa, poissons_ratio: spec.poissonsRatio,
-      metal_density_kg_m3: spec.metalDensityKgM3, thermal_alpha_per_k: spec.thermalAlphaPerK,
-      allowable_sc_pa: spec.allowableScPa, allowable_sh_pa: spec.allowableShPa,
-      cyclic_factor_f: spec.cyclicFactorF ?? 1.0, use_liberal_allowable: spec.useLiberalAllowable !== false,
-      num_modes: spec.numModes ?? 4, seismic_accel_g: spec.seismicAccelG ?? null, extra_thermal_scale_cases: spec.extraThermalScaleCases ?? null,
+    validatePipeStressSpec(spec);
+    if (typeof Worker === "undefined") return solvePipeStressWasmCandidate(spec);
+    this.cancelPipeStressWasm();
+    const worker = new Worker(new URL("./pipeStressWorker.ts", import.meta.url), { type: "module" });
+    return new Promise((resolve, reject) => {
+      this.inFlight = { worker, reject };
+      const finish = () => { if (this.inFlight?.worker === worker) this.inFlight = null; worker.terminate(); };
+      worker.onmessage = (e: MessageEvent<{ result?: NonlinearPipeStressResult; error?: string }>) => {
+        if (this.inFlight?.worker !== worker) return;
+        finish();
+        if (e.data.result) resolve(e.data.result); else reject(new Error(e.data.error ?? "Pipe stress candidate failed."));
+      };
+      worker.onerror = e => { finish(); reject(new Error(e.message || "Pipe stress worker failed.")); };
+      worker.postMessage(structuredClone(spec));
     });
-    return {
-      dofCount: raw.dof_count, susConverged: Boolean(raw.sus_converged), opeConverged: Boolean(raw.ope_converged),
-      occConverged: Boolean(raw.occ_converged), maxSusRatio: raw.max_sus_ratio, maxExpRatio: raw.max_exp_ratio,
-      maxOccRatio: raw.max_occ_ratio, passesB313: Boolean(raw.passes_b313),
-      liftedSupportCountOpe: raw.lifted_support_count_ope, maxOpeDispMm: raw.max_ope_disp_mm,
-      coldModesHz: raw.cold_modes_hz ?? [], hotOperatingModesHz: raw.hot_operating_modes_hz ?? [],
-      supportReactions: (raw.support_reactions ?? []).map((r: Record<string, unknown>) => ({
-        supportIndex: r.support_index as number, nodeIndex: r.node_index as number, kind: r.kind as string,
-        susStatus: r.sus_status as string, opeStatus: r.ope_status as string,
-        susReactionN: r.sus_reaction_n as Vec3, opeReactionN: r.ope_reaction_n as Vec3, opeMomentNm: (r.ope_moment_nm ?? [0, 0, 0]) as Vec3,
-        opeFrictionN: r.ope_friction_n as number, opeDispMm: r.ope_disp_mm as Vec3,
-      })),
-      elementStresses: (raw.element_stresses ?? []).map((e: Record<string, unknown>) => ({
-        elementId: e.element_id as string, fittingKind: e.fitting_kind as PipeFittingKind,
-        flexibilityK: e.flexibility_k as number, sifIi: e.sif_ii as number, sifIo: e.sif_io as number,
-        susStressMpa: e.sus_stress_mpa as number, susAllowableMpa: e.sus_allowable_mpa as number, susRatio: e.sus_ratio as number,
-        expStressMpa: e.exp_stress_mpa as number, expAllowableMpa: e.exp_allowable_mpa as number, expRatio: e.exp_ratio as number,
-        occStressMpa: e.occ_stress_mpa as number, occAllowableMpa: e.occ_allowable_mpa as number, occRatio: e.occ_ratio as number,
-      })),
-      opeDispM: raw.ope_disp_m ?? [],
-    };
   }
 }

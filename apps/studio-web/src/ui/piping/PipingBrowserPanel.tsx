@@ -1,8 +1,10 @@
 import type {
   LofBand,
-  PipingNetworkSpec,
+  PipingNetworkSpec, PipeStressReviewInput,
   PipingScreeningReport,
 } from "@g3d/core-contracts";
+import { useState } from "react";
+import { PipeStressReviewPanel } from "./PipeStressReviewPanel";
 import { EI_DEMO_NETWORK_META, type EiDemoNetworkId } from "../eiDemoNetworks";
 
 const BAND_BADGE: Record<LofBand, string> = {
@@ -22,11 +24,12 @@ export interface PipingBrowserPanelProps {
   onTriggerEitImport?: () => void;
   onTriggerUxmlImport?: () => void;
   onTriggerJsonImport: () => void;
-  onPushToPipeStress?: () => void;
+  onPushToPipeStress?: (review: PipeStressReviewInput) => void;
 }
 
 export function PipingBrowserPanel(props: PipingBrowserPanelProps) {
   const { network, report, selectedId, onSelect } = props;
+  const [reviewOpen, setReviewOpen] = useState(false);
 
   return (
     <div className="flex flex-1 flex-col overflow-hidden text-xs">
@@ -78,13 +81,14 @@ export function PipingBrowserPanel(props: PipingBrowserPanelProps) {
           <span>Nodes: {network.nodes.length} · Segs: {network.segments.length}</span>
         </div>
         {props.onPushToPipeStress && (
-          <button type="button" onClick={props.onPushToPipeStress} className="w-full rounded bg-orange-700/85 py-1 text-[11px] font-semibold text-white hover:bg-orange-600">
+          <button type="button" onClick={() => setReviewOpen(!reviewOpen)} className="w-full rounded bg-orange-700/85 py-1 text-[11px] font-semibold text-white hover:bg-orange-600">
             Export Network → B31.3 Pipe Stress (V1.3)
           </button>
         )}
       </div>
 
       <div className="flex-1 space-y-3 overflow-y-auto p-2">
+        {reviewOpen && props.onPushToPipeStress && <PipeStressReviewPanel key={JSON.stringify(network)} network={network} onTransfer={props.onPushToPipeStress} onSelect={onSelect} />}
         <section className="space-y-1">
           <div className="px-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400">Nodes &amp; Discontinuities</div>
           {network.nodes.map((n) => {
