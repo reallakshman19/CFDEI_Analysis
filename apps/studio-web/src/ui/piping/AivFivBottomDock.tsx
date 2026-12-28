@@ -367,7 +367,7 @@ export function AivFivBottomDock(props: AivFivBottomDockProps) {
                 <thead className="sticky top-0 bg-slate-900 text-[10px] uppercase text-slate-400">
                   <tr>
                     <th className="px-2 py-1">Source</th><th className="px-2 py-1">Target Junction</th><th className="px-2 py-1 text-right">Hops / L (m)</th>
-                    <th className="px-2 py-1 text-right">L/D</th><th className="px-2 py-1 text-right">Arr. P_WL</th><th className="px-2 py-1 text-right">Limit dB</th><th className="px-2 py-1 text-right">AIV LOF</th>
+                    <th className="px-2 py-1 text-right">L/D</th><th className="px-2 py-1 text-right">Arr. P_WL</th><th className="px-2 py-1 text-right">Limit dB</th><th className="px-2 py-1 text-right">Route score (diagnostic)</th>
                   </tr>
                 </thead>
                 <tbody>

@@ -93,7 +93,9 @@ describe("Unified AIV/FIV Piping Network Modeller (Phase 0, M2 & Interactive Aut
 
     const unbraced = evaluateSbcRisk({ branchOdMm: 60.3, branchWallMm: 3.91, overhangLengthM: 0.45, cantileverMassKg: 15, bracedTwoPlanes: false, socketWelded: true }, 0.6);
     const braced = evaluateSbcRisk({ branchOdMm: 60.3, branchWallMm: 3.91, overhangLengthM: 0.45, cantileverMassKg: 15, bracedTwoPlanes: true, socketWelded: true }, 0.6);
-    expect(braced.lof).toBeLessThan(unbraced.lof * 0.4);
+    expect(unbraced.status).toBe("diagnostic");
+    expect(braced.status).toBe("diagnostic");
+    expect(braced.lof).toBeLessThan(unbraced.lof! * 0.4);
 
     const samplePcf = `ISOGEN-FILES ISOGEN.FLS\nUNITS-CO-ORDS MM\nPIPE\n  END-POINT 0 0 1000 10\n  END-POINT 4000 0 1000 10\n`;
     const parsed = parsePcfToPipingNetwork(samplePcf, "Line-100");

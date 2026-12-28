@@ -78,7 +78,7 @@ describe("EI Tool (.eit) Importer, ASME Schedule Parity & Worked-Example Benchma
     // Line 5: AIV w/ 30 dB low-noise trim -> 129.36 dB, LOF = 0.29
     const aiv5 = emp.evaluate("aiv_t27", eit.lines[3].empiricalInputs.aiv_t27!);
     expect(Number(aiv5.values.source_pwl_db)).toBeCloseTo(129.37, 1);
-    expect(aiv5.lof).toBe(0.29);
+    expect(aiv5.lof).toBeNull(); // Branch fatigue geometry not present in source record.
     // Line 8: Relief valve downstream PWL = 164.69 dB, FIT = 0.88
     const aiv8 = emp.evaluate("aiv_t27", eit.lines[4].empiricalInputs.aiv_t27!);
     expect(Number(aiv8.values.source_pwl_db)).toBeCloseTo(164.68, 1);
@@ -124,9 +124,12 @@ describe("EI Tool (.eit) Importer, ASME Schedule Parity & Worked-Example Benchma
     expect(buildEmpiricalHandoffPayload(node, undefined, net1, "fip_t26").method).toBe("fip_t26");
     const aivH = buildEmpiricalHandoffPayload(node, undefined, net1, "aiv_t27");
     expect(aivH.method).toBe("aiv_t27");
-    expect(aivH.inputs.sonic_factor).toBe("nonsonic");
+    expect(aivH.inputs.sonic_factor).toBe("");
     const emp = new EmpiricalEngine();
-    expect(emp.evaluate(aivH.method, aivH.inputs).domainStatus).toBe("in_domain");
+    expect(emp.evaluate(aivH.method, aivH.inputs).domainStatus).toBe("input_error");
+    node.acousticSource!.sonicFactor="nonsonic";
+    const reviewed=buildEmpiricalHandoffPayload(node,undefined,net1,"aiv_t27");
+    expect(emp.evaluate(reviewed.method,reviewed.inputs).domainStatus).toBe("in_domain");
   });
 
   it("prevents downstream L9 extrusion from aliasing L8 dead-leg/AIV via hostSegmentId and matches tags cleanly", () => {

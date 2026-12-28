@@ -40,6 +40,8 @@ export interface AcousticSourceSpec {
   gamma?: number;
   /** Valve low-noise trim attenuation (dB) subtracted from Carucci-Mueller source PWL */
   lowNoiseTrimDb?: number;
+  /** Explicit EI source factor; absent legacy value is provisional. */
+  sonicFactor?: "nonsonic" | "sonic" | "upper_estimate";
   /** Optional valve pressure recovery factor FL for liquid cavitation (default 0.7) */
   flFactor?: number;
   /** Fluid vapor pressure Pv (Pa) for liquid cavitation screening */
@@ -64,7 +66,9 @@ export interface SbcAttachmentSpec {
   /** Explicit host segment ID on mainline run */
   hostSegmentId?: string;
   /** Screening mode: simplified physical cantilever or EI Table 3 / GS 09 matrix */
-  mode?: "cantilever" | "ei_matrix";
+  mode?: "cantilever" | "ei_matrix" | "source_scores";
+  sourceGeometryScore?: number;
+  sourceLocationScore?: number;
   fittingType?: string;
   branchLengthBand?: string;
   valveCount?: string;
@@ -175,8 +179,14 @@ export interface NodeScreeningResult {
   aivPwlDb: number;
   aivLimitDb: number;
   aivLof: number;
+  aivStatus?: "diagnostic" | "held" | "not_applicable";
+  aivSourceStatus?: "assessed" | "provisional" | "no_excitation" | "held";
+  aivSourceNote?: string;
+  aivSourcePwlDb?: number | null;
   cavitationSigma?: number;
-  cavitationLof: number;
+  cavitationLof: number | null;
+  cavitationStatus?: "diagnostic" | "held";
+  cavitationRegime?: string;
   deadLegFreqHz?: number;
   deadLegStrouhal?: number;
   deadLegLof: number;
@@ -186,10 +196,12 @@ export interface NodeScreeningResult {
   deadLegT26Reason?: string;
   deadLegQwLof?: number;
   sbcNaturalFreqHz?: number;
-  sbcLof: number;
+  sbcLof: number | null;
+  sbcStatus?: "assessed"|"diagnostic"|"held";
   twMountedHz?: number;
   twFreqRatio?: number;
-  twLof?: number;
+  twLof?: number | null;
+  twStatus?: "assessed"|"held";
   governingMechanism: EiFailureMechanism;
   governingLof: number;
   governingBand: LofBand;

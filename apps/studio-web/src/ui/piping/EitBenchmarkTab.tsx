@@ -139,7 +139,7 @@ export function EitBenchmarkTab(props: EitBenchmarkTabProps) {
       }
       const sf = matchedSeg ? props.report.segmentResults[matchedSeg.id] : undefined;
       const nf = matchedNode ? props.report.nodeResults[matchedNode.id] : undefined;
-      const networkActualVal = methodId === "fit" && sf?.fitStatus === "assessed" ? sf.fitLof : methodId === "fip_t26" && nf?.deadLegT26Status === "assessed" ? nf.deadLegT26Lof ?? null : null;
+      const networkActualVal = methodId === "fit" && sf?.fitStatus === "assessed" ? sf.fitLof : methodId === "fip_t26" && nf?.deadLegT26Status === "assessed" ? nf.deadLegT26Lof ?? null : methodId === "aiv_t27" && metric === "source_pwl_db" && nf?.aivSourceStatus === "assessed" ? nf.aivSourcePwlDb ?? null : methodId === "sbc" && nf?.sbcStatus === "assessed" ? nf.sbcLof : methodId === "thermowell_ei_t4" && nf?.twStatus === "assessed" ? nf.twLof ?? null : null;
       out.push({
         rid: line.rid,
         label: line.label,
@@ -170,7 +170,7 @@ export function EitBenchmarkTab(props: EitBenchmarkTabProps) {
       addRow(line, idx, "AIV LOF", "aiv_t27", "aiv_t27", "lof", line.refAiv, (r) => r.lof, (act) =>
         act !== null && Math.abs(act - line.refAiv!) > 0.1 ? "EI 2008 T2.7 S-N vs .eit v5" : "EI 2008 T2.7 match"
       );
-      addRow(line, idx, "SBC", "sbc", "sbc", "lof", line.refSbc, (r) => r.lof, () => "EI Type-1 Matrix");
+      addRow(line, idx, "SBC", "sbc", "sbc", "lof", line.refSbc, (r) => r.lof, () => line.empiricalInputs.sbc?.sbc_mode === "direct_scores" ? "Reported scores only" : "EI Type-1 Matrix");
       addRow(line, idx, "Thermowell", "thermowell_ei_t4", "thermowell_ei_t4", "lof", line.refThw, (r) => r.lof, () => "EI 2008 T4.2");
     });
     return out;
@@ -274,7 +274,7 @@ export function EitBenchmarkTab(props: EitBenchmarkTabProps) {
               <tr>
                 <th className="px-2 py-1">Line</th><th className="px-2 py-1">Mod</th>
                 <th className="px-2 py-1 text-right">.EIT Ref</th><th className="px-2 py-1 text-right">.EIT→Emp</th>
-                <th className="px-2 py-1 text-right">UI inputs→Emp</th><th className="px-2 py-1 text-right">Network FIT/FIP</th><th className="px-2 py-1 text-right">Delta / Err%</th>
+                <th className="px-2 py-1 text-right">UI inputs→Emp</th><th className="px-2 py-1 text-right">Network method result</th><th className="px-2 py-1 text-right">Delta / Err%</th>
                 <th className="px-2 py-1">Basis</th><th className="px-2 py-1 text-right">Inspect</th>
               </tr>
             </thead>
@@ -286,7 +286,7 @@ export function EitBenchmarkTab(props: EitBenchmarkTabProps) {
                   <td className="px-2 py-1 text-right text-slate-300">{row.refVal.toFixed(2)}</td>
                   <td className="px-2 py-1 text-right text-sky-300">{row.actualVal !== null ? row.actualVal.toFixed(3) : "—"}</td>
                   <td className="px-2 py-1 text-right text-emerald-300">{row.uiActualVal !== null ? row.uiActualVal.toFixed(3) : "HELD"}</td>
-                  <td className="px-2 py-1 text-right text-slate-200">{row.networkActualVal !== null ? row.networkActualVal.toFixed(3) : ["fit","fip_t26"].includes(row.methodId) ? "HELD" : "-"}</td>
+                  <td className="px-2 py-1 text-right text-slate-200">{row.networkActualVal !== null ? row.networkActualVal.toFixed(3) : ["fit","fip_t26","aiv_t27","sbc","thermowell_ei_t4"].includes(row.methodId) ? "HELD" : "-"}</td>
                   <td className={`px-2 py-1 text-right ${row.errPct !== null && (Math.abs(row.errPct) < 2.5 || Math.abs(row.absDelta ?? 9) < 0.005) ? "text-emerald-300" : "text-amber-300"}`}>
                     {row.absDelta !== null ? `${row.absDelta >= 0 ? "+" : ""}${row.absDelta.toFixed(3)} (${row.errPct?.toFixed(1)}%)` : "—"}
                   </td>

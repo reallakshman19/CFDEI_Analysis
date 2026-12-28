@@ -27,6 +27,8 @@ export function buildEiScreeningCsv(spec: PipingNetworkSpec, report: PipingScree
       `AIV_PWL=${r.aivPwlDb}dB`, r.sbcNaturalFreqHz ? `SBC_fn=${r.sbcNaturalFreqHz}Hz` : r.deadLegStrouhal ? `DL_St=${r.deadLegStrouhal}` : "—",
       `"${(r.recommendations[0] ?? "Acceptable").replace(/"/g, '""')}"`,
     ].join(","));
+    if(node.acousticSource && r.aivSourceStatus) rows.push(["NODE",node.id,`"${node.label.replace(/"/g,'""')}"`,"AIV gas source PWL",r.aivSourcePwlDb?.toFixed(6)??"NOT ASSESSED",r.aivSourceStatus.toUpperCase(),"dB re 1e-12 W","Carucci-Mueller",`"${(r.aivSourceNote??"Source power only; no fatigue qualification").replace(/"/g,'""')}"`].join(","));
+    for(const [method,value,status] of [["Liquid cavitation diagnostic",r.cavitationLof,r.cavitationStatus],["SBC",r.sbcLof,r.sbcStatus],["EI T4.2 thermowell",r.twLof,r.twStatus]] as const) if(status) rows.push(["NODE",node.id,`"${node.label.replace(/"/g,'""')}"`,method,value?.toFixed(6)??"NOT ASSESSED",status.toUpperCase(),"-","-","Method-specific screening"].join(","));
     if (node.deadLeg) {
       rows.push(["NODE",node.id,`"${node.label.replace(/"/g,'""')}"`,"FIP EI 2008 T2.6",r.deadLegT26Status === "assessed" ? r.deadLegT26Lof?.toFixed(6) ?? "NOT ASSESSED" : "NOT ASSESSED",r.deadLegT26Status?.toUpperCase() ?? "HELD",`fe/fa=${r.deadLegT26Ratio ?? "-"}`,"Raw source dimensions",`"${(r.deadLegT26Reason ?? "EI 2008 method; not v5 equivalence").replace(/"/g,'""')}"`].join(","));
       rows.push(["NODE",node.id,`"${node.label.replace(/"/g,'""')}"`,"Quarter-wave diagnostic",r.deadLegQwLof?.toFixed(6) ?? "NOT ASSESSED","DIAGNOSTIC",`f1=${r.deadLegFreqHz ?? "-"}Hz`,`St=${r.deadLegStrouhal ?? "-"}`,"Separate from EI T2.6"].join(","));

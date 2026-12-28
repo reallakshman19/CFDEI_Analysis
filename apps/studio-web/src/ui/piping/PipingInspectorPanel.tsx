@@ -212,17 +212,17 @@ export function PipingInspectorPanel(props: PipingInspectorPanelProps) {
             </div>
 
             <div className="space-y-0.5 rounded bg-slate-950/80 p-2 font-mono text-[10px] text-slate-300">
-              <div>AIV P_WL: {r.aivPwlDb.toFixed(2)} dB (Limit: {r.aivLimitDb.toFixed(1)} dB, LOF {r.aivLof.toFixed(2)})</div>
+              <div>AIV route estimate: {r.aivStatus === "diagnostic" ? `${r.aivPwlDb.toFixed(2)} dB; Eisinger limit ${r.aivLimitDb.toFixed(1)} dB; diagnostic score ${r.aivLof.toFixed(2)}` : r.aivStatus === "held" ? "NOT ASSESSED" : "Not applicable"}</div>{r.aivSourceStatus && <div>Source PWL: {r.aivSourcePwlDb?.toFixed(2) ?? "NOT ASSESSED"} dB ({r.aivSourceStatus}). {r.aivSourceNote}</div>}
               {(() => {
                 const host = incidentSegs.find((s) => s.id === node.acousticSource?.hostSegmentId) ?? incidentSegs[0];
                 if (!host) return null;
                 const eLim = computeEisingerAllowablePwlDb(host.outerDiameterMm / host.wallThicknessMm);
                 return <div className="text-slate-400">Eisinger Limit: {eLim.toFixed(1)} dB (D2/t2={(host.outerDiameterMm / host.wallThicknessMm).toFixed(1)})</div>;
               })()}
-              {r.cavitationSigma !== undefined && <div>Cavitation σ: {r.cavitationSigma.toFixed(2)} (LOF {r.cavitationLof.toFixed(2)})</div>}
+              {r.cavitationStatus && <div>Cavitation: {r.cavitationStatus === "held" ? "NOT ASSESSED" : `${r.cavitationRegime ?? ""}; sigma ${r.cavitationSigma?.toFixed(2) ?? "—"}; diagnostic score ${r.cavitationLof?.toFixed(2) ?? "—"}`}</div>}
               {node.deadLeg && <div className="space-y-1"><div>EI 2008 T2.6: {r.deadLegT26Status === "assessed" ? r.deadLegT26Lof?.toFixed(2) : "NOT ASSESSED"} {r.deadLegT26Ratio !== undefined ? `(fe/fa ${r.deadLegT26Ratio.toFixed(3)})` : ""}</div><div>Quarter-wave diagnostic: f1={r.deadLegFreqHz ?? "—"} Hz; St={r.deadLegStrouhal ?? "—"}; score {r.deadLegQwLof?.toFixed(2) ?? "—"}</div>{r.deadLegT26Reason && <div className="text-amber-300">{r.deadLegT26Reason}</div>}<div>HFAE envelope: {r.deadLegLof.toFixed(2)} (screening only)</div></div>}
-              {r.sbcNaturalFreqHz !== undefined && <div>SBC: fn≈{r.sbcNaturalFreqHz} Hz (LOF {r.sbcLof.toFixed(2)})</div>}
-              {r.twLof !== undefined && <div>Thermowell: fn={r.twMountedHz ?? "—"} Hz · fs/fn={r.twFreqRatio ?? "—"} (LOF {r.twLof.toFixed(2)})</div>}
+              {r.sbcStatus && <div>SBC: {r.sbcStatus === "held" ? "NOT ASSESSED" : `${r.sbcStatus === "assessed" ? node.sbc?.mode === "source_scores" ? "Reported score reproduction" : "EI Type-1" : "Cantilever diagnostic"} ${r.sbcLof?.toFixed(2) ?? "—"}`}; fn {r.sbcNaturalFreqHz ?? "—"} Hz</div>}
+              {node.thermowell && <div>Thermowell EI T4.2: {r.twStatus === "assessed" ? `LOF ${r.twLof?.toFixed(2)}` : "NOT ASSESSED"}; fn {r.twMountedHz ?? "—"} Hz; fs/fn {r.twFreqRatio ?? "—"}</div>}
             </div>
 
             <div className="grid grid-cols-3 gap-1 text-[10px]">

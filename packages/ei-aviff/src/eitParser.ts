@@ -45,7 +45,7 @@ function mapEitSbcFitting(raw: string): string {
   if (s.includes("sockolet")) return "Sockolet";
   if (s.includes("threadolet")) return "Threadolet";
   if (s.includes("set-on")) return "Set-on";
-  return "Weldolet";
+  return "";
 }
 
 function mapEitMountClass(sch: string): "160+" | "80-159" | "40-79" | "below40" {
@@ -190,15 +190,13 @@ export function parseEitProject(eitText: string, fallbackName = "EI Worked Examp
         gamma,
         main_od_mm: odMm,
         main_wall_mm: wallMm,
-        branch_od_mm: Math.min(odMm, 168.3),
-        weldolet: false,
-        duplex: false,
       };
     }
 
     const sbc0 = sbcArr[0];
     if (sbc0 && (sbc0.ftype || sbc0.mod)) {
-      const modParts = String(sbc0.mod ?? "").split("/").map(Number);
+      const modParts = String(sbc0.mod ?? "").split("/").map(x=>x.trim()?Number(x):NaN);
+      const explicitScores = modParts.length >= 2 && modParts.slice(0,2).every(x=>Number.isFinite(x)&&x>=0) && optNum(sbc0.mlof)! >= 0;
       const bdiStr = String(sbc0.bdi ?? "");
       const mDia = /2(?:\.0)?['"]|\bDN\s*50\b/i.test(bdiStr)
         ? "2.0 in (DN 50)"
@@ -208,20 +206,22 @@ export function parseEitProject(eitText: string, fallbackName = "EI Worked Examp
             ? "0.75 in (DN 20)"
             : /0\.5|\bDN\s*15\b/i.test(bdiStr)
               ? "0.5 in (DN 15)"
-              : "1.0 in (DN 25)";
+              : /1(?:\.0)?['"]|\bDN\s*25\b/i.test(bdiStr) ? "1.0 in (DN 25)" : "";
       const locStr = String(sbc0.loc ?? "").toLowerCase();
-      const loc = locStr.includes("mid") ? "Mid Span" : locStr.includes("bend") ? "Bend" : locStr.includes("tee") ? "Tee" : "Valve";
+      const loc = locStr.includes("mid") ? "Mid Span" : locStr.includes("bend") ? "Bend" : locStr.includes("tee") ? "Tee" : locStr.includes("valve") ? "Valve" : "";
+      const lenBand=String(sbc0.len??"").trim().replace(/\s*mm$/, " mm");
+      const exactBand=["< 200 mm","200 to < 400 mm","400 to < 600 mm",">= 600 mm"].includes(lenBand)?lenBand:"";
       emp.sbc = {
-        sbc_mode: "ei_matrix",
-        fitting_type: mapEitSbcFitting(String(sbc0.ftype ?? "weldolet")),
-        branch_length_band: "400 to < 600 mm",
-        valve_count: String(sbc0.valves ?? "1").startsWith("2") ? "2 or more" : String(sbc0.valves ?? "1").startsWith("0") ? "0" : "1",
-        parent_schedule_sbc: String(sbc0.msch ?? "80"),
+        sbc_mode: explicitScores ? "direct_scores" : "ei_matrix",
+        fitting_type: mapEitSbcFitting(String(sbc0.ftype ?? "")),
+        branch_length_band: exactBand,
+        valve_count: String(sbc0.valves ?? "").startsWith("2") ? "2 or more" : String(sbc0.valves ?? "").startsWith("0") ? "0" : String(sbc0.valves ?? "").startsWith("1") ? "1" : "",
+        parent_schedule_sbc: String(sbc0.msch ?? ""),
         sbc_nominal_dia: mDia,
         location_on_parent: loc,
-        main_lof: optNum(sbc0.mlof) ?? 1.0,
-        geometry_score: Number.isFinite(modParts[0]) ? modParts[0] : 0.66,
-        location_score: Number.isFinite(modParts[1]) ? modParts[1] : 1.0,
+        main_lof: optNum(sbc0.mlof) ?? "",
+        geometry_score: Number.isFinite(modParts[0]) ? modParts[0] : "",
+        location_score: Number.isFinite(modParts[1]) ? modParts[1] : "",
       };
     }
 
@@ -235,10 +235,10 @@ export function parseEitProject(eitText: string, fallbackName = "EI Worked Examp
         bore_m: (optNum(thw0.d) ?? 8) * 0.001,
         parent_schedule: mapEitMountClass(pipeSch),
         gussets: "no",
-        young_pa: optNum(thw0.E) ?? 207e9,
-        solid_density: optNum(thw0.matRho) ?? 7850,
+        young_pa: optNum(thw0.E) ?? "",
+        solid_density: optNum(thw0.matRho) ?? "",
         density_kg_m3: densityKgM3,
-        viscosity_pa_s: Math.max(1e-6, viscosityPaS || 1e-5),
+        viscosity_pa_s: viscosityPaS > 0 ? viscosityPaS : "",
         velocity_m_s: optNum(thw0.V) ?? velocityMs,
       };
     }
@@ -328,7 +328,6 @@ export function parseEitProject(eitText: string, fallbackName = "EI Worked Examp
       positionM: [endX, 0.8, lineZ],
       kind: endKind,
       weldType: "unreinforced_stub",
-      branchOdMm: odMm >= 219 ? 168.3 : odMm * 0.5,
       ...(fipBid !== undefined && fipLen !== undefined
         ? { deadLeg: { lengthM: fipLen, branchIdMm: fipBid, chamferedEntrance: false, hostSegmentId: hostSegId } }
         : {}),
@@ -342,6 +341,7 @@ export function parseEitProject(eitText: string, fallbackName = "EI Worked Examp
               molecularWeight,
               gamma,
               lowNoiseTrimDb: optNum(aivArr[0]?.lnt) ?? 0,
+              sonicFactor: "nonsonic",
               hostSegmentId: hostSegId,
             },
           }
@@ -356,14 +356,16 @@ export function parseEitProject(eitText: string, fallbackName = "EI Worked Examp
               bracedTwoPlanes: false,
               socketWelded: true,
               hostSegmentId: hostSegId,
-              mode: "ei_matrix",
+              mode: emp.sbc.sbc_mode === "direct_scores" ? "source_scores" : "ei_matrix",
+              sourceGeometryScore: typeof emp.sbc.geometry_score === "number" ? emp.sbc.geometry_score : undefined,
+              sourceLocationScore: typeof emp.sbc.location_score === "number" ? emp.sbc.location_score : undefined,
               fittingType: String(emp.sbc.fitting_type),
               branchLengthBand: String(emp.sbc.branch_length_band),
               valveCount: String(emp.sbc.valve_count),
               parentScheduleSbc: String(emp.sbc.parent_schedule_sbc),
               sbcNominalDia: String(emp.sbc.sbc_nominal_dia),
               locationOnParent: String(emp.sbc.location_on_parent),
-              mainLofOverride: Number(emp.sbc.main_lof ?? 1.0),
+              mainLofOverride: typeof emp.sbc.main_lof === "number" ? emp.sbc.main_lof : undefined,
             },
           }
         : {}),
@@ -377,8 +379,8 @@ export function parseEitProject(eitText: string, fallbackName = "EI Worked Examp
               tipOdMm: optNum(thw0.B) ?? 18,
               boreMm: optNum(thw0.d) ?? 8,
               gussets: false,
-              youngPa: optNum(thw0.E) ?? 207e9,
-              solidDensityKgM3: optNum(thw0.matRho) ?? 7850,
+              youngPa: optNum(thw0.E),
+              solidDensityKgM3: optNum(thw0.matRho),
               designVelocityMs: optNum(thw0.V),
               hostSegmentId: hostSegId,
             },
