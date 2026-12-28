@@ -94,6 +94,9 @@ export interface AivJunctionPsdInput {
 export interface AivJunctionPsdOutput {
   shellModes: CylinderShellModalResult;
   acousticRmsPressurePa: number;
+  acousticPsdVariancePa2?:number;
+  acousticTargetVariancePa2?:number;
+  modelAuthority?:"analytical-shell-heuristic-fatigue-screen";
   psdFatigue: ModalPsdFatigueResult;
 }
 

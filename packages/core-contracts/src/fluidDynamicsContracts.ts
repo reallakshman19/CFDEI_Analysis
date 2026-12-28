@@ -101,7 +101,7 @@ export interface ModalTransientResult {
   peakVelocityMs: number;
   peakStressPa: number;
   staticEquivDisplacementM: number;
-  dynamicAmplificationFactor: number;
+  dynamicAmplificationFactor: number|null;
   history: ModalTransientPoint[];
 }
 

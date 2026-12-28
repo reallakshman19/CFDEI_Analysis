@@ -67,11 +67,16 @@ pub fn evaluate_weld_fatigue(cfg: &WeldFatigueConfig) -> Result<WeldFatigueResul
     if !cfg.frequency_hz.is_finite() || cfg.frequency_hz <= 0.0 {
         return Err("frequency_hz must be positive.".into());
     }
-    let scf = cfg.scf.unwrap_or(1.0).max(1.0);
+    if !cfg.wall_thickness_mm.is_finite()||cfg.wall_thickness_mm<=0.0||
+       cfg.scf.is_some_and(|v|!v.is_finite()||v<1.0)||
+       cfg.design_life_years.is_some_and(|v|!v.is_finite()||v<=0.0){
+        return Err("Weld fatigue requires positive wall thickness/design life and finite SCF >= 1.".into());
+    }
+    let scf = cfg.scf.unwrap_or(1.0);
     let stress_range_mpa = (2.0 * cfg.cyclic_stress_amplitude_pa * scf) / 1e6;
 
     // BS 7608 thickness correction: S_eff = S * (t / 16)^0.25 for t > 16 mm
-    let t_mm = cfg.wall_thickness_mm.max(1.0);
+    let t_mm = cfg.wall_thickness_mm;
     let thickness_factor = if t_mm > 16.0 {
         (t_mm / 16.0).powf(0.25)
     } else {
@@ -81,7 +86,7 @@ pub fn evaluate_weld_fatigue(cfg: &WeldFatigueConfig) -> Result<WeldFatigueResul
 
     let (m1, log10_c1, s0_mpa) = bs7608_curve_params(cfg.weld_class);
     // Constant-amplitude non-propagating endurance limit ~ S_0 (at 1e7 cycles)
-    let design_years = cfg.design_life_years.unwrap_or(20.0).max(0.01);
+    let design_years = cfg.design_life_years.unwrap_or(20.0);
     let design_cycles = cfg.frequency_hz * 3600.0 * 24.0 * 365.25 * design_years;
 
     let (infinite_life, allowable_cycles) = if eff_range_mpa <= 1e-6 || eff_range_mpa <= s0_mpa * 0.55 {
@@ -158,7 +163,8 @@ pub struct ThermowellResult {
 }
 
 pub fn evaluate_thermowell_ptc193(cfg: &ThermowellConfig) -> Result<ThermowellResult, String> {
-    if cfg.insertion_length_m <= 0.01 || cfg.tip_od_mm <= cfg.bore_id_mm || cfg.root_od_mm < cfg.tip_od_mm {
+    if [cfg.insertion_length_m,cfg.root_od_mm,cfg.tip_od_mm,cfg.bore_id_mm,cfg.youngs_modulus_pa,cfg.metal_density_kg_m3,cfg.fluid_velocity_m_s,cfg.fluid_density_kg_m3,cfg.fluid_viscosity_pa_s,cfg.damping_ratio.unwrap_or(0.0005)].iter().any(|v|!v.is_finite())||
+       cfg.insertion_length_m <= 0.01 || cfg.tip_od_mm <= cfg.bore_id_mm || cfg.root_od_mm < cfg.tip_od_mm || cfg.bore_id_mm<0.0||cfg.youngs_modulus_pa<=0.0||cfg.metal_density_kg_m3<=0.0||cfg.fluid_density_kg_m3<=0.0||cfg.fluid_viscosity_pa_s<=0.0||cfg.damping_ratio.is_some_and(|v|v<=0.0||v>=1.0) {
         return Err("Invalid thermowell geometry: require L > 10mm and root_od >= tip_od > bore_id.".into());
     }
     let l = cfg.insertion_length_m;
@@ -167,7 +173,7 @@ pub fn evaluate_thermowell_ptc193(cfg: &ThermowellConfig) -> Result<ThermowellRe
     let d_m = cfg.bore_id_mm * 0.001;
     let b_avg = 0.5 * (a_m + b_m);
 
-    let mu = cfg.fluid_viscosity_pa_s.max(1e-7);
+    let mu = cfg.fluid_viscosity_pa_s;
     let re = (cfg.fluid_density_kg_m3 * cfg.fluid_velocity_m_s.abs() * b_m) / mu;
 
     // ASME PTC 19.3 TW Strouhal number correlation vs Reynolds number
@@ -194,7 +200,7 @@ pub fn evaluate_thermowell_ptc193(cfg: &ThermowellConfig) -> Result<ThermowellRe
     let fn_fluid = fn_air * (m_metal_per_m / (m_metal_per_m + m_fluid_per_m)).sqrt();
 
     let ratio = wake_hz / fn_fluid.max(1e-6);
-    let zeta = cfg.damping_ratio.unwrap_or(0.0005).max(1e-4);
+    let zeta = cfg.damping_ratio.unwrap_or(0.0005);
     let ns = (PI * PI * zeta * m_metal_per_m) / (cfg.fluid_density_kg_m3 * b_m * b_m).max(1e-9);
 
     // ASME PTC 19.3 TW limits:
@@ -212,7 +218,7 @@ pub fn evaluate_thermowell_ptc193(cfg: &ThermowellConfig) -> Result<ThermowellRe
 
     let summary = if passes {
         format!(
-            "PASS ASME PTC 19.3 TW: fs/fn = {:.2} (fs={:.1} Hz, fn={:.1} Hz, Ns={:.2}).",
+            "Approximate wake-frequency screen within limit (not PTC 19.3 qualification): fs/fn = {:.2} (fs={:.1} Hz, fn={:.1} Hz, Ns={:.2}).",
             ratio, wake_hz, fn_fluid, ns
         )
     } else if transverse_risk {

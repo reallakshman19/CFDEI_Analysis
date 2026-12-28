@@ -150,6 +150,10 @@ export function createSimulationBridge(kernel: SolidKernelPort): SimulationActio
       }
     },
 
+    async solveHarmonic(doc,study,mesh,settings){
+      const solver=await loadSolverOnDemand();if(!solver.solveHarmonic)throw Error("Solid FE harmonic solver unavailable.");
+      const targetNodeIds=study.targetNodeIds.length?study.targetNodeIds:doc.rootNodeIds.slice(-1);if(targetNodeIds.length!==1)throw Error("Harmonic FE requires one current mesh target."); return solver.solveHarmonic(doc,{...study,targetNodeIds},mesh,settings);
+    },
     async sliceVolumeMesh(mesh: VolumeMeshPayload, result: FeaResultPayload, scalarArray: Float32Array, planeNormal: Vec3, planeOffset: number) {
       const solver = await loadSolverOnDemand();
       if (!solver.sliceVolumeMesh) throw new Error("Volumetric slicing unavailable on current solver.");

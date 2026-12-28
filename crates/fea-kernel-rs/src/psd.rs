@@ -116,8 +116,15 @@ pub fn solve_modal_psd_fatigue(cfg: &ModalPsdFatigueConfig) -> Result<ModalPsdFa
         return Err("Invalid PSD integration frequency bounds.".into());
     }
 
-    let scf = cfg.scf.unwrap_or(1.0).max(1.0);
-    let t_mm = cfg.wall_thickness_mm.max(1.0);
+    if !cfg.freq_min_hz.is_finite()||!cfg.freq_max_hz.is_finite()||!cfg.wall_thickness_mm.is_finite()||cfg.wall_thickness_mm<=0.0||
+        !cfg.exposure_hours.is_finite()||cfg.exposure_hours<0.0||cfg.scf.is_some_and(|v|!v.is_finite()||v<1.0)||
+        cfg.modes.iter().any(|m|!m.frequency_hz.is_finite()||m.frequency_hz<=0.0||!m.modal_mass_kg.is_finite()||m.modal_mass_kg<=0.0||
+            !m.damping_ratio.is_finite()||m.damping_ratio<=0.0||m.damping_ratio>=1.0||!m.modal_stress_pa.is_finite()||!m.modal_participation.is_finite())||
+        cfg.input_psd.iter().any(|p|!p.frequency_hz.is_finite()||p.frequency_hz<0.0||!p.psd_value.is_finite()||p.psd_value<0.0) {
+        return Err("PSD requires finite nonnegative anchors/exposure, positive modal mass/frequency and thickness, damping in (0,1), SCF >= 1.".into());
+    }
+    let scf = cfg.scf.unwrap_or(1.0);
+    let t_mm = cfg.wall_thickness_mm;
     let thickness_factor = if t_mm > 16.0 { (t_mm / 16.0).powf(0.25) } else { 1.0 };
     let stress_mult = scf * thickness_factor;
 
@@ -143,6 +150,16 @@ pub fn solve_modal_psd_fatigue(cfg: &ModalPsdFatigueConfig) -> Result<ModalPsdFa
 
     let mut sorted_input = cfg.input_psd.clone();
     sorted_input.sort_by(|a, b| a.frequency_hz.total_cmp(&b.frequency_hz));
+    if sorted_input.windows(2).any(|w|w[0].frequency_hz==w[1].frequency_hz){
+        return Err("PSD frequency anchors must be unique; ambiguous duplicate input.".into());
+    }
+    if sorted_input.len()>1&&(sorted_input[0].frequency_hz>cfg.freq_min_hz||sorted_input.last().unwrap().frequency_hz<cfg.freq_max_hz){
+        return Err("PSD anchor table must span the requested integration band; no uncontrolled extrapolation.".into());
+    }
+    // A single anchor explicitly denotes constant PSD across the band.
+    // Include every input breakpoint in the integration grid.
+    for p in &sorted_input{if p.frequency_hz>=cfg.freq_min_hz&&p.frequency_hz<=cfg.freq_max_hz{freqs.push(p.frequency_hz);}}
+    freqs.sort_by(|a,b|a.total_cmp(b));freqs.dedup_by(|a,b|(*a-*b).abs()<1e-6);
 
     let mut spectrum = Vec::with_capacity(freqs.len());
     for &f in &freqs {
@@ -154,11 +171,11 @@ pub fn solve_modal_psd_fatigue(cfg: &ModalPsdFatigueConfig) -> Result<ModalPsdFa
         let mut h_re = 0.0;
         let mut h_im = 0.0;
         for m in &cfg.modes {
-            let wr = 2.0 * PI * m.frequency_hz.max(1e-4);
-            let mr = m.modal_mass_kg.max(1e-12);
+            let wr = 2.0 * PI * m.frequency_hz;
+            let mr = m.modal_mass_kg;
             let num = (m.modal_stress_pa * stress_mult) * m.modal_participation / mr;
             let den_re = wr * wr - w_sq;
-            let den_im = 2.0 * m.damping_ratio.clamp(1e-4, 0.99) * wr * w;
+            let den_im = 2.0 * m.damping_ratio * wr * w;
             let den = (den_re * den_re + den_im * den_im).max(1e-30);
             h_re += num * den_re / den;
             h_im -= num * den_im / den;
@@ -197,7 +214,7 @@ pub fn solve_modal_psd_fatigue(cfg: &ModalPsdFatigueConfig) -> Result<ModalPsdFa
 
     let (m_slope, log10_c1, _) = bs7608_curve_params(cfg.weld_class);
     let c_sn = 10.0_f64.powf(log10_c1);
-    let exposure_s = cfg.exposure_hours.max(1e-4) * 3600.0;
+    let exposure_s = cfg.exposure_hours * 3600.0;
 
     // 1. Narrow-Band Rayleigh (Bendat 1964): D_NB = (E[0]*T / C) * (2*sqrt(2)*sigma_rms)^m * Gamma(1 + m/2)
     let rayleigh_rate = if rms_mpa > 1e-9 {
@@ -240,15 +257,7 @@ pub fn solve_modal_psd_fatigue(cfg: &ModalPsdFatigueConfig) -> Result<ModalPsdFa
         1e12
     };
 
-    // Downsample spectrum if very large for JSON/UI transport while preserving all peak points
-    let stride_out = (spectrum.len() / 220).max(1);
-    let compact_spec: Vec<PsdResponsePoint> = spectrum
-        .iter()
-        .enumerate()
-        .filter(|(i, _)| *i % stride_out == 0 || *i + 1 == spectrum.len())
-        .map(|(_, p)| p.clone())
-        .collect();
-
+    // Preserve the actual integration grid and all PSD source breakpoints.
     Ok(ModalPsdFatigueResult {
         rms_stress_mpa: rms_mpa,
         peak_3sigma_stress_mpa: 3.0 * rms_mpa,
@@ -265,6 +274,6 @@ pub fn solve_modal_psd_fatigue(cfg: &ModalPsdFatigueConfig) -> Result<ModalPsdFa
         dirlik_damage,
         dirlik_life_hours,
         passes_dirlik: dirlik_damage <= 1.0,
-        spectrum: compact_spec,
+        spectrum,
     })
 }

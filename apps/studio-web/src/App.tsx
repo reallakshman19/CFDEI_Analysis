@@ -384,7 +384,7 @@ export function App({
 
           <div onMouseDown={(e) => startResize("right", e.clientX)} className="w-1 cursor-col-resize bg-slate-900 hover:bg-sky-600/60" />
           <aside style={{ width: rightWidthPx }} className="flex shrink-0 flex-col border-l border-slate-800 bg-slate-900/80">
-            <StudioRightSidebar
+            <StudioRightSidebar solveHarmonic={simulationActions?.solveHarmonic}
               workspace={workspace} doc={doc} selectedHit={selectedHit} selectedNodeIds={selectedNodeIds}
               study={study} simRunning={simRunning} simProgress={simProgress} simError={simError} meshCached={meshCached}
               activeMesh={activeMesh} activeResult={activeResult} activeModal={activeModal} activeThermal={activeThermal}

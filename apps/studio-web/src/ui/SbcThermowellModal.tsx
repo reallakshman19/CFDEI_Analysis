@@ -100,8 +100,8 @@ export function SbcThermowellModal({ open, dynamicsEngine, onClose, onBuild3dMod
     dampingRatio: 0.0005,
   });
 
-  const sbcOut = useMemo(() => (dynamicsEngine ? dynamicsEngine.evaluateSbcHarmonic(sbcIn) : null), [dynamicsEngine, sbcIn]);
-  const twOut = useMemo(() => (dynamicsEngine ? dynamicsEngine.evaluateThermowell(twIn) : null), [dynamicsEngine, twIn]);
+  const sbcCheck=useMemo(()=>{try{return {value:dynamicsEngine?.evaluateSbcHarmonic(sbcIn)??null,error:null};}catch(e){return {value:null,error:String(e)};}},[dynamicsEngine,sbcIn]); const sbcOut=sbcCheck.value;
+  const twCheck=useMemo(()=>{try{return {value:dynamicsEngine?.evaluateThermowell(twIn)??null,error:null};}catch(e){return {value:null,error:String(e)};}},[dynamicsEngine,twIn]); const twOut=twCheck.value;
 
   if (!open) return null;
 
@@ -111,7 +111,7 @@ export function SbcThermowellModal({ open, dynamicsEngine, onClose, onBuild3dMod
       <div className="flex max-h-[88vh] w-full max-w-4xl flex-col overflow-hidden rounded-lg border border-slate-700 bg-slate-900 shadow-2xl">
         <div className="flex items-center justify-between border-b border-slate-800 px-4 py-2.5 text-xs">
           <div className="flex items-center gap-3">
-            <span className="font-semibold text-white">M1: Local 3D SBC &amp; Thermowell Dynamics</span>
+            <span className="font-semibold text-white">SBC / thermowell analytical screening</span>
             <div className="flex rounded border border-slate-700 bg-slate-950 p-0.5 text-[11px]">
               <button type="button" onClick={() => setTab("sbc")} className={`rounded px-2.5 py-0.5 ${tab === "sbc" ? "bg-sky-600 text-white" : "text-slate-400"}`}>
                 SBC Base-Excitation + BS 7608
@@ -124,7 +124,7 @@ export function SbcThermowellModal({ open, dynamicsEngine, onClose, onBuild3dMod
           <button type="button" onClick={onClose} className="rounded bg-slate-800 px-2.5 py-1 text-slate-300 hover:bg-slate-700">Close</button>
         </div>
 
-        <div className="grid grid-cols-1 gap-4 overflow-y-auto p-4 text-xs md:grid-cols-12">
+        <div className="px-4 py-2 text-amber-300 text-xs">Analytical SDOF and approximate thermowell estimates; assumed brace/stress factors and unqualified weld curves. Geometry draft does not reproduce bore, exact mass or mounting; bind actual supports and complete geometry before solving. {tab==="sbc"?sbcCheck.error:twCheck.error}</div><div className="grid grid-cols-1 gap-4 overflow-y-auto p-4 text-xs md:grid-cols-12">
           {tab === "sbc" ? (
             <>
               <div className="space-y-2 md:col-span-5">
@@ -146,6 +146,9 @@ export function SbcThermowellModal({ open, dynamicsEngine, onClose, onBuild3dMod
                     <select value={sbcIn.weldClass} onChange={(e) => setSbcIn({ ...sbcIn, weldClass: e.target.value as Bs7608WeldClass })} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono">
                       {(["D", "E", "F", "F2", "G", "W"] as const).map((c) => <option key={c} value={c}>Class {c}</option>)}
                     </select></label>
+<label className="space-y-0.5"><span className="text-slate-400">SBC sweep minimum (Hz)</span><input aria-label="SBC sweep minimum (Hz)" type="number" step="any" value={sbcIn.freqMinHz} onChange={e=>setSbcIn({...sbcIn,freqMinHz:Number(e.target.value)})} className="w-full rounded bg-slate-950 px-2 py-1 font-mono"/></label>
+<label className="space-y-0.5"><span className="text-slate-400">SBC sweep maximum (Hz)</span><input aria-label="SBC sweep maximum (Hz)" type="number" step="any" value={sbcIn.freqMaxHz} onChange={e=>setSbcIn({...sbcIn,freqMaxHz:Number(e.target.value)})} className="w-full rounded bg-slate-950 px-2 py-1 font-mono"/></label>
+<label className="space-y-0.5"><span className="text-slate-400">Design life (years)</span><input aria-label="Design life (years)" type="number" step="any" value={sbcIn.designLifeYears} onChange={e=>setSbcIn({...sbcIn,designLifeYears:Number(e.target.value)})} className="w-full rounded bg-slate-950 px-2 py-1 font-mono"/></label>
                   <label className="space-y-0.5"><span className="text-slate-400">Weld SCF</span>
                     <input type="number" step={0.1} value={sbcIn.scf} onChange={(e) => setSbcIn({ ...sbcIn, scf: Number(e.target.value) })} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono" /></label>
                 </div>
@@ -159,11 +162,11 @@ export function SbcThermowellModal({ open, dynamicsEngine, onClose, onBuild3dMod
                   type="button"
                   onClick={() => {
                     const built = buildParametricSbcDocument({ branchOdMm: sbcIn.branchOdMm, overhangLengthM: sbcIn.overhangLengthM });
-                    onBuild3dModel(built.document, built.study, `3D SBC ${sbcIn.branchOdMm}mm`);
+                    onBuild3dModel(built.document,{...built.study,constraints:[],name:"SBC schematic geometry — rebind physical supports"},`SBC geometry-only draft ${sbcIn.branchOdMm}mm`);
                   }}
                   className="mt-2 w-full rounded bg-emerald-600 py-2 font-semibold text-white hover:bg-emerald-500"
                 >
-                  Generate 3D OCCT SBC Solid → Simulate
+                  Generate schematic SBC geometry — not analysis-equivalent → Simulate
                 </button>
               </div>
 
@@ -173,7 +176,7 @@ export function SbcThermowellModal({ open, dynamicsEngine, onClose, onBuild3dMod
                     <div className="flex items-center justify-between">
                       <span className="font-semibold text-slate-200">Harmonic Base-Excitation FRF &amp; BS 7608 Fatigue</span>
                       <span className={`rounded px-2 py-0.5 font-mono text-[11px] font-bold ${sbcOut.fatigue.passes ? "bg-emerald-950 text-emerald-300" : "bg-rose-950 text-rose-300"}`}>
-                        {sbcOut.fatigue.passes ? "PASS (20-YR LIFE)" : "FAIL FATIGUE"}
+                        {sbcOut.fatigue.passes ? "SCREEN ≤ 1 — NOT QUALIFIED" : "SCREEN > 1 — INVESTIGATE"}
                       </span>
                     </div>
 
@@ -196,7 +199,7 @@ export function SbcThermowellModal({ open, dynamicsEngine, onClose, onBuild3dMod
           ) : (
             <>
               <div className="space-y-2 md:col-span-5">
-                <div className="text-[11px] font-semibold uppercase tracking-wider text-emerald-400">ASME PTC 19.3 TW Geometry &amp; Flow</div>
+                <div className="text-[11px] font-semibold uppercase tracking-wider text-emerald-400">Thermowell approximate geometry &amp; flow</div>
                 <div className="grid grid-cols-2 gap-2">
                   <label className="space-y-0.5"><span className="text-slate-400">Length L (m)</span>
                     <input type="number" step={0.01} value={twIn.insertionLengthM} onChange={(e) => setTwIn({ ...twIn, insertionLengthM: Number(e.target.value) })} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono" /></label>
@@ -206,6 +209,10 @@ export function SbcThermowellModal({ open, dynamicsEngine, onClose, onBuild3dMod
                     <input type="number" step={1} value={twIn.tipOdMm} onChange={(e) => setTwIn({ ...twIn, tipOdMm: Number(e.target.value) })} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono" /></label>
                   <label className="space-y-0.5"><span className="text-slate-400">Bore ID d (mm)</span>
                     <input type="number" step={0.2} value={twIn.boreIdMm} onChange={(e) => setTwIn({ ...twIn, boreIdMm: Number(e.target.value) })} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono" /></label>
+<label className="space-y-0.5"><span className="text-slate-400">Thermowell Young modulus (Pa)</span><input aria-label="Thermowell Young modulus (Pa)" type="number" step="any" value={twIn.youngsModulusPa} onChange={e=>setTwIn({...twIn,youngsModulusPa:Number(e.target.value)})} className="w-full rounded bg-slate-950 px-2 py-1 font-mono"/></label>
+<label className="space-y-0.5"><span className="text-slate-400">Thermowell metal density (kg/m3)</span><input aria-label="Thermowell metal density (kg/m3)" type="number" step="any" value={twIn.metalDensityKgM3} onChange={e=>setTwIn({...twIn,metalDensityKgM3:Number(e.target.value)})} className="w-full rounded bg-slate-950 px-2 py-1 font-mono"/></label>
+<label className="space-y-0.5"><span className="text-slate-400">Fluid viscosity (Pa s)</span><input aria-label="Fluid viscosity (Pa s)" type="number" step="any" value={twIn.fluidViscosityPaS} onChange={e=>setTwIn({...twIn,fluidViscosityPaS:Number(e.target.value)})} className="w-full rounded bg-slate-950 px-2 py-1 font-mono"/></label>
+<label className="space-y-0.5"><span className="text-slate-400">Thermowell damping ratio</span><input aria-label="Thermowell damping ratio" type="number" step="any" value={twIn.dampingRatio} onChange={e=>setTwIn({...twIn,dampingRatio:Number(e.target.value)})} className="w-full rounded bg-slate-950 px-2 py-1 font-mono"/></label>
                   <label className="space-y-0.5"><span className="text-slate-400">Fluid Vel (m/s)</span>
                     <input type="number" step={1} value={twIn.fluidVelocityMs} onChange={(e) => setTwIn({ ...twIn, fluidVelocityMs: Number(e.target.value) })} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono" /></label>
                   <label className="space-y-0.5"><span className="text-slate-400">Fluid ρ (kg/m³)</span>
@@ -216,11 +223,11 @@ export function SbcThermowellModal({ open, dynamicsEngine, onClose, onBuild3dMod
                   type="button"
                   onClick={() => {
                     const built = buildParametricThermowellDocument(twIn.insertionLengthM, twIn.rootOdMm, twIn.tipOdMm);
-                    onBuild3dModel(built.document, built.study, `3D Thermowell L=${(twIn.insertionLengthM * 1000).toFixed(0)}mm`);
+                    onBuild3dModel(built.document,{...built.study,constraints:[],name:"Thermowell envelope only — bore depth and mounting required"},`Thermowell geometry-only draft L=${(twIn.insertionLengthM*1000).toFixed(0)}mm`);
                   }}
                   className="mt-2 w-full rounded bg-emerald-600 py-2 font-semibold text-white hover:bg-emerald-500"
                 >
-                  Generate 3D OCCT Thermowell → Simulate
+                  Generate solid envelope — bore/mounting not modelled → Simulate
                 </button>
               </div>
 
@@ -230,7 +237,7 @@ export function SbcThermowellModal({ open, dynamicsEngine, onClose, onBuild3dMod
                     <div className="flex items-center justify-between">
                       <span className="font-semibold text-slate-200">Vortex-Shedding &amp; Frequency Separation</span>
                       <span className={`rounded px-2 py-0.5 font-mono text-[11px] font-bold ${twOut.passesFrequencyLimit ? "bg-emerald-950 text-emerald-300" : "bg-rose-950 text-rose-300"}`}>
-                        {twOut.passesFrequencyLimit ? "PASS PTC 19.3 TW" : "FAIL RESONANCE"}
+                        {twOut.passesFrequencyLimit ? "WITHIN SCREEN — NOT PTC QUALIFIED" : "FAIL RESONANCE"}
                       </span>
                     </div>
 

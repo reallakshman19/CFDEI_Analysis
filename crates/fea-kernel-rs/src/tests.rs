@@ -748,9 +748,9 @@ fn modal_transient_newmark_matches_exact_step_daf() {
     .unwrap();
 
     assert!(
-        (res.dynamic_amplification_factor - 2.0).abs() < 0.01,
+        (res.dynamic_amplification_factor.unwrap() - 2.0).abs() < 0.01,
         "Undamped step DAF = {}, expected 2.0",
-        res.dynamic_amplification_factor
+        res.dynamic_amplification_factor.unwrap()
     );
 }
 

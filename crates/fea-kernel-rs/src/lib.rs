@@ -15,6 +15,8 @@ pub mod post;
 pub mod psd;
 pub mod shell_mitc4;
 pub mod shell_equilibrium;
+mod shell_modal_audit;
+#[cfg(test)] mod wave06_validation_tests;
 pub mod tee_shell_mesh;
 pub mod solver;
 pub mod stress;
@@ -389,13 +391,13 @@ mod wasm_api {
             struct S<'a> {
                 dof_count: usize,
                 total_mass_kg: f64,
-                converged: bool,
+                converged: bool, iterations:usize, all_shifts_converged:Option<bool>,
                 modes: &'a [crate::shell_mitc4::ShellModeSummary],
             }
             serde_wasm_bindgen::to_value(&S {
                 dof_count: self.inner.dof_count,
                 total_mass_kg: self.inner.total_mass_kg,
-                converged: self.inner.converged,
+                converged: self.inner.converged, iterations:self.inner.iterations, all_shifts_converged:self.inner.all_shifts_converged,
                 modes: &self.inner.modes,
             })
             .map_err(|e| JsValue::from_str(&e.to_string()))

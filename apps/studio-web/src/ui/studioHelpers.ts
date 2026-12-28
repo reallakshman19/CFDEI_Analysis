@@ -113,7 +113,7 @@ export function buildModalOverlay(
   modal: ModalResultPayload,
   modeIdx: number
 ): { result: FeaResultPayload; style: ViewportFeaStyle } {
-  const dof = modal.dofCount;
+  const dof = modal.translationDofCount??modal.dofCount;
   const slice = modal.modeShapesF32.subarray(modeIdx * dof, (modeIdx + 1) * dof);
   const nodeCount = Math.floor(dof / 3);
   const mag = new Float32Array(nodeCount);

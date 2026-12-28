@@ -96,10 +96,15 @@ pub struct ShellModeSummary {
     pub omega_rad_s: f64,
     /// Exact Rayleigh-Ritz eigenpair residual ||K*phi - w^2*M*phi|| / (||K*phi|| + w^2*||M*phi||)
     pub residual_norm: f64,
+    pub participation_factors:[f64;3],
+    pub effective_mass_kg:[f64;3],
+    pub effective_mass_ratio:[f64;3],
 }
 
 #[derive(Debug, Clone)]
 pub struct ShellModalOutput {
+    pub iterations:usize,
+    pub all_shifts_converged:Option<bool>,
     pub dof_count: usize,
     pub total_mass_kg: f64,
     pub converged: bool,
@@ -798,9 +803,9 @@ pub fn solve_shell_modal(cfg: &ShellModalConfig) -> Result<ShellModalOutput, Str
     let mut x = init_subspace(dof_count, q_dim, &fixed);
     let mut prev_eigs = vec![0.0f64; num_modes];
     let mut curr_eigs = vec![0.0f64; num_modes];
-    let mut converged = false;
+    let mut converged = false; let mut iterations=0usize;
 
-    for iter in 1..=max_iter {
+    for iter in 1..=max_iter { iterations=iter;
         let mx = &m_mat * &x;
         let x_bar = match &solver {
             ShiftSolver::Spd(llt) => llt.solve(&mx),
@@ -888,7 +893,9 @@ pub fn solve_shell_modal(cfg: &ShellModalConfig) -> Result<ShellModalOutput, Str
             m_sq += mv * mv;
         }
         let res_norm = res_sq.sqrt() / (k_sq.sqrt() + m_sq.sqrt()).max(1e-18);
+        let (participation_factors,effective_mass_kg,effective_mass_ratio)=crate::shell_modal_audit::shell_modal_participation(&cfg.quad_conn,&elems,&x_final,m,total_mass_kg)?;
         modes.push(ShellModeSummary {
+            participation_factors,effective_mass_kg,effective_mass_ratio,
             mode_index: m + 1,
             frequency_hz: omega / (2.0 * PI),
             omega_rad_s: omega,
@@ -902,7 +909,7 @@ pub fn solve_shell_modal(cfg: &ShellModalConfig) -> Result<ShellModalOutput, Str
     Ok(ShellModalOutput {
         dof_count,
         total_mass_kg,
-        converged,
+        converged:converged&&modes.iter().all(|m|m.residual_norm<=1e-3), iterations, all_shifts_converged:None,
         modes,
         mode_shapes_f32,
     })
@@ -919,7 +926,7 @@ pub fn solve_shell_modal_band(cfg: &ShellModalBandConfig) -> Result<ShellModalOu
 
     let mut collected: Vec<(ShellModeSummary, Vec<f32>)> = Vec::new();
     let mut dof_count = 0;
-    let mut total_mass_kg = 0.0;
+    let mut total_mass_kg = 0.0; let mut iterations=0usize; let mut converged=true;
 
     for s in 0..n_shifts {
         let frac = (s as f64 + 0.5) / (n_shifts as f64);
@@ -927,7 +934,7 @@ pub fn solve_shell_modal_band(cfg: &ShellModalBandConfig) -> Result<ShellModalOu
         let mut sub_cfg = cfg.base.clone();
         sub_cfg.num_modes = per_shift;
         sub_cfg.shift_freq_hz = Some(f_shift);
-        let out = solve_shell_modal(&sub_cfg)?;
+        let out = solve_shell_modal(&sub_cfg)?; iterations+=out.iterations; converged &= out.converged;
         dof_count = out.dof_count;
         total_mass_kg = out.total_mass_kg;
 
@@ -935,7 +942,7 @@ pub fn solve_shell_modal_band(cfg: &ShellModalBandConfig) -> Result<ShellModalOu
             if mode.frequency_hz < cfg.freq_min_hz * 0.98 || mode.frequency_hz > cfg.freq_max_hz * 1.02 {
                 continue;
             }
-            if mode.residual_norm > 1e-2 {
+            if mode.residual_norm > 1e-3 {
                 continue;
             }
             let shape = out.mode_shapes_f32[i * dof_count..(i + 1) * dof_count].to_vec();
@@ -970,7 +977,7 @@ pub fn solve_shell_modal_band(cfg: &ShellModalBandConfig) -> Result<ShellModalOu
     Ok(ShellModalOutput {
         dof_count,
         total_mass_kg,
-        converged: !modes.is_empty(),
+        converged:!modes.is_empty()&&modes.iter().all(|m|m.residual_norm<=1e-3), iterations, all_shifts_converged:Some(converged),
         modes,
         mode_shapes_f32,
     })
@@ -1142,12 +1149,12 @@ pub struct HotspotExtrapResult {
 }
 
 pub fn extrapolate_weld_hotspot_stress(cfg: &HotspotExtrapConfig) -> HotspotExtrapResult {
-    let linear = (1.67 * cfg.sigma_04t_pa - 0.67 * cfg.sigma_10t_pa).max(0.0);
+    let linear = 1.67 * cfg.sigma_04t_pa - 0.67 * cfg.sigma_10t_pa;
     let quadratic = match (cfg.sigma_09t_pa, cfg.sigma_14t_pa) {
-        (Some(s09), Some(s14)) => Some((2.52 * cfg.sigma_04t_pa - 2.24 * s09 + 0.72 * s14).max(0.0)),
+        (Some(s09), Some(s14)) => Some(2.52 * cfg.sigma_04t_pa - 2.24 * s09 + 0.72 * s14),
         _ => None,
     };
-    let governing = quadratic.map(|q| q.max(linear)).unwrap_or(linear);
+    let governing = quadratic.map(|q| if q.abs()>linear.abs(){q}else{linear}).unwrap_or(linear);
     HotspotExtrapResult {
         linear_hotspot_pa: linear,
         quadratic_hotspot_pa: quadratic,

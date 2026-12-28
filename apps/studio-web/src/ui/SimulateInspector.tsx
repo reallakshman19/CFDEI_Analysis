@@ -6,7 +6,7 @@ import type {
   FeaStudySpec,
   Generic3dDocument,
   MaterialSpec,
-  ModalResultPayload,
+  ModalResultPayload,ModalHarmonicSettings,ModalHarmonicResultPayload,
   ThermalBoundaryCondition,
   ThermalResultPayload,
   Vec3,
@@ -29,6 +29,7 @@ export interface SimulationRunOutput {
 }
 
 export interface SimulationActions {
+  solveHarmonic?:(doc:Generic3dDocument,study:FeaStudySpec,mesh:VolumeMeshPayload,settings:ModalHarmonicSettings)=>Promise<ModalHarmonicResultPayload>;
   generateMeshOnly?: (
     doc: Generic3dDocument,
     study: FeaStudySpec,

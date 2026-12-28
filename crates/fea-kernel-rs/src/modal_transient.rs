@@ -40,7 +40,7 @@ pub struct ModalTransientResult {
     pub peak_stress_pa: f64,
     pub static_equiv_displacement_m: f64,
     /// Dynamic Amplification Factor: peak_dynamic / static_equiv_at_peak_force
-    pub dynamic_amplification_factor: f64,
+    pub dynamic_amplification_factor: Option<f64>,
     pub history: Vec<ModalTransientPoint>,
 }
 
@@ -54,6 +54,12 @@ pub fn solve_modal_transient_newmark(cfg: &ModalTransientConfig) -> Result<Modal
         return Err("Time step dt_s must be positive.".into());
     }
 
+    if cfg.force_history_n.iter().any(|x|!x.is_finite()) ||
+        cfg.modes.iter().any(|m|!m.frequency_hz.is_finite()||m.frequency_hz<=0.0||!m.modal_mass_kg.is_finite()||m.modal_mass_kg<=0.0||
+            !m.damping_ratio.is_finite()||m.damping_ratio<0.0||m.damping_ratio>=1.0||
+            !m.force_participation.is_finite()||!m.disp_scale.is_finite()||!m.stress_scale_pa.is_finite()) {
+        return Err("Modal transient requires finite signed load/scales, positive modal frequency/mass and damping in [0,1).".into());
+    }
     let dt = cfg.dt_s;
     let n_modes = cfg.modes.len();
     let n_steps = cfg.force_history_n.len();
@@ -73,10 +79,10 @@ pub fn solve_modal_transient_newmark(cfg: &ModalTransientConfig) -> Result<Modal
     let mut k_eff_inv = Vec::with_capacity(n_modes);
 
     for m in &cfg.modes {
-        let mr = m.modal_mass_kg.max(1e-12);
-        let wr = 2.0 * PI * m.frequency_hz.max(1e-4);
+        let mr = m.modal_mass_kg;
+        let wr = 2.0 * PI * m.frequency_hz;
         let kr = mr * wr * wr;
-        let cr = 2.0 * m.damping_ratio.clamp(0.0, 0.99) * mr * wr;
+        let cr = 2.0 * m.damping_ratio * mr * wr;
         let keff = kr + a0 * mr + a1 * cr;
         m_arr.push(mr);
         c_arr.push(cr);
@@ -145,7 +151,7 @@ pub fn solve_modal_transient_newmark(cfg: &ModalTransientConfig) -> Result<Modal
         static_equiv += cfg.modes[r].disp_scale * (cfg.modes[r].force_participation * peak_force) / k_arr[r];
     }
     let static_abs = static_equiv.abs();
-    let daf = if static_abs > 1e-18 { peak_disp / static_abs } else { 1.0 };
+    let daf = if static_abs > 1e-18 { Some(peak_disp / static_abs) } else { None };
 
     Ok(ModalTransientResult {
         peak_displacement_m: peak_disp,

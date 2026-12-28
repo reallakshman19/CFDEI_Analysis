@@ -4,7 +4,7 @@ import {
   type FeaResultPayload,
   type FeaStudySpec,
   type Generic3dDocument,
-  type ModalResultPayload,
+  type ModalResultPayload,type ModalHarmonicSettings,type ModalHarmonicResultPayload,
   type StressLinearizationPayload,
   type ThermalResultPayload,
   type Vec3,
@@ -15,6 +15,7 @@ import {
   type WorkerResponse,
 } from "@g3d/core-contracts";
 import { auditStudyPreFlight, resolveStudyMaterial } from "./memoryEstimator";
+import {solveHarmonicWorker} from "./harmonicSolveWorker";
 import { buildRustModalConfig, buildRustShellModalConfig, buildRustShellStaticConfig, buildRustSolveConfig, buildRustThermalConfig } from "./rustConfigAdapter";
 import {
   ensureRustFeaWasm,
@@ -25,7 +26,7 @@ export type SolverWorkerReq =
   | WorkerRequest<"init", null>
   | WorkerRequest<"solveStudy", { doc: Generic3dDocument; study: FeaStudySpec; mesh: VolumeMeshPayload; thermalFieldF64?: Float64Array }>
   | WorkerRequest<"solveModal", { doc: Generic3dDocument; study: FeaStudySpec; mesh: VolumeMeshPayload }>
-  | WorkerRequest<"solveThermal", { doc: Generic3dDocument; study: FeaStudySpec; mesh: VolumeMeshPayload }>
+  | WorkerRequest<"solveHarmonic",{doc:Generic3dDocument;study:FeaStudySpec;mesh:VolumeMeshPayload;settings:ModalHarmonicSettings}> | WorkerRequest<"solveThermal", { doc: Generic3dDocument; study: FeaStudySpec; mesh: VolumeMeshPayload }>
   | WorkerRequest<"sliceVolumeMesh", { mesh: VolumeMeshPayload; result: FeaResultPayload; scalarArray: Float32Array; planeNormal: Vec3; planeOffset: number }>
   | WorkerRequest<"linearizeStress", { mesh: VolumeMeshPayload; result: FeaResultPayload; pointA: Vec3; pointB: Vec3; numSamples?: number }>
   | WorkerRequest<"dispose", null>;
@@ -118,7 +119,7 @@ self.onmessage = async (ev: MessageEvent<SolverWorkerReq>) => {
         emit(25, "modal", "Running MITC4 6-DOF Shell Subspace Iteration");
         const handle = wasm.run_shell_modal_wasm(buildRustShellModalConfig(doc, study, mesh));
         try {
-          const s = handle.summary() as { dof_count: number; total_mass_kg: number; converged: boolean; modes: Array<Record<string, unknown>> };
+          const s = handle.summary() as { dof_count: number; total_mass_kg: number; iterations:number; converged: boolean; modes: Array<Record<string, unknown>> };
           const raw6 = handle.take_mode_shapes();
           const nNodes = Math.floor(mesh.nodeCoordsF64.length / 3);
           const nModes = s.modes.length;
@@ -133,10 +134,10 @@ self.onmessage = async (ev: MessageEvent<SolverWorkerReq>) => {
             }
           }
           const payload: ModalResultPayload = {
-            dofCount: nNodes * 3, totalMassKg: s.total_mass_kg, iterations: 40, converged: s.converged,
+            dofCount:s.dof_count, translationDofCount:nNodes*3, formulation:"mitc4_6dof",totalMassKg:s.total_mass_kg,iterations:s.iterations,converged:s.converged,
             modes: s.modes.map((m) => ({
               modeIndex: m.mode_index as number, frequencyHz: m.frequency_hz as number, omegaRadS: m.omega_rad_s as number,
-              participationFactors: [1, 1, 1], effectiveMassKg: [0, 0, 0], effectiveMassRatio: [0, 0, 0],
+              participationFactors:m.participation_factors as Vec3,effectiveMassKg:m.effective_mass_kg as Vec3,effectiveMassRatio:m.effective_mass_ratio as Vec3,residualNorm:m.residual_norm as number,
             })),
             modeShapesF32,
           };
@@ -152,7 +153,7 @@ self.onmessage = async (ev: MessageEvent<SolverWorkerReq>) => {
         const s = handle.summary();
         const modeShapesF32 = handle.take_mode_shapes();
         const payload: ModalResultPayload = {
-          dofCount: s.dof_count, totalMassKg: s.total_mass_kg, iterations: s.iterations, converged: s.converged,
+          dofCount:s.dof_count,formulation:mesh.elementType==="tet10"?"tet10":"tet4",totalMassKg:s.total_mass_kg,iterations:s.iterations,converged:s.converged,
           modes: s.modes.map((m: Record<string, unknown>) => ({
             modeIndex: m.mode_index as number, frequencyHz: m.frequency_hz as number, omegaRadS: m.omega_rad_s as number,
             participationFactors: m.participation_factors as Vec3, effectiveMassKg: m.effective_mass_kg as Vec3,
@@ -166,6 +167,12 @@ self.onmessage = async (ev: MessageEvent<SolverWorkerReq>) => {
       return;
     }
 
+    if(req.type==="solveHarmonic"){
+      const {doc,study,mesh,settings}=req.payload;emit(25,"harmonic","Solving modal-superposition solid FE frequency response");
+      const result=await solveHarmonicWorker(doc,study,mesh,settings);
+      postWorkerMessage({reqId:req.reqId,kind:"response",ok:true,result} satisfies WorkerResponse<ModalHarmonicResultPayload>,[result.peakDispF32.buffer,result.peakVonMisesF32.buffer] as ArrayBuffer[]);
+      return;
+    }
     if (req.type === "solveThermal") {
       const wasm = await ensureRustFeaWasm();
       const { doc, study, mesh } = req.payload;

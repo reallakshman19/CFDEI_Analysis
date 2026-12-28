@@ -22,15 +22,16 @@ const BS7608_PARAMS: Record<Bs7608WeldClass, readonly [m1: number, log10C1: numb
 
 /** Exact BS 7608:2014 (mean - 2 SD) S-N weld fatigue evaluation (mirrors crates/fea-kernel-rs/src/fatigue.rs). */
 export function evaluateWeldFatigueTs(spec: WeldFatigueSpec): WeldFatigueResult {
-  const scf = Math.max(1.0, spec.scf ?? 1.0);
-  const stressRangeMpa = (2.0 * Math.max(0, spec.cyclicStressAmplitudePa) * scf) / 1e6;
-  const tMm = Math.max(1.0, spec.wallThicknessMm);
+  if(!Number.isFinite(spec.cyclicStressAmplitudePa)||spec.cyclicStressAmplitudePa<0||!Number.isFinite(spec.frequencyHz)||spec.frequencyHz<=0||!Number.isFinite(spec.wallThicknessMm)||spec.wallThicknessMm<=0||!Number.isFinite(spec.scf??1)||(spec.scf??1)<1||!Number.isFinite(spec.designLifeYears??20)||(spec.designLifeYears??20)<=0)throw Error("Invalid cyclic stress, frequency, wall, SCF or design life.");
+  const scf=spec.scf??1;
+  const stressRangeMpa = (2.0 * spec.cyclicStressAmplitudePa * scf) / 1e6;
+  const tMm = spec.wallThicknessMm;
   const thicknessFactor = tMm > 16.0 ? Math.pow(tMm / 16.0, 0.25) : 1.0;
   const effRangeMpa = stressRangeMpa * thicknessFactor;
 
   const [m1, log10C1, s0Mpa] = BS7608_PARAMS[spec.weldClass];
-  const designYears = Math.max(0.01, spec.designLifeYears ?? 20.0);
-  const freq = Math.max(1e-3, spec.frequencyHz);
+  const designYears = (spec.designLifeYears??20);
+  const freq = spec.frequencyHz;
   const designCycles = freq * 3600 * 24 * 365.25 * designYears;
 
   let infiniteLife = false;
@@ -69,13 +70,14 @@ export function evaluateWeldFatigueTs(spec: WeldFatigueSpec): WeldFatigueResult 
 
 /** Exact ASME PTC 19.3 TW thermowell wake-frequency & stress check (mirrors fatigue.rs). */
 export function evaluateThermowellTs(spec: ThermowellSpec): ThermowellEvalResult {
-  const L = Math.max(0.015, spec.insertionLengthM);
-  const aM = Math.max(0.008, spec.rootOdMm * 0.001);
-  const bM = Math.min(aM, Math.max(0.006, spec.tipOdMm * 0.001));
-  const dM = Math.min(bM * 0.85, Math.max(0.002, spec.boreIdMm * 0.001));
+  if(![spec.insertionLengthM,spec.rootOdMm,spec.tipOdMm,spec.boreIdMm,spec.youngsModulusPa,spec.metalDensityKgM3,spec.fluidVelocityMs,spec.fluidDensityKgM3,spec.fluidViscosityPaS,spec.dampingRatio??.0005].every(Number.isFinite)||spec.insertionLengthM<=.01||spec.rootOdMm<spec.tipOdMm||spec.tipOdMm<=spec.boreIdMm||spec.boreIdMm<0||spec.youngsModulusPa<=0||spec.metalDensityKgM3<=0||spec.fluidDensityKgM3<=0||spec.fluidViscosityPaS<=0||(spec.dampingRatio??.0005)<=0||(spec.dampingRatio??.0005)>=1)throw Error("Invalid thermowell geometry, material, fluid properties or damping.");
+  const L=spec.insertionLengthM;
+  const aM = spec.rootOdMm*.001;
+  const bM = spec.tipOdMm*.001;
+  const dM = spec.boreIdMm*.001;
   const bAvg = 0.5 * (aM + bM);
 
-  const mu = Math.max(1e-7, spec.fluidViscosityPaS);
+  const mu = spec.fluidViscosityPaS;
   const v = Math.abs(spec.fluidVelocityMs);
   const re = (spec.fluidDensityKgM3 * v * bM) / mu;
 
@@ -95,7 +97,7 @@ export function evaluateThermowellTs(spec: ThermowellSpec): ThermowellEvalResult
   const fnFluid = fnAir * Math.sqrt(mMetal / (mMetal + mFluid));
 
   const ratio = wakeHz / Math.max(1e-6, fnFluid);
-  const zeta = Math.max(1e-4, spec.dampingRatio ?? 0.0005);
+  const zeta = (spec.dampingRatio??.0005);
   const ns = (Math.PI * Math.PI * zeta * mMetal) / Math.max(1e-9, spec.fluidDensityKgM3 * bM * bM);
 
   const inLineResonanceRisk = ns < 2.5 && ratio >= 0.4;
@@ -108,7 +110,7 @@ export function evaluateThermowellTs(spec: ThermowellSpec): ThermowellEvalResult
   const steadyDragStressMpa = ((mRoot * (0.5 * aM)) / Math.max(1e-18, iRoot)) / 1e6;
 
   const summary = passesFrequencyLimit
-    ? `PASS ASME PTC 19.3 TW: fs/fn = ${ratio.toFixed(2)} (fs=${wakeHz.toFixed(1)} Hz, fn=${fnFluid.toFixed(1)} Hz, Ns=${ns.toFixed(2)}).`
+    ? `Approximate wake-frequency screen within limit (not PTC 19.3 qualification): fs/fn = ${ratio.toFixed(2)} (fs=${wakeHz.toFixed(1)} Hz, fn=${fnFluid.toFixed(1)} Hz, Ns=${ns.toFixed(2)}).`
     : transverseResonanceRisk
       ? `FAIL (Transverse Lock-In): fs/fn = ${ratio.toFixed(2)} >= 0.80 — shorten insertion length L or step up root OD.`
       : `FAIL (In-Line Resonance): fs/fn = ${ratio.toFixed(2)} >= 0.40 at low Scranton Ns=${ns.toFixed(2)} — shorten L or add helical strakes.`;
@@ -135,33 +137,34 @@ export function evaluateThermowellTs(spec: ThermowellSpec): ThermowellEvalResult
  * v_base (0-peak = sqrt(2) * v_rms) across [freqMinHz, freqMaxHz].
  */
 export function evaluateSbcHarmonicTs(input: SbcHarmonicInput): SbcHarmonicOutput {
-  const ro = (Math.max(10, input.branchOdMm) * 0.001) * 0.5;
-  const t = Math.min(ro * 0.9, Math.max(1.5, input.branchWallMm) * 0.001);
-  const ri = Math.max(1e-4, ro - t);
-  const L = Math.max(0.05, input.overhangLengthM);
+  if(![input.branchOdMm,input.branchWallMm,input.overhangLengthM,input.cantileverMassKg,input.mainlineVelocityRmsMmS,input.dampingRatio,input.freqMinHz,input.freqMaxHz,input.designLifeYears,input.scf].every(Number.isFinite)||input.branchOdMm<=0||input.branchWallMm<=0||input.branchWallMm>=input.branchOdMm/2||input.overhangLengthM<=0||input.cantileverMassKg<0||input.mainlineVelocityRmsMmS<0||input.dampingRatio<=0||input.dampingRatio>=1||input.freqMinHz<=0||input.freqMaxHz<=input.freqMinHz||input.scf<1||input.designLifeYears<=0)throw Error("Invalid SBC geometry, lumped mass, velocity, damping, frequency band or fatigue inputs.");
+  const ro=input.branchOdMm*.0005;
+  const t = input.branchWallMm*.001;
+  const ri = (ro-t);
+  const L = input.overhangLengthM;
   const E = 200e9;
 
   const I = (Math.PI / 4) * (Math.pow(ro, 4) - Math.pow(ri, 4));
   const A = Math.PI * (ro * ro - ri * ri);
-  const mEff = Math.max(0.1, input.cantileverMassKg + 0.236 * A * L * 7850);
+  const mEff = (input.cantileverMassKg+0.236*A*L*7850);
 
   const braceStiffMult = input.bracedTwoPlanes ? 7.84 : 1.0; // ~2.8x natural frequency increase
   const kEff = ((3 * E * I) / Math.pow(L, 3)) * braceStiffMult;
   const wn = Math.sqrt(kEff / mEff);
   const fn = wn / (2 * Math.PI);
 
-  const zeta = Math.max(0.002, Math.min(0.25, input.dampingRatio));
-  const vBasePeakMs = Math.SQRT2 * Math.max(0, input.mainlineVelocityRmsMmS) * 0.001;
+  const zeta = input.dampingRatio;
+  const vBasePeakMs = Math.SQRT2 * input.mainlineVelocityRmsMmS * 0.001;
 
-  const fMin = Math.max(1, input.freqMinHz);
-  const fMax = Math.max(fMin + 5, input.freqMaxHz);
+  const fMin = input.freqMinHz;
+  const fMax = input.freqMaxHz;
   const nPts = 90;
   const freqs: number[] = [];
   for (let i = 0; i <= nPts; i += 1) freqs.push(fMin + (fMax - fMin) * (i / nPts));
   if (fn >= fMin && fn <= fMax) freqs.push(fn);
   freqs.sort((a, b) => a - b);
 
-  let peakFreq = fn;
+  let peakFreq=fMin;
   let peakDispMm = 0;
   let peakStressAmpMpa = 0;
 

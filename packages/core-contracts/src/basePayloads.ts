@@ -11,6 +11,7 @@ export interface MeshBufferPayload {
 }
 
 export interface ModalModeSummary {
+  residualNorm?:number;
   modeIndex: number;
   frequencyHz: number;
   omegaRadS: number;

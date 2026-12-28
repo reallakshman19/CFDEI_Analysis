@@ -34,6 +34,8 @@ import type { SlicePlaneState } from "./VolumetricSlicePanel";
 const PipingBrowserPanel = lazy(() => import("./piping/PipingBrowserPanel").then((m) => ({ default: m.PipingBrowserPanel })));
 const PipingInspectorPanel = lazy(() => import("./piping/PipingInspectorPanel").then((m) => ({ default: m.PipingInspectorPanel })));
 const PostProcessDrawer = lazy(() => import("./PostProcessDrawer").then((m) => ({ default: m.PostProcessDrawer })));
+import type {SimulationActions} from "./SimulateInspector";
+const HarmonicStudyPanel=lazy(()=>import("./HarmonicStudyPanel").then(m=>({default:m.HarmonicStudyPanel})));
 const SimulateInspector = lazy(() => import("./SimulateInspector").then((m) => ({ default: m.SimulateInspector })));
 
 export interface StudioLeftSidebarProps {
@@ -126,6 +128,7 @@ export function StudioLeftSidebar(p: StudioLeftSidebarProps) {
 }
 
 export interface StudioRightSidebarProps {
+  solveHarmonic?:SimulationActions["solveHarmonic"];
   workspace: StudioWorkspaceMode;
   doc: Generic3dDocument;
   selectedHit: ViewportPickHit | null;
@@ -234,6 +237,7 @@ export function StudioRightSidebar(p: StudioRightSidebarProps) {
             });
           }}
         />
+        {p.activeModal&&p.activeModal.converged&&p.activeMesh&&p.meshCached&&p.solveHarmonic&&<HarmonicStudyPanel doc={p.doc} study={p.study} mesh={p.activeMesh} solve={p.solveHarmonic}/>}
         {p.activeMesh && (
           <PostProcessDrawer
             doc={p.doc}

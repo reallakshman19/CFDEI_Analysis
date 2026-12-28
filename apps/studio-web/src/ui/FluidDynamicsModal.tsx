@@ -6,6 +6,7 @@ import type {
 } from "@g3d/core-contracts";
 import { useMemo, useState } from "react";
 import { AcousticPulsationChart, WaterHammerChart } from "./FluidDynamicsCharts";
+import {ModalTransientEditor} from "./ModalTransientEditor";
 
 export interface FluidDynamicsModalProps {
   open: boolean;
@@ -14,7 +15,7 @@ export interface FluidDynamicsModalProps {
 }
 
 export function FluidDynamicsModal({ open, fluidEngine, onClose }: FluidDynamicsModalProps) {
-  const [tab, setTab] = useState<"tmm" | "moc" | "beam">("tmm");
+  const [tab, setTab] = useState<"tmm" | "moc" | "beam" | "transient">("tmm");
 
   // Tab 1: 1D Acoustic Pulsation TMM (API 618 / BPF / Dead-Leg)
   const [tmmLenM, setTmmLenM] = useState(12.0);
@@ -38,7 +39,7 @@ export function FluidDynamicsModal({ open, fluidEngine, onClose }: FluidDynamics
   const [mocVelMs, setMocVelMs] = useState(2.4);
   const [mocCloseS, setMocCloseS] = useState(0.25);
   const [mocPipeFreqHz, setMocPipeFreqHz] = useState(12.0);
-  const [mocDamping, setMocDamping] = useState(0.03);
+  const [mocDamping,setMocDamping]=useState(.03);const [mocMass,setMocMass]=useState(450);const [mocStressScale,setMocStressScale]=useState(1.8e9);
 
   // Tab 3: Timoshenko Pipe Span Modal + ASME B31.3 Elbow SIF
   const [spanSpec, setSpanSpec] = useState<PipeSpanModalSpec>({
@@ -71,6 +72,7 @@ export function FluidDynamicsModal({ open, fluidEngine, onClose }: FluidDynamics
 
   const mocCoupled = useMemo(() => {
     if (!fluidEngine) return null;
+    if(!(mocPipeFreqHz>0&&mocDamping>=0&&mocDamping<1&&mocMass>0&&Number.isFinite(mocStressScale)))return null;
     const moc = fluidEngine.solveWaterHammerMoc({
       pipeLengthM: mocLenM, innerDiameterMm: mocIdMm, wallThicknessMm: mocWallMm,
       pipeYoungsModulusPa: 200e9, fluidDensityKgM3: 1000, fluidBulkModulusPa: 2.15e9,
@@ -81,14 +83,14 @@ export function FluidDynamicsModal({ open, fluidEngine, onClose }: FluidDynamics
     const dtHist = moc.history.length > 1 ? moc.history[1].timeS - moc.history[0].timeS : moc.dtS;
     const transient = fluidEngine.solveModalTransient({
       modes: [{
-        frequencyHz: mocPipeFreqHz, dampingRatio: mocDamping, modalMassKg: 450,
-        forceParticipation: 1.0, dispScale: 1.0, stressScalePa: 1.8e9,
+        frequencyHz: mocPipeFreqHz, dampingRatio: mocDamping, modalMassKg:mocMass,
+        forceParticipation: 1.0, dispScale: 1.0, stressScalePa:mocStressScale,
       }],
-      dtS: Math.max(1e-4, dtHist),
+      dtS: dtHist,
       forceHistoryN: moc.history.map((p) => p.unbalancedThrustN),
     });
     return { moc, transient };
-  }, [fluidEngine, mocLenM, mocIdMm, mocWallMm, mocResBar, mocVelMs, mocCloseS, mocPipeFreqHz, mocDamping]);
+  }, [fluidEngine, mocLenM, mocIdMm, mocWallMm, mocResBar, mocVelMs, mocCloseS, mocPipeFreqHz,mocDamping,mocMass,mocStressScale]);
 
   const spanOut = useMemo(
     () => (fluidEngine ? fluidEngine.evaluatePipeSpanModal(spanSpec) : null),
@@ -114,13 +116,14 @@ export function FluidDynamicsModal({ open, fluidEngine, onClose }: FluidDynamics
               <button type="button" onClick={() => setTab("beam")} className={`rounded px-2.5 py-0.5 ${tab === "beam" ? "bg-emerald-600 text-white" : "text-slate-400"}`}>
                 Pipe Beam Modal
               </button>
+              <button type="button" onClick={()=>setTab("transient")} className="rounded px-2.5 py-1">Modal transient</button>
             </div>
           </div>
           <button type="button" onClick={onClose} className="rounded bg-slate-800 px-2.5 py-1 text-slate-300 hover:bg-slate-700">Close</button>
         </div>
 
         <div className="grid grid-cols-1 gap-4 overflow-y-auto p-4 text-xs md:grid-cols-12">
-          {tab === "tmm" && (
+          {tab==="transient"&&<ModalTransientEditor engine={fluidEngine}/>}{tab === "tmm" && (
             <>
               <div className="space-y-2 md:col-span-5">
                 <div className="text-[11px] font-semibold uppercase tracking-wider text-sky-400">1D Acoustic TMM (API 618 / BPF)</div>
@@ -186,7 +189,7 @@ export function FluidDynamicsModal({ open, fluidEngine, onClose }: FluidDynamics
             </>
           )}
 
-          {tab === "moc" && (
+          {tab==="moc"&&!(mocPipeFreqHz>0&&mocDamping>=0&&mocDamping<1)&&<p role="alert">Modal transient not assessed: invalid frequency or damping.</p>}{tab === "moc" && (
             <>
               <div className="space-y-2 md:col-span-5">
                 <div className="text-[11px] font-semibold uppercase tracking-wider text-amber-400">Liquid Water Hammer (MOC + Newmark-β)</div>
@@ -205,6 +208,7 @@ export function FluidDynamicsModal({ open, fluidEngine, onClose }: FluidDynamics
                     <input type="number" step={0.05} value={mocCloseS} onChange={(e) => setMocCloseS(Number(e.target.value))} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono" /></label>
                   <label className="space-y-0.5"><span className="text-slate-400">Pipe Mode f1 (Hz)</span>
                     <input type="number" step={1} value={mocPipeFreqHz} onChange={(e) => setMocPipeFreqHz(Number(e.target.value))} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono" /></label>
+<label>Generalized modal mass (kg)<input aria-label="Coupled modal mass (kg)" type="number" step="any" value={mocMass} onChange={e=>setMocMass(Number(e.target.value))} className="w-full rounded bg-slate-950 p-1"/></label><label>Assumed probe stress scale (Pa/m)<input aria-label="Coupled probe stress scale (Pa/m)" type="number" step="any" value={mocStressScale} onChange={e=>setMocStressScale(Number(e.target.value))} className="w-full rounded bg-slate-950 p-1"/></label>
                   <label className="space-y-0.5"><span className="text-slate-400">Modal Damping ζ</span>
                     <input type="number" step={0.01} value={mocDamping} onChange={(e) => setMocDamping(Number(e.target.value))} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono" /></label>
                 </div>
@@ -229,7 +233,7 @@ export function FluidDynamicsModal({ open, fluidEngine, onClose }: FluidDynamics
                       <div>Critical 2L/a: <span className="text-amber-300">{mocCoupled.moc.criticalTime2LaS.toFixed(3)} s</span></div>
                       <div>Peak Surge P: <span className="text-rose-300">{(mocCoupled.moc.peakPressurePa / 1e5).toFixed(2)} bar</span></div>
                       <div>Peak Axial Thrust: <span className="text-amber-300">{(mocCoupled.moc.peakThrustN / 1e3).toFixed(1)} kN</span></div>
-                      <div>Newmark DAF: <span className="text-emerald-300">{mocCoupled.transient.dynamicAmplificationFactor.toFixed(2)}×</span></div>
+                      <div>Newmark DAF: <span className="text-emerald-300">{mocCoupled.transient.dynamicAmplificationFactor?.toFixed(2)??"undefined"}×</span></div>
                       <div>Peak Pipe Disp: <span className="text-sky-300">{(mocCoupled.transient.peakDisplacementM * 1000).toFixed(2)} mm</span></div>
                     </div>
                   </>
