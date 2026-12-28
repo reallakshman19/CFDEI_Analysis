@@ -188,8 +188,8 @@ export const EMPIRICAL_METHODS: readonly EmpiricalMethodMeta[] = [
   {
     id: "thermowell_ptc193",
     shortLabel: "PTC 19.3 TW",
-    title: "ASME PTC 19.3 TW-2016 Thermowell Wake Screen",
-    standardRef: "ASME PTC 19.3 TW / In-Line & Transverse Check",
+    title: "Simplified Thermowell Wake Screen (PTC 19.3-oriented)",
+    standardRef: "Diagnostic only / PTC 19.3 qualification held",
     description: "Fluid-added mass fn, Scranton number Ns, in-line (0.4) & transverse (0.8) lock-in, and drag stress.",
     fields: [
       { key: "insertion_m", label: "Insertion Length L (m)", type: "number", step: "any" },
@@ -207,8 +207,8 @@ export const EMPIRICAL_METHODS: readonly EmpiricalMethodMeta[] = [
   {
     id: "bs7608_fatigue",
     shortLabel: "BS 7608 Weld S-N",
-    title: "BS 7608:2014 Weld Class Fatigue Evaluator",
-    standardRef: "BS 7608 Mean - 2 SD / t/16 Correction",
+    title: "Weld Class Fatigue Diagnostic (BS 7608-oriented)",
+    standardRef: "Diagnostic only / curve source qualification held",
     description: "Computes effective stress range, S0 endurance cutoff, cycle capacity, fatigue life, and cumulative damage.",
     fields: [
       { key: "weld_class", label: "BS 7608 Class", type: "select", options: ["B", "C", "D", "E", "F", "F2", "G", "W"] },
@@ -222,8 +222,8 @@ export const EMPIRICAL_METHODS: readonly EmpiricalMethodMeta[] = [
   {
     id: "b313_elbow",
     shortLabel: "B31.3 Elbow SIF",
-    title: "ASME B31.3 Elbow Flexibility & SIF",
-    standardRef: "ASME B31.3 Appendix D Smooth Bend",
+    title: "Legacy Elbow Flexibility & SIF Diagnostic",
+    standardRef: "Legacy Appendix D formula / code authority held",
     description: "Flexibility characteristic h, factor k = 1.65/h, in/out-of-plane SIF (i_i, i_o), and peak bend+hoop stress.",
     fields: [
       { key: "od_mm", label: "Pipe OD (mm)", type: "number", step: "any" },

@@ -203,6 +203,7 @@ export function evaluatePtc193TwEmpirical(v: EmpiricalFieldMap): EmpiricalResult
     const mu = numField(v, "fluid_viscosity_pa_s", 1e-7, true);
     const zeta = optField(v, "damping_ratio", 1e-4) ?? 0.0005;
 
+    if (bMm > aMm || dMm >= bMm || dMm > bMm * 0.85) throw new Error("Thermowell geometry outside simplified screening domain; no dimensions clamped.");
     const aM = aMm * 0.001;
     const bM = Math.min(aM, bMm * 0.001);
     const dM = Math.min(bM * 0.85, dMm * 0.001);
@@ -241,9 +242,9 @@ export function evaluatePtc193TwEmpirical(v: EmpiricalFieldMap): EmpiricalResult
     const lof = transRisk ? 1 : inLineRisk ? 0.7 : 0.2;
     return {
       methodId: "thermowell_ptc193",
-      domainStatus: "in_domain",
-      lof,
-      band: lofToBand(lof),
+      domainStatus: "review_required",
+      lof: null,
+      band: "UNASSESSED",
       values: {
         reynolds: re,
         strouhal: st,
@@ -255,13 +256,12 @@ export function evaluatePtc193TwEmpirical(v: EmpiricalFieldMap): EmpiricalResult
         in_line_risk: inLineRisk ? "FAIL" : "OK",
         transverse_risk: transRisk ? "FAIL" : "OK",
         steady_drag_mpa: dragMpa,
-        verdict: passes ? "PASS" : "FAIL",
+        verdict: passes ? "SCREENING_LOW_RISK" : "SCREENING_LOCK_IN_REVIEW",
+        diagnostic_lof: lof, authority: "UNQUALIFIED_SIMPLIFIED_SCREEN",
       },
-      warnings: passes
-        ? [`PASS ASME PTC 19.3 TW (fs/fn = ${ratio.toFixed(3)}, Ns = ${ns.toFixed(2)}).`]
-        : [`FAIL ASME PTC 19.3 TW (${transRisk ? "transverse lock-in fs/fn >= 0.8" : "in-line resonance fs/fn >= 0.4, Ns < 2.5"}).`],
+      warnings: ["Simplified wake/frequency indicator only; PTC pressure, static/dynamic stress, connection, sensor mass and complete frequency qualification are not implemented. No code PASS or authoritative LOF."],
       series: [{ label: "Wake Ratio (fs / fn_fluid) vs Velocity (m/s)", x: xs, y: ys, xLabel: "Velocity (m/s)", yLabel: "fs/fn", thresholdY: 0.8, thresholdLabel: "0.8 Limit" }],
-      basisNote: "ASME PTC 19.3 TW Closed-Form Screen",
+      basisNote: "Simplified thermowell wake/frequency estimate, not ASME PTC 19.3 TW qualification",
     };
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
@@ -304,24 +304,25 @@ export function evaluateBs7608Empirical(v: EmpiricalFieldMap): EmpiricalResult {
 
     return {
       methodId: "bs7608_fatigue",
-      domainStatus: "in_domain",
-      lof: passes ? 0.2 : Math.min(1, damage),
-      band: passes ? "LOW" : "VERY_HIGH",
+      domainStatus: "review_required",
+      lof: null,
+      band: "UNASSESSED",
       values: {
         weld_class: weldClass,
         stress_range_mpa: rangeMpa,
         thickness_factor: tFactor,
         effective_range_mpa: effRange,
         endurance_limit_mpa: s0,
-        allowable_cycles: cycles,
+        allowable_cycles: cycles, design_cycles: designCycles, diagnostic_lof: passes ? 0.2 : Math.min(1, damage),
         fatigue_life_hours: lifeHours,
         fatigue_life_years: lifeYears,
         damage_ratio: damage,
-        verdict: infinite ? "INFINITE_LIFE" : passes ? "PASS" : "FAIL",
+        verdict: infinite ? "BELOW_MODEL_CUTOFF" : passes ? "DIAGNOSTIC_DAMAGE_LE_1" : "DIAGNOSTIC_DAMAGE_GT_1",
+        authority: "UNQUALIFIED_CURVE_ASSUMPTION",
       },
-      warnings: [passes ? `PASS BS 7608 Class ${weldClass} (eff range ${effRange.toFixed(2)} MPa vs S0 ${s0} MPa).` : `FAIL BS 7608 Class ${weldClass}: damage ratio ${damage.toFixed(3)} > 1.0.`],
+      warnings: ["Diagnostic S-N arithmetic only; curve coefficients, thickness/detail applicability, load spectrum and cutoff require independent source qualification. No claim of infinite life or BS 7608 compliance."],
       series: [{ label: `BS 7608 Class ${weldClass} S-N Curve (MPa vs Cycles N)`, x: xs.map((n) => Math.log10(n)), y: ys, xLabel: "log10(N)", yLabel: "DeltaSigma (MPa)", thresholdY: effRange, thresholdLabel: "Applied" }],
-      basisNote: "BS 7608:2014 Mean - 2 SD S-N Evaluation",
+      basisNote: "BS 7608-oriented S-N diagnostic; curve source not independently qualified",
     };
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
@@ -353,7 +354,7 @@ export function evaluateB313ElbowEmpirical(v: EmpiricalFieldMap): EmpiricalResul
 
     return {
       methodId: "b313_elbow",
-      domainStatus: "in_domain",
+      domainStatus: "review_required",
       lof: null,
       band: "UNASSESSED",
       values: {
@@ -362,12 +363,13 @@ export function evaluateB313ElbowEmpirical(v: EmpiricalFieldMap): EmpiricalResul
         flexibility_k: kFlex,
         sif_in_plane_ii: ii,
         sif_out_of_plane_io: io,
+        section_modulus_m3: Z,
         hoop_stress_mpa: hoopMpa,
         intensified_bending_mpa: bendIntMpa,
         combined_peak_mpa: combinedMpa,
       },
-      warnings: ["ASME B31.3 Appendix D smooth-bend flexibility factor k and SIF (i_i, i_o)."],
-      basisNote: "ASME B31.3 Appendix D Smooth Elbow",
+      warnings: ["Legacy smooth-bend formula diagnostic; edition, B31J applicability, load combination and allowable stress not independently qualified. Not a B31.3 code compliance check."],
+      basisNote: "Legacy Appendix D smooth elbow diagnostic; code authority held",
     };
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
