@@ -1,4 +1,5 @@
 use crate::frames::{cross3, dot3, norm3, normalize3};
+use crate::shell_equilibrium::{audit_shell_equilibrium,ShellEquilibriumAudit};
 use crate::tee_shell_mesh::{generate_conformal_pipe_tee_mesh, TeeShellMesh, TeeShellMeshConfig};
 use faer::linalg::solvers::Solve;
 use faer::sparse::{SparseColMat, Triplet};
@@ -66,6 +67,7 @@ pub struct ShellStaticOutput {
     pub nodal_bending_vm_f32: Vec<f32>,
     /// Nodal max principal surface stress in Pa (len = node_count)
     pub nodal_max_principal_f32: Vec<f32>,
+    pub audit: ShellEquilibriumAudit,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -561,6 +563,7 @@ pub fn solve_shell_static(cfg: &ShellStaticConfig) -> Result<ShellStaticOutput, 
         }
     }
 
+    let original_applied=rhs.clone();
     for d in 0..dof_count {
         if fixed[d] {
             k_trips.push(Triplet::new(d, d, 1.0));
@@ -639,7 +642,9 @@ pub fn solve_shell_static(cfg: &ShellStaticConfig) -> Result<ShellStaticOutput, 
         nodal_max_principal_f32.push(s1 as f32);
     }
 
+    let audit=audit_shell_equilibrium(&cfg.node_coords,&cfg.quad_conn,&elems,&full_disp_f64,&original_applied,&fixed);
     Ok(ShellStaticOutput {
+        audit,
         dof_count,
         max_disp_m: max_disp,
         max_von_mises_pa: max_vm,

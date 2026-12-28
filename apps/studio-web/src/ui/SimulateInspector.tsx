@@ -19,6 +19,7 @@ import type { ViewportPickHit } from "@g3d/viewport-gpu";
 import { useState } from "react";
 import { MATERIAL_PRESETS } from "./materialLibrary";
 import { MeshSettingsSection } from "./MeshSettingsSection";
+import { analysisFaceRef } from "./analysisFaceRef";
 
 export interface SimulationRunOutput {
   mesh: VolumeMeshPayload;
@@ -93,13 +94,13 @@ export function SimulateInspector({
   const [ambientC, setAmbientC] = useState(20);
   const [fluxWm2, setFluxWm2] = useState(5000);
 
-  const canBindFace = Boolean(selectedHit && selectedHit.faceId > 0);
+  const canBindFace = Boolean(selectedHit && selectedHit.faceId > 0 && selectedHit.worldPoint && selectedHit.worldNormal);
   const isThermal = study.analysisType === "thermal_steady" || study.analysisType === "coupled_thermal_static";
   const isModal = study.analysisType === "modal";
 
   const addSupport = () => {
     if (!selectedHit || selectedHit.faceId <= 0) return;
-    const targets = [{ nodeId: selectedHit.nodeId, kind: "face" as const, entityId: selectedHit.faceId }];
+    const targets = [analysisFaceRef(selectedHit)];
     const id = `bc_${bcKind}_${Date.now().toString(36)}`;
     let next: FeaConstraint;
     if (bcKind === "fixed") next = { id, kind: "fixed", targets };
@@ -121,7 +122,7 @@ export function SimulateInspector({
       next = { id, kind: "gravity", accelerationMs2: [0, -9.81, 0] };
     } else {
       if (!selectedHit || selectedHit.faceId <= 0) return;
-      const targets = [{ nodeId: selectedHit.nodeId, kind: "face" as const, entityId: selectedHit.faceId }];
+      const targets = [analysisFaceRef(selectedHit)];
       next = loadKind === "pressure"
         ? { id, kind: "pressure", targets, pressurePa: pressureMpa * 1e6 }
         : { id, kind: "force", targets, vectorN: [...forceVec] as Vec3 };
@@ -131,7 +132,7 @@ export function SimulateInspector({
 
   const addThermalBc = () => {
     if (!selectedHit || selectedHit.faceId <= 0) return;
-    const targets = [{ nodeId: selectedHit.nodeId, kind: "face" as const, entityId: selectedHit.faceId }];
+    const targets = [analysisFaceRef(selectedHit)];
     const id = `tb_${thermKind}_${Date.now().toString(36)}`;
     const nextBc: ThermalBoundaryCondition =
       thermKind === "fixed_temp" ? { id, kind: "fixed_temp", targets, temperatureC: tempC }
@@ -167,10 +168,11 @@ export function SimulateInspector({
           <select value={bcKind} onChange={(e) => setBcKind(e.target.value as typeof bcKind)} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 text-xs text-slate-100">
             <option value="fixed">Fixed Support (u=0)</option>
             <option value="sliding">Sliding Plane (Local SO(3))</option>
-            <option value="cylindrical">Cylindrical Bore/Pin</option>
-            <option value="elastic">Elastic Foundation (N/m³)</option>
-            <option value="prescribed">Prescribed Displacement</option>
+            <option value="cylindrical" disabled={study.meshSettings.formulation==="shell_quad"}>Cylindrical Bore/Pin</option>
+            <option value="elastic" disabled={study.meshSettings.formulation==="shell_quad"}>Elastic Foundation (N/m³)</option>
+            <option value="prescribed" disabled={study.meshSettings.formulation==="shell_quad"}>Prescribed Displacement</option>
           </select>
+          {study.meshSettings.formulation==="shell_quad" && <div className="text-amber-300 text-[10px]">MITC4 shell supports fixed and axis-aligned sliding only; no substitute supports.</div>}
           {bcKind === "cylindrical" && (
             <label className="flex items-center gap-2 text-[11px] text-slate-300">
               <input type="checkbox" checked={fixAxial} onChange={(e) => setFixAxial(e.target.checked)} />
@@ -195,7 +197,7 @@ export function SimulateInspector({
           <div className="text-[11px] font-semibold uppercase tracking-wider text-amber-400">Add Mechanical Load</div>
           <select value={loadKind} onChange={(e) => setLoadKind(e.target.value as typeof loadKind)} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 text-xs text-slate-100">
             <option value="force">Total Face Force (N)</option>
-            <option value="pressure">Uniform Normal Pressure (MPa)</option>
+            <option value="pressure">Uniform Normal Pressure (MPa, positive inward)</option>
             <option value="gravity">Gravity (-9.81 m/s² Y)</option>
           </select>
           {loadKind === "force" && (

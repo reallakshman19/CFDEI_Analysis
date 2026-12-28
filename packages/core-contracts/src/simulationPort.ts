@@ -60,8 +60,8 @@ export interface EquilibriumAuditSummary {
   totalAppliedMomentNm: Vec3;
   totalReactionMomentNm: Vec3;
   momentBalanceRelError: number;
-  maxStressDiscontinuityPa: number;
-  meanStressDiscontinuityRatio: number;
+  maxStressDiscontinuityPa?: number;
+  meanStressDiscontinuityRatio?: number;
 }
 
 export interface FeaResultPayload {
@@ -75,6 +75,9 @@ export interface FeaResultPayload {
   nodalPrincipalsPaF32?: Float32Array;
   nodalVonMisesPaF32: Float32Array;
   nodalTrescaPaF32?: Float32Array;
+  nodalShellMembraneVmPaF32?: Float32Array;
+  nodalShellBendingVmPaF32?: Float32Array;
+  formulation?: "tet4"|"tet10"|"mitc4_6dof";
   nodalSafetyFactorF32: Float32Array;
   nodalStressErrorPaF32?: Float32Array;
   maxDisplacementM: number;

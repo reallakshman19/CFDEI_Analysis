@@ -391,7 +391,7 @@ export const ViewportCanvas = forwardRef<ViewportCanvasHandle, ViewportCanvasPro
         {!hideViewCube && (
           <ViewCubeHud
             ref={viewCubeRef}
-            onSelectView={(p) => engineRef.current?.snapToView(p)}
+            onSelectView={(p) => engineRef.current?.snapToView(p, true)}
             onFitView={() => engineRef.current?.fitToScene()}
             onToggleProjection={toggleProjection}
           />

@@ -29,15 +29,18 @@ export function extractFeaHotspots(
         result.nodalDisplacementF32[n3 + 2] ?? 0
       );
     } else if (field === "safety_factor") s = result.nodalSafetyFactorF32[n] ?? 99.9;
-    else if (field === "tresca") s = result.nodalTrescaPaF32?.[n] ?? result.nodalVonMisesPaF32[n] ?? 0;
-    else if (field === "max_principal") s = result.nodalPrincipalsPaF32?.[n3] ?? result.nodalVonMisesPaF32[n] ?? 0;
-    else if (field === "stress_error") s = result.nodalStressErrorPaF32?.[n] ?? 0;
+    else if (field === "shell_membrane_vm") s=result.nodalShellMembraneVmPaF32?.[n]??NaN;
+    else if (field === "shell_bending_vm") s=result.nodalShellBendingVmPaF32?.[n]??NaN;
+    else if (field === "tresca") s = result.nodalTrescaPaF32?.[n] ?? NaN;
+    else if (field === "max_principal") s = result.nodalPrincipalsPaF32?.[n3] ?? NaN;
+    else if (field === "stress_error") s = result.nodalStressErrorPaF32?.[n] ?? NaN;
     else s = 1;
 
     if (s > maxVal) { maxVal = s; maxIdx = n; }
     if (s < minVal) { minVal = s; minIdx = n; }
   }
 
+  if(!Number.isFinite(maxVal)||!Number.isFinite(minVal))return null;
   const makeAnchor = (kind: "max" | "min", idx: number, value: number): FeaHotspotAnchor => {
     const i3 = idx * 3;
     return {

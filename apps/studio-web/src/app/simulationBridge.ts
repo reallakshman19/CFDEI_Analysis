@@ -25,24 +25,24 @@ function triggerBrowserDownload(filename: string, data: BlobPart, mimeType: stri
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-function collectReferencedFaceTags(study: FeaStudySpec): Record<number, string> {
-  const faceTagMap: Record<number, string> = {};
-  for (const c of study.constraints) {
-    for (const t of c.targets) if (t.kind === "face") faceTagMap[t.entityId] = `face_${t.entityId}`;
-  }
-  for (const l of study.loads) {
-    if (l.kind === "gravity") continue;
-    for (const t of l.targets) if (t.kind === "face") faceTagMap[t.entityId] = `face_${t.entityId}`;
-  }
-  for (const tb of study.thermalSettings?.boundaries ?? []) {
-    for (const t of tb.targets) if (t.kind === "face") faceTagMap[t.entityId] = `face_${t.entityId}`;
-  }
-  for (const z of study.meshSettings.localRefinements ?? []) {
-    if (z.target.kind === "face") faceTagMap[z.target.entityId] = `face_${z.target.entityId}`;
+/** Validate the selected body and current display topology before mapping.
+ * Legacy numeric source tags remain explicit, never used for a witnessed pick. */
+async function collectReferencedFaceTags(kernel: SolidKernelPort, doc: Generic3dDocument, study: FeaStudySpec, targetNodeId: string): Promise<Record<number, string>> {
+  if(study.targetNodeIds.length>1)throw new Error("This study bridge supports one selected CAD body only.");
+  const refs=[...study.constraints.flatMap(c=>c.targets),...study.loads.flatMap(l=>l.kind==="gravity"?[]:l.targets),
+    ...(study.thermalSettings?.boundaries??[]).flatMap(t=>t.targets),...(study.meshSettings.localRefinements??[]).map(z=>z.target)];
+  const faceTagMap:Record<number,string>={};
+  const witnessed=refs.some(t=>t.signature?.includes("|pt:"));
+  const faceIds=witnessed?new Set((await kernel.evaluateNode(doc,targetNodeId)).mesh.faceGroupIds??[]):null;
+  for(const t of refs){
+    if(t.kind!=="face" || t.nodeId!==targetNodeId)throw new Error("Analysis target is not a face of the selected CAD body.");
+    if(t.signature?.includes("|pt:")){
+      if(!faceIds?.has(t.entityId))throw new Error("Selected face is stale after CAD edit. Rebind the analysis target.");
+      faceTagMap[t.entityId]=t.signature;
+    } else if(!faceTagMap[t.entityId])faceTagMap[t.entityId]=`face_${t.entityId}`;
   }
   return faceTagMap;
 }
-
 export function createSimulationBridge(kernel: SolidKernelPort): SimulationActions {
   let activeCancelToken: WorkerCancelToken | null = null;
 
@@ -63,7 +63,7 @@ export function createSimulationBridge(kernel: SolidKernelPort): SimulationActio
         const brepBytes = await kernel.exportBRep(doc, targetNodeId, "brep");
         const mesher = await loadMesherOnDemand();
         return await mesher.generateVolumeMesh(
-          brepBytes, study.meshSettings, collectReferencedFaceTags(study),
+          brepBytes, study.meshSettings, await collectReferencedFaceTags(kernel, doc, study, targetNodeId),
           (ev) => onProgress({ ...ev, progress: Math.round(15 + ev.progress * 0.85) }),
           activeCancelToken
         );
@@ -95,7 +95,7 @@ export function createSimulationBridge(kernel: SolidKernelPort): SimulationActio
 
           const mesher = await loadMesherOnDemand();
           mesh = await mesher.generateVolumeMesh(
-            brepBytes, study.meshSettings, collectReferencedFaceTags(study),
+            brepBytes, study.meshSettings, await collectReferencedFaceTags(kernel, doc, study, targetNodeId),
             (ev) => onProgress({ ...ev, progress: Math.round(10 + ev.progress * 0.4) }),
             activeCancelToken
           );

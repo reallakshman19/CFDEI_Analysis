@@ -14,6 +14,7 @@ pub mod plasticity;
 pub mod post;
 pub mod psd;
 pub mod shell_mitc4;
+pub mod shell_equilibrium;
 pub mod tee_shell_mesh;
 pub mod solver;
 pub mod stress;
@@ -24,6 +25,8 @@ pub mod types;
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod shell_equilibrium_tests;
 
 #[cfg(feature = "wasm-threads")]
 pub use wasm_bindgen_rayon::init_thread_pool;
@@ -450,6 +453,7 @@ mod wasm_api {
             nodal_von_mises_f32: Vec<f32>,
             nodal_membrane_vm_f32: Vec<f32>,
             nodal_bending_vm_f32: Vec<f32>,
+            audit: crate::shell_equilibrium::ShellEquilibriumAudit,
         }
         serde_wasm_bindgen::to_value(&S {
             dof_count: out.dof_count,
@@ -461,6 +465,7 @@ mod wasm_api {
             nodal_von_mises_f32: out.nodal_von_mises_f32,
             nodal_membrane_vm_f32: out.nodal_membrane_vm_f32,
             nodal_bending_vm_f32: out.nodal_bending_vm_f32,
+            audit:out.audit,
         })
         .map_err(|e| JsValue::from_str(&e.to_string()))
     }

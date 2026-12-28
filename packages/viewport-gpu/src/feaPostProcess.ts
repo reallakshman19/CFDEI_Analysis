@@ -5,6 +5,8 @@ export type FeaScalarFieldKind =
   | "displacement"
   | "safety_factor"
   | "element_quality"
+  | "shell_membrane_vm"
+  | "shell_bending_vm"
   | "tresca"
   | "max_principal"
   | "stress_error";
@@ -64,9 +66,11 @@ export function buildFeaSkinBuffers(
       if (field === "von_mises") s = result.nodalVonMisesPaF32[g];
       else if (field === "displacement") s = Math.hypot(ux, uy, uz);
       else if (field === "safety_factor") s = result.nodalSafetyFactorF32[g];
-      else if (field === "tresca") s = result.nodalTrescaPaF32?.[g] ?? result.nodalVonMisesPaF32[g];
-      else if (field === "max_principal") s = result.nodalPrincipalsPaF32?.[g * 3] ?? result.nodalVonMisesPaF32[g];
-      else if (field === "stress_error") s = result.nodalStressErrorPaF32?.[g] ?? 0;
+      else if (field === "shell_membrane_vm") s=result.nodalShellMembraneVmPaF32?.[g]??NaN;
+      else if (field === "shell_bending_vm") s=result.nodalShellBendingVmPaF32?.[g]??NaN;
+      else if (field === "tresca") s = result.nodalTrescaPaF32?.[g] ?? NaN;
+      else if (field === "max_principal") s = result.nodalPrincipalsPaF32?.[g * 3] ?? NaN;
+      else if (field === "stress_error") s = result.nodalStressErrorPaF32?.[g] ?? NaN;
       else s = elemQual;
 
       scalars[v] = s;

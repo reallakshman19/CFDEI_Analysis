@@ -55,6 +55,8 @@ export function extractActiveScalarArray(
   const nodeCount = Math.floor(mesh.nodeCoordsF64.length / 3);
   if (field === "von_mises") return result.nodalVonMisesPaF32;
   if (field === "safety_factor") return result.nodalSafetyFactorF32;
+  if (field === "shell_membrane_vm" && result.nodalShellMembraneVmPaF32) return result.nodalShellMembraneVmPaF32;
+  if (field === "shell_bending_vm" && result.nodalShellBendingVmPaF32) return result.nodalShellBendingVmPaF32;
   if (field === "tresca" && result.nodalTrescaPaF32) return result.nodalTrescaPaF32;
   if (field === "stress_error" && result.nodalStressErrorPaF32) return result.nodalStressErrorPaF32;
 
@@ -70,7 +72,7 @@ export function extractActiveScalarArray(
     for (let i = 0; i < nodeCount; i += 1) out[i] = result.nodalPrincipalsPaF32[i * 3] ?? 0;
     return out;
   }
-  return result.nodalVonMisesPaF32;
+  throw new Error(`Scalar field ${field} not available for this formulation.`);
 }
 
 export function buildStaticViewportStyle(
@@ -86,7 +88,9 @@ export function buildStaticViewportStyle(
     controls.field === "von_mises" ? Math.max(result.maxVonMisesPa, 1)
     : controls.field === "displacement" ? Math.max(result.maxDisplacementM, 1e-9)
     : controls.field === "max_principal" ? Math.max(result.maxPrincipalPa ?? result.maxVonMisesPa, 1)
-    : controls.field === "tresca" ? Math.max(result.maxVonMisesPa, 1)
+    : controls.field === "shell_membrane_vm" ? (result.nodalShellMembraneVmPaF32?.reduce((a,b)=>Math.max(a,b),1)??1)
+    : controls.field === "shell_bending_vm" ? (result.nodalShellBendingVmPaF32?.reduce((a,b)=>Math.max(a,b),1)??1)
+    : controls.field === "tresca" ? (result.nodalTrescaPaF32?.reduce((a,b)=>Math.max(a,b),1)??1)
     : controls.field === "stress_error" ? Math.max(result.equilibriumAudit?.maxStressDiscontinuityPa ?? 1, 1)
     : controls.field === "safety_factor" ? Math.min(10, Math.max(result.minSafetyFactor * 2, 4)) : 1;
 
@@ -204,5 +208,5 @@ export function computeMeshInputSignature(doc: Generic3dDocument, study: FeaStud
     if (n.type === "boolean") stack.push(...n.operandIds);
     else if (n.type === "group") stack.push(...n.childIds);
   }
-  return JSON.stringify({ targetIds, nodeSnap, meshSettings: study.meshSettings });
+  const faceRefs=[...study.constraints.flatMap(c=>c.targets),...study.loads.flatMap(l=>l.kind==="gravity"?[]:l.targets),...(study.thermalSettings?.boundaries??[]).flatMap(t=>t.targets)]; return JSON.stringify({ targetIds, nodeSnap, meshSettings: study.meshSettings, faceRefs });
 }

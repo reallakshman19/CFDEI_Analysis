@@ -14,7 +14,11 @@ function matchGroups(targets: readonly TopoEntityRef[], groups: readonly Physica
   for (const t of targets) {
     const fKey = `face_${t.entityId}`;
     const nfKey = `${t.nodeId}:face_${t.entityId}`;
-    for (const g of groups) {
+    const matches=groups.filter(g=>g.name===nfKey||(t.signature&&g.name===t.signature));
+    const candidates=matches.length?matches:groups.filter(g=>g.name===fKey||g.tag===t.entityId);
+    if(candidates.length===0)throw new Error(`Unresolved analysis target ${t.nodeId}:face_${t.entityId}. Rebind after geometry/mesh change.`);
+    if(candidates.length>1)throw new Error(`Ambiguous analysis target ${t.nodeId}:face_${t.entityId}.`);
+    for (const g of candidates) {
       if (seen.has(g.tag)) continue;
       if (g.tag === t.entityId || g.name === fKey || g.name === nfKey || (t.signature && g.name === t.signature)) {
         seen.add(g.tag);
@@ -182,12 +186,11 @@ function buildRustShellSupports(study: FeaStudySpec, mesh: VolumeMeshPayload) {
     if (c.kind === "sliding") {
       const n = c.normalOverride ?? estimateGroupNormal(groups, mesh);
       const ax = Math.abs(n[0]) >= Math.abs(n[1]) && Math.abs(n[0]) >= Math.abs(n[2]) ? 0 : Math.abs(n[1]) >= Math.abs(n[2]) ? 1 : 2;
+      const len=Math.hypot(...n);
+      if(!Number.isFinite(len)||len<=0||n.some((v,i)=>i!==ax&&Math.abs(v/len)>1e-8))throw new Error("MITC4 shell: oblique sliding support not implemented; use fixed or axis-aligned sliding.");
       dofs = [ax === 0, ax === 1, ax === 2, false, false, false];
-    } else if (c.kind === "cylindrical") {
-      const d = c.axisDir;
-      const len = Math.hypot(d[0], d[1], d[2]) || 1;
-      const ax = [Math.abs(d[0] / len), Math.abs(d[1] / len), Math.abs(d[2] / len)];
-      dofs = [c.fixAxial || ax[0] < 0.7, c.fixAxial || ax[1] < 0.7, c.fixAxial || ax[2] < 0.7, false, false, false];
+    } else if (c.kind !== "fixed") {
+      throw new Error(`MITC4 shell: ${c.kind} support not implemented; no substitution with fixed support.`);
     }
     for (const node_index of nodeIndices) supports.push({ node_index, fixed_dofs: dofs });
   }
@@ -210,19 +213,20 @@ export function buildRustShellStaticConfig(doc: Generic3dDocument, study: FeaStu
     const groups = matchGroups(l.targets, mesh.physicalGroups);
     if (groups.length === 0) continue;
     if (l.kind === "force") {
-      const nodes = Array.from(new Set(groups.flatMap((g) => Array.from(g.nodeIndices))));
-      if (nodes.length > 0) {
-        const fx = l.vectorN[0] / nodes.length, fy = l.vectorN[1] / nodes.length, fz = l.vectorN[2] / nodes.length;
-        for (const n of nodes) addLoad(n, fx, fy, fz);
-      }
+      const {surface_tris,nodes_per_tri}=collectSurfaceTris(groups,mesh);
+      if(nodes_per_tri!==3||surface_tris.length===0)throw new Error("MITC4 shell face force requires valid Tri3 surface integration groups.");
+      const weights=new Map<number,number>();let total=0;
+      for(let i=0;i+2<surface_tris.length;i+=3){const ids=surface_tris.slice(i,i+3),a=ids[0]*3,b=ids[1]*3,c=ids[2]*3;const u=[coords[b]-coords[a],coords[b+1]-coords[a+1],coords[b+2]-coords[a+2]],v=[coords[c]-coords[a],coords[c+1]-coords[a+1],coords[c+2]-coords[a+2]];const area=.5*Math.hypot(u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0]);if(!Number.isFinite(area)||area<=0)throw new Error("Degenerate shell load face.");total+=area;for(const n of ids)weights.set(n,(weights.get(n)??0)+area/3);}
+      for(const [n,w] of weights)addLoad(n,l.vectorN[0]*w/total,l.vectorN[1]*w/total,l.vectorN[2]*w/total);
     } else if (l.kind === "pressure") {
-      const { surface_tris } = collectSurfaceTris(groups, mesh);
+      const { surface_tris,nodes_per_tri } = collectSurfaceTris(groups, mesh);
+      if(nodes_per_tri!==3||!surface_tris.length)throw new Error("MITC4 shell pressure requires valid selected Tri3 surface groups.");
       for (let i = 0; i + 2 < surface_tris.length; i += 3) {
         const i0 = surface_tris[i], i1 = surface_tris[i + 1], i2 = surface_tris[i + 2];
         const p0 = i0 * 3, p1 = i1 * 3, p2 = i2 * 3;
         const ux = coords[p1] - coords[p0], uy = coords[p1 + 1] - coords[p0 + 1], uz = coords[p1 + 2] - coords[p0 + 2];
         const vx = coords[p2] - coords[p0], vy = coords[p2 + 1] - coords[p0 + 1], vz = coords[p2 + 2] - coords[p0 + 2];
-        const w = l.pressurePa / 6;
+        const w = -l.pressurePa / 6; // Positive pressure acts inward, consistent with solids.
         const fx = (uy * vz - uz * vy) * w, fy = (uz * vx - ux * vz) * w, fz = (ux * vy - uy * vx) * w;
         addLoad(i0, fx, fy, fz); addLoad(i1, fx, fy, fz); addLoad(i2, fx, fy, fz);
       }

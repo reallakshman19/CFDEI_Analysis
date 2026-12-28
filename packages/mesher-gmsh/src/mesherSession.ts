@@ -214,7 +214,7 @@ export class GmshMesherSession {
         .map(([rawId, rawName]) => ({ faceId: Number(rawId), rawName, hint: parseFaceHint(rawName) }))
         .filter((e) => Number.isSafeInteger(e.faceId));
 
-      const needsGeomPass = !faceHistory && parsedEntries.some((e) => e.hint.point !== null);
+      const needsGeomPass = parsedEntries.some((e) => e.hint.point !== null);
 
       const elementType: "tet4" | "tet10" = settings.elementOrder === 2 ? "tet10" : "tet4";
       const useOptimizer = settings.optimizeQuality !== false;
@@ -254,6 +254,7 @@ export class GmshMesherSession {
       }
       const plannedFields = planLocalRefinementFields(localZones, zoneSurfaceMap, maxSize, diag, settings.growthRate);
       if (plannedFields.length > 0) {
+        // Clear preliminary triangles before applying the local field.
         if (needsGeomPass) gmsh.model.mesh.clear();
         applyLocalRefinementFields(gmsh, plannedFields, minSize);
       }
@@ -264,6 +265,7 @@ export class GmshMesherSession {
             ? settings.shellThicknessM
             : Math.max(diag * 0.002, estThick);
         report(50, "mesh", "Generating all-quad MITC4 shell mesh");
+        if(needsGeomPass)gmsh.model.mesh.clear();
         gmsh.option.setNumber("Mesh.ElementOrder", 1);
         gmsh.option.setNumber("Mesh.CharacteristicLengthMin", minSize * 1.8);
         gmsh.option.setNumber("Mesh.CharacteristicLengthMax", maxSize * 1.8);
@@ -290,10 +292,11 @@ export class GmshMesherSession {
         for (const sTag of boundaryFaceTags) {
           for (const qIdx of readStrictConnectivity(gmsh, 2, sTag, GMSH_QUAD4, 4, tagToIdx)) flatQuads.push(qIdx);
         }
-        const surfaceFaceGroups = resolvedFaceGroups.map((grp) => ({
-          tag: grp.tag, name: grp.name,
-          quads: grp.surfaceTags.flatMap((sTag) => readStrictConnectivity(gmsh, 2, sTag, GMSH_QUAD4, 4, tagToIdx)),
-        }));
+        const surfaceFaceGroups = resolvedFaceGroups.map((grp) => {
+          const quads=grp.surfaceTags.flatMap(sTag=>readStrictConnectivity(gmsh,2,sTag,GMSH_QUAD4,4,tagToIdx));
+          const hint=parsedEntries.find(e=>e.hint.cleanName===grp.name)?.hint;
+          return {tag:grp.tag,name:grp.name,quads,witness:hint?{quads,point:hint.point,normal:hint.normal}:undefined};
+        });
         const shellPayload = compactQuadMeshAndBuildPayload(rawCoordsF64, flatQuads, surfaceFaceGroups, shellThicknessM);
         report(100, "done", `${shellPayload.qualityStats.elementCount.toLocaleString()} QUAD4 shells`);
         return shellPayload;

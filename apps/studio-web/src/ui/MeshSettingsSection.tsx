@@ -7,6 +7,7 @@ import type {
 } from "@g3d/core-contracts";
 import type { ViewportPickHit } from "@g3d/viewport-gpu";
 import { useState } from "react";
+import { analysisFaceRef } from "./analysisFaceRef";
 import { displayToMeters, formatLength, metersToDisplay } from "./units";
 
 export interface MeshSettingsSectionProps {
@@ -38,13 +39,13 @@ export function MeshSettingsSection({
   const isShell = formulation === "shell_quad";
   const isCustom = ms.preset === "custom";
   const shellThickDisp = ms.shellThicknessM ? Number(metersToDisplay(ms.shellThicknessM, displayUnit).toPrecision(4)) : 0;
-  const canBindFace = Boolean(selectedHit && selectedHit.faceId > 0);
+  const canBindFace = Boolean(selectedHit && selectedHit.faceId > 0 && selectedHit.worldPoint && selectedHit.worldNormal);
   const zones = ms.localRefinements ?? [];
   const updateMesh = (patch: Partial<FeaMeshSettings>) =>
     onStudyChange({ ...study, meshSettings: { ...ms, ...patch } });
 
   const addLocalZone = () => {
-    if (!selectedHit || selectedHit.faceId <= 0 || localSizeDisp <= 0) return;
+    if (!selectedHit || !canBindFace || localSizeDisp <= 0) return;
     const sizeM = displayToMeters(localSizeDisp, displayUnit);
     const faceKey = `${selectedHit.nodeId}:f${selectedHit.faceId}`;
     const existing = zones.filter((z) => z.target.entityId !== selectedHit.faceId || z.target.nodeId !== selectedHit.nodeId);
@@ -53,7 +54,7 @@ export function MeshSettingsSection({
         ...existing,
         {
           id: `loc_${faceKey}`,
-          target: { nodeId: selectedHit.nodeId, kind: "face", entityId: selectedHit.faceId },
+          target: analysisFaceRef(selectedHit),
           label: `Face #${selectedHit.faceId}`,
           sizeM,
           transitionDistM: sizeM * 8,
@@ -118,6 +119,7 @@ export function MeshSettingsSection({
         )}
       </div>
 
+      {isShell && <div className="text-[10px] text-amber-300">MITC4 6-DOF shell meshes the selected CAD skin; no automatic midsurface extraction. Confirm geometry, normals and thickness.</div>}
       <select
         aria-label="Mesh density preset"
         value={ms.preset}

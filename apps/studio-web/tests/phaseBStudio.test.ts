@@ -59,7 +59,7 @@ describe("Phase B Modern Studio UI, Demo Models & Multi-Physics Adapters", () =>
     expect(coupledCfg.thermal_field!.nodal_temperatures).toEqual([95, 80, 75, 95]);
   });
 
-  it("caches mesh signatures across BC/load edits and invalidates on geometry or meshSetting changes", () => {
+  it("caches mesh with unchanged face references and invalidates on changed face targets or mesh settings", () => {
     const beam = buildDemoPreset("cantilever_beam");
     const sig0 = computeMeshInputSignature(beam.document, beam.study);
     const sigChangedLoad = computeMeshInputSignature(beam.document, {
@@ -67,7 +67,9 @@ describe("Phase B Modern Studio UI, Demo Models & Multi-Physics Adapters", () =>
       constraints: [],
       loads: [{ id: "g", kind: "gravity", accelerationMs2: [0, -9.81, 0] }],
     });
-    expect(sigChangedLoad).toBe(sig0);
+    expect(sigChangedLoad).not.toBe(sig0); // Physical groups depend on targeted faces.
+    const sameFaces=computeMeshInputSignature(beam.document,{...beam.study,loads:beam.study.loads.map(l=>l.kind==="force"?{...l,vectorN:[100,200,300]}:l)});
+    expect(sameFaces).toBe(sig0);
 
     const sigChangedMesh = computeMeshInputSignature(beam.document, {
       ...beam.study,

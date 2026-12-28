@@ -97,8 +97,9 @@ export function matchBoundaryFaceByGeometry(
     posByTag.set(Math.trunc(nodeTags[i]), [coord[i3], coord[i3 + 1], coord[i3 + 2]]);
   }
 
-  let bestTag: number | null = null;
-  let bestScore = Infinity;
+  const candidates=new Map<number,number>();
+  const box=gmsh.model.getBoundingBox(-1,-1);
+  const tolerance=Math.max(1e-8,1e-4*Math.hypot(box.xmax-box.xmin,box.ymax-box.ymin,box.zmax-box.zmin));
 
   for (const bTag of boundaryFaceTags) {
     const { elementTypes, nodeTags: triLists } = gmsh.model.mesh.getElements(2, bTag);
@@ -113,14 +114,12 @@ export function matchBoundaryFaceByGeometry(
         const pc = posByTag.get(Math.trunc(flat[i + 2]));
         if (!pa || !pb || !pc) continue;
         const { distSq, normal: triN } = pointToTriangleDistSq(point, pa, pb, pc);
-        const normPenalty = normal ? 0.02 * (1 - Math.abs(triN[0] * normal[0] + triN[1] * normal[1] + triN[2] * normal[2])) : 0;
-        const score = Math.sqrt(distSq) + normPenalty;
-        if (score < bestScore) {
-          bestScore = score;
-          bestTag = bTag;
-        }
+        const alignment=normal?Math.abs(triN[0]*normal[0]+triN[1]*normal[1]+triN[2]*normal[2]):1;
+        const distance=Math.sqrt(distSq);
+        if(alignment<0.98 || distance>tolerance)continue;
+        candidates.set(bTag,Math.min(candidates.get(bTag)??Infinity,distance));
       }
     }
   }
-  return bestTag;
+  return candidates.size===1?[...candidates.keys()][0]:null;
 }

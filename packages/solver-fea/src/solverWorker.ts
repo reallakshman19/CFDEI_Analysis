@@ -64,6 +64,9 @@ self.onmessage = async (ev: MessageEvent<SolverWorkerReq>) => {
         const disp = Float32Array.from(raw.nodal_disp_f32 as ArrayLike<number>);
         const vm = Float32Array.from(raw.nodal_von_mises_f32 as ArrayLike<number>);
         const bend = Float32Array.from(raw.nodal_bending_vm_f32 as ArrayLike<number>);
+        const membrane = Float32Array.from(raw.nodal_membrane_vm_f32 as ArrayLike<number>);
+        const audit=raw.audit as {total_applied_force_n:[number,number,number];total_reaction_force_n:[number,number,number];force_balance_rel_error:number;total_applied_moment_nm:[number,number,number];total_reaction_moment_nm:[number,number,number];moment_balance_rel_error:number};
+        if(!audit)throw new Error("Shell solver binary lacks signed equilibrium audit; rebuild WASM from source.");
         const yieldEff = props.yieldStrengthPa * (props.isAnisotropicFdm ? (props.zAxisStrengthFactor ?? 0.65) : 1);
         const sf = new Float32Array(vm.length);
         let minSafetyFactor = 99.9;
@@ -74,12 +77,12 @@ self.onmessage = async (ev: MessageEvent<SolverWorkerReq>) => {
         }
         const result: FeaResultPayload = {
           studyId: study.id, solverUsed: "rust_faer_cholesky", dofCount: Number(raw.dof_count), solveTimeMs,
-          nodalDisplacementF32: disp, nodalVonMisesPaF32: vm, nodalTrescaPaF32: bend, nodalSafetyFactorF32: sf,
+          nodalDisplacementF32: disp, nodalVonMisesPaF32: vm, nodalShellMembraneVmPaF32: membrane,nodalShellBendingVmPaF32: bend, nodalSafetyFactorF32: sf,formulation:"mitc4_6dof",
           maxDisplacementM: Number(raw.max_disp_m), maxVonMisesPa: Number(raw.max_von_mises_pa),
-          minSafetyFactor, reactionForceN: [0, 0, 0], warnings,
+          minSafetyFactor, reactionForceN: audit.total_reaction_force_n, equilibriumAudit:{totalAppliedForceN:audit.total_applied_force_n,totalReactionForceN:audit.total_reaction_force_n,forceBalanceRelError:audit.force_balance_rel_error,totalAppliedMomentNm:audit.total_applied_moment_nm,totalReactionMomentNm:audit.total_reaction_moment_nm,momentBalanceRelError:audit.moment_balance_rel_error},warnings,
         };
         emit(100, "done", `Solved ${result.dofCount.toLocaleString()} shell DOFs in ${solveTimeMs} ms`);
-        postWorkerMessage({ reqId: req.reqId, kind: "response", ok: true, result } satisfies WorkerResponse<FeaResultPayload>, [disp.buffer, vm.buffer, bend.buffer, sf.buffer]);
+        postWorkerMessage({ reqId: req.reqId, kind: "response", ok: true, result } satisfies WorkerResponse<FeaResultPayload>, [disp.buffer, vm.buffer, membrane.buffer, bend.buffer, sf.buffer]);
         return;
       }
 
@@ -89,7 +92,7 @@ self.onmessage = async (ev: MessageEvent<SolverWorkerReq>) => {
       const solved = await executeRustStaticSolve(mesh.nodeCoordsF64, connU32, rustConfig);
       const s = solved.summary;
       const result: FeaResultPayload = {
-        studyId: study.id, solverUsed: "rust_faer_cholesky", dofCount: s.dof_count, nnzLower: s.nnz_lower, solveTimeMs: s.solve_time_ms,
+        studyId: study.id, solverUsed: "rust_faer_cholesky", formulation:mesh.elementType === "tet10"?"tet10":"tet4",dofCount: s.dof_count, nnzLower: s.nnz_lower, solveTimeMs: s.solve_time_ms,
         nodalDisplacementF32: solved.buffers.displacements, nodalStressTensorPaF32: solved.buffers.stressTensor,
         nodalPrincipalsPaF32: solved.buffers.principals, nodalVonMisesPaF32: solved.buffers.vonMises,
         nodalTrescaPaF32: solved.buffers.tresca, nodalSafetyFactorF32: solved.buffers.safetyFactor, nodalStressErrorPaF32: solved.buffers.stressError,

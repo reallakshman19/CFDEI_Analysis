@@ -78,6 +78,7 @@ export const ViewCubeHud = forwardRef<ViewCubeHandle, ViewCubeHudProps>(function
       </div>
 
       <div className="flex items-center gap-1 rounded-md border border-slate-700/80 bg-slate-950/90 p-0.5 font-mono text-[10px] shadow-lg backdrop-blur">
+        <select aria-label="Standard view" value="" onChange={e=>{if(e.target.value)onSelectView(e.target.value as StandardViewPreset);}} className="rounded bg-slate-900 text-slate-200"><option value="">View</option>{CUBE_FACES.map(f=><option key={f.preset} value={f.preset}>{f.label}</option>)}</select>
         <button type="button" onClick={() => onSelectView("iso")} title="Isometric view" className="rounded px-1.5 py-0.5 text-slate-300 hover:bg-slate-800 hover:text-white">ISO</button>
         <button type="button" onClick={onFitView} title="Fit all geometry (F)" className="rounded px-1.5 py-0.5 text-slate-300 hover:bg-slate-800 hover:text-white">FIT</button>
         <button ref={projBadgeRef} type="button" onClick={onToggleProjection} title="Toggle Perspective / Orthographic" className="rounded bg-slate-800 px-1.5 py-0.5 text-sky-300 hover:bg-sky-700 hover:text-white">PERSP</button>

@@ -105,7 +105,7 @@ export function buildEngineeringReportHtml(input: EngineeringReportInput): strin
   <table>
     <tr><th>Solver</th><th>DOFs</th><th>Max Von Mises</th><th>Max Displacement</th><th>Min Safety Factor</th><th>Solve Time</th></tr>
     <tr class="mono">
-      <td>${esc(staticResult.solverUsed)}</td>
+      <td>${esc(staticResult.solverUsed)} ${esc(staticResult.formulation??"Formulation not recorded")}</td>
       <td>${staticResult.dofCount.toLocaleString()}</td>
       <td>${(staticResult.maxVonMisesPa / 1e6).toFixed(3)} MPa</td>
       <td>${(staticResult.maxDisplacementM * 1000).toFixed(4)} mm</td>
@@ -113,13 +113,13 @@ export function buildEngineeringReportHtml(input: EngineeringReportInput): strin
       <td>${staticResult.solveTimeMs} ms</td>
     </tr>
   </table>
-  ${eq ? `<table>
+  ${eq ? `<table><tr><th>Applied F (N)</th><th>Reaction F (N)</th><th>Applied M (Nm)</th><th>Reaction M (Nm)</th></tr><tr><td>${eq.totalAppliedForceN.map(x=>x.toFixed(3)).join(", ")}</td><td>${eq.totalReactionForceN.map(x=>x.toFixed(3)).join(", ")}</td><td>${eq.totalAppliedMomentNm.map(x=>x.toFixed(3)).join(", ")}</td><td>${eq.totalReactionMomentNm.map(x=>x.toFixed(3)).join(", ")}</td></tr></table><table>
     <tr><th>Force Balance Rel. Error</th><th>Moment Balance Rel. Error</th><th>Max Stress Discontinuity</th><th>Mean Discontinuity Ratio</th></tr>
     <tr class="mono">
       <td>${(eq.forceBalanceRelError * 100).toExponential(2)}%</td>
       <td>${(eq.momentBalanceRelError * 100).toExponential(2)}%</td>
-      <td>${(eq.maxStressDiscontinuityPa / 1e6).toFixed(3)} MPa</td>
-      <td>${(eq.meanStressDiscontinuityRatio * 100).toFixed(2)}%</td>
+      <td>${eq.maxStressDiscontinuityPa===undefined?"Not assessed":`${(eq.maxStressDiscontinuityPa / 1e6).toFixed(3)} MPa`}</td>
+      <td>${eq.meanStressDiscontinuityRatio===undefined?"Not assessed":`${(eq.meanStressDiscontinuityRatio * 100).toFixed(2)}%`}</td>
     </tr>
   </table>` : ""}` : ""}
 
