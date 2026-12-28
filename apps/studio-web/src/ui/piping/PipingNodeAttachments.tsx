@@ -7,8 +7,23 @@ import {
   SBC_VALVE_COUNT_SCORES,
   type PipingNodeSpec,
   type PipingSegmentSpec,
+  type PipingSupportRecordSpec,
 } from "@g3d/core-contracts";
 import { CommittedNumInput } from "./CommittedNumInput";
+
+const SUPPORT_FAMILIES = [
+  "ANCHOR",
+  "REST",
+  "HOLDDOWN",
+  "GUIDE",
+  "LINE_STOP",
+  "LIMIT_STOP",
+  "SPRING_CAN",
+  "SPRING_HANGER",
+] as const;
+
+const VALVE_SUBTYPES = ["GATE", "GLOBE", "BALL", "PLUG", "CHECK", "BUTTERFLY", "CONTROL", "PSV"] as const;
+const FLANGE_SUBTYPES = ["WN", "SO", "PAIR", "BLIND"] as const;
 
 export interface PipingNodeAttachmentsProps {
   node: PipingNodeSpec;
@@ -17,6 +32,15 @@ export interface PipingNodeAttachmentsProps {
 }
 
 export function PipingNodeAttachments({ node, incidentSegments, onUpdateNode }: PipingNodeAttachmentsProps) {
+  const showSupportBox = node.kind === "anchor" || node.kind === "guide" || (node.supports && node.supports.length > 0);
+  const primarySupport: PipingSupportRecordSpec | null = showSupportBox
+    ? node.supports?.[0] ?? {
+        id: `${node.id}_sup`,
+        family: node.kind === "anchor" ? "ANCHOR" : "GUIDE",
+      }
+    : null;
+  const showValveOrFlange = node.kind === "valve" || node.kind === "psv" || node.kind === "flange";
+
   const hostSelector = (curHostId: string | undefined, onChangeId: (id: string | undefined) => void) => {
     if (incidentSegments.length <= 1) return null;
     return (
@@ -33,6 +57,61 @@ export function PipingNodeAttachments({ node, incidentSegments, onUpdateNode }: 
 
   return (
     <>
+      {primarySupport && (
+        <div className="grid grid-cols-2 gap-1.5 rounded border border-slate-800 bg-slate-950/70 p-2 text-[10px]">
+          <label>Support Symbol
+            <select
+              value={primarySupport.family}
+              onChange={(e) => {
+                const fam = e.target.value;
+                const rest = (node.supports ?? []).slice(1);
+                const nextSup: PipingSupportRecordSpec = { ...primarySupport, family: fam };
+                onUpdateNode({ ...node, kind: fam === "ANCHOR" ? "anchor" : "guide", supports: [nextSup, ...rest] });
+              }}
+              className="mt-0.5 w-full rounded border border-slate-700 bg-slate-900 px-1 py-0.5 font-mono"
+            >
+              {SUPPORT_FAMILIES.map((f) => <option key={f} value={f}>{f}</option>)}
+              {!SUPPORT_FAMILIES.includes(primarySupport.family as typeof SUPPORT_FAMILIES[number]) && (
+                <option value={primarySupport.family}>{primarySupport.family}</option>
+              )}
+            </select>
+          </label>
+          <label>Gap (mm)
+            <CommittedNumInput
+              syncKey={`${node.id}:sgap`}
+              value={primarySupport.gapMm ?? 0}
+              min={0}
+              onCommit={(v) => {
+                const rest = (node.supports ?? []).slice(1);
+                const nextSup: PipingSupportRecordSpec = { ...primarySupport, gapMm: v > 0 ? v : undefined };
+                onUpdateNode({ ...node, supports: [nextSup, ...rest] });
+              }}
+              className="mt-0.5 w-full rounded border border-slate-700 bg-slate-900 px-1 py-0.5 font-mono"
+            />
+          </label>
+          {(node.supports?.length ?? 0) > 1 && (
+            <div className="col-span-2 font-mono text-[9px] text-cyan-300">
+              Multi-restraint: {node.supports!.map((s) => `${s.family}${s.gapMm ? `(${s.gapMm}mm)` : ""}`).join(" + ")}
+            </div>
+          )}
+        </div>
+      )}
+
+      {showValveOrFlange && (
+        <div className="grid grid-cols-2 gap-1.5 rounded border border-slate-800 bg-slate-950/70 p-2 text-[10px]">
+          <label className="col-span-2">{node.kind === "flange" ? "Flange Graphic Style" : "Valve Graphic Subtype"}
+            <select
+              value={node.componentGraphic?.subtype ?? (node.kind === "flange" ? "PAIR" : node.kind === "psv" ? "PSV" : "GATE")}
+              onChange={(e) => onUpdateNode({ ...node, componentGraphic: { ...node.componentGraphic, subtype: e.target.value } })}
+              className="mt-0.5 w-full rounded border border-slate-700 bg-slate-900 px-1 py-0.5 font-mono"
+            >
+              {(node.kind === "flange" ? FLANGE_SUBTYPES : VALVE_SUBTYPES).map((st) => (
+                <option key={st} value={st}>{st}</option>
+              ))}
+            </select>
+          </label>
+        </div>
+      )}
       {node.acousticSource && (
         <div className="grid grid-cols-2 gap-1.5 rounded border border-slate-800 bg-slate-950/70 p-2 text-[10px]">
           {hostSelector(node.acousticSource.hostSegmentId, (id) =>

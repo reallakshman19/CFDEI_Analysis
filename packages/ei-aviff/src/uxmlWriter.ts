@@ -95,11 +95,14 @@ export function exportPipingNetworkToUxml(spec: PipingNetworkSpec): string {
       "CONNECTION-WALL-MM": seg.wallThicknessMm,
     };
     if (seg.fluidViscosityPaS !== undefined) rawAttrs["FLUID-VISCOSITY-PA-S"] = seg.fluidViscosityPaS;
+    if (seg.componentClass && seg.componentClass !== "PIPE") rawAttrs["COMPONENT-CLASS"] = seg.componentClass;
+    if (seg.componentGraphic) rawAttrs["COMPONENT-GRAPHIC-JSON"] = JSON.stringify(seg.componentGraphic);
 
+    const outCompType = seg.componentClass && seg.componentClass !== "PIPE" ? seg.componentClass : "PIPE";
     components.push({
       id: seg.id,
-      type: "PIPE",
-      normalizedType: "PIPE",
+      type: outCompType,
+      normalizedType: outCompType,
       name: seg.label,
       pipelineRef: spec.name,
       lineKey: spec.name,
@@ -167,9 +170,9 @@ export function exportPipingNetworkToUxml(spec: PipingNetworkSpec): string {
     }
   }
 
-  // Export support nodes (ANCHOR / GUIDE) + EI discontinuity attachment metadata cleanly
+  // Export support nodes (ANCHOR / GUIDE / REST / LINE_STOP / SPRING) + EI discontinuity & component metadata cleanly
   for (const node of spec.nodes) {
-    const hasEiAttachments = Boolean(node.acousticSource || node.deadLeg || node.sbc || node.thermowell);
+    const hasEiAttachments = Boolean(node.acousticSource || node.deadLeg || node.sbc || node.thermowell || node.supports?.length || node.componentGraphic);
     const isSupport = node.kind === "anchor" || node.kind === "guide";
     if (!isSupport && !hasEiAttachments) continue;
 
@@ -207,8 +210,10 @@ export function exportPipingNetworkToUxml(spec: PipingNetworkSpec): string {
     if (node.deadLeg) rawAttrs["DEAD-LEG-JSON"] = JSON.stringify(node.deadLeg);
     if (node.sbc) rawAttrs["SBC-JSON"] = JSON.stringify(node.sbc);
     if (node.thermowell) rawAttrs["THERMOWELL-JSON"] = JSON.stringify(node.thermowell);
+    if (node.supports?.length) rawAttrs["SUPPORTS-JSON"] = JSON.stringify(node.supports);
+    if (node.componentGraphic) rawAttrs["COMPONENT-GRAPHIC-JSON"] = JSON.stringify(node.componentGraphic);
 
-    const supportKind = node.kind === "anchor" ? "ANCHOR" : "GUIDE";
+    const supportKind = node.supports?.[0]?.family || (node.kind === "anchor" ? "ANCHOR" : "GUIDE");
     components.push({
       id: compId,
       type: "SUPPORT",

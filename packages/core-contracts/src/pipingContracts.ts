@@ -100,6 +100,55 @@ export interface PipingThermowellSpec {
   hostSegmentId?: string;
 }
 
+export type PipingComponentClass =
+  | "PIPE"
+  | "FLANGE"
+  | "VALVE"
+  | "REDUCER"
+  | "OLET"
+  | "TEE"
+  | "ELBOW"
+  | "RIGID";
+
+export interface PipingSupportRecordSpec {
+  id: string;
+  tag?: string;
+  family: string;
+  axis?: string;
+  sign?: string;
+  gapMm?: number;
+  springResolved?: boolean;
+  hostSegmentId?: string;
+  sourceAttrs?: Record<string, unknown>;
+}
+
+export interface PipingComponentGraphicSpec {
+  subtype?: string;
+  endPrep?: string;
+  flangeOdMm?: number;
+  flangeThicknessMm?: number;
+  flangeHubBaseOdMm?: number;
+  flangeHubEndOdMm?: number;
+  flangeBoltCount?: number;
+  flangeBoltCircleMm?: number;
+  flangeBoltHoleMm?: number;
+  flangeMatingFace?: "EP1" | "EP2" | "CENTER";
+  flangeVisualKind?: string;
+  cpPointM?: Vec3;
+  valveOverallHeightMm?: number;
+  valveHandwheelDiaMm?: number;
+  flowDirection?: "FORWARD" | "REVERSE";
+  operatorDir?: Vec3;
+  smallOdMm?: number;
+  startBoreMm?: number;
+  endBoreMm?: number;
+  isEccentric?: boolean;
+  offsetXMm?: number;
+  offsetYMm?: number;
+  bendRadiusMm?: number;
+  rawType?: string;
+}
+
 export interface PipingNodeSpec {
   id: string;
   label: string;
@@ -109,6 +158,10 @@ export interface PipingNodeSpec {
   weldType?: BranchWeldType;
   /** Branch OD (mm) at tees/stub-ins for d/D AIV severity factor */
   branchOdMm?: number;
+  /** Normalized GraphicMappingProtocol.v1 support/restraint records attached at this node */
+  supports?: PipingSupportRecordSpec[];
+  /** Explicit CAD component metadata for node-resident valves/flanges */
+  componentGraphic?: PipingComponentGraphicSpec;
   acousticSource?: AcousticSourceSpec;
   sbc?: SbcAttachmentSpec;
   deadLeg?: DeadLegSpec;
@@ -132,6 +185,10 @@ export interface PipingSegmentSpec {
   fluidViscosityPaS?: number;
   operatingPressurePa: number;
   supportClass: PipingSupportClass;
+  /** Optional CAD component class for flange/valve/reducer segments (defaults to PIPE) */
+  componentClass?: PipingComponentClass;
+  /** Explicit CAD component graphic dimensions & subtype metadata */
+  componentGraphic?: PipingComponentGraphicSpec;
 }
 
 export interface PipingNetworkSpec {

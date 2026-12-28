@@ -8,9 +8,9 @@ All automated checks below were executed on the exact tree submitted in this Dra
 | --- | --- | --- |
 | `npx tsc -p tsconfig.json --noEmit` | Strict TypeScript check across all `packages/*/src` and `apps/*/src` | **Passed (0 errors)** |
 | `npx tsc -p tsconfig.test.json --noEmit` | Strict TypeScript check across `src/` and `apps/*/tests/**` | **Passed (0 errors)** |
-| `npm test -- --reporter=basic` | Full Vitest suite: **34 test files / 124 tests** (`archBoundaries.test.ts` DAG & `<= 450 LOC` rules, 35 EI empirical benchmarks, UXML import/export/security tests, `.eit` parity tests, M1–M5, V1.1–V1.3, V2.1–V2.4, V3, P2–P4, FEA/Viewport) | **Passed (34/34 files, 124/124 tests in 26.30s)** |
-| `npm run build` | Production Vite build (`@g3d/studio-web`) | **Passed (259 modules transformed, built in 2m 7s)** |
-| `node scripts/check_dist_gates.mjs` | COOP/COEP `_headers`, PWA `manifest.webmanifest`/`sw.js`, zero Node built-ins in `dist/`, lazy WASM boundaries, eager brotli size budget (`<= 250.0 KB`) | **Passed (`51 files`, eager `206.8 KB` brotli)** |
+| `npm test -- --reporter=basic` | Full Vitest suite: **35 test files / 129 tests** (`archBoundaries.test.ts` DAG & `<= 450 LOC` rules, `graphicMappingProtocol.test.ts` valve/flange/support protocol tests, 35 EI empirical benchmarks, UXML import/export/security tests, `.eit` parity tests, M1–M5, V1.1–V1.3, V2.1–V2.4, V3, P2–P4, FEA/Viewport) | **Passed (35/35 files, 129/129 tests in 11.86s)** |
+| `npm run build` | Production Vite build (`@g3d/studio-web`) | **Passed (263 modules transformed, built in 51.58s)** |
+| `node scripts/check_dist_gates.mjs` | COOP/COEP `_headers`, PWA `manifest.webmanifest`/`sw.js`, zero Node built-ins in `dist/`, lazy WASM boundaries, eager brotli size budget (`<= 250.0 KB`) | **Passed (`51 files`, eager `221.5 KB` brotli)** |
 
 > **WASM Binary & CI Portability Note:**
 > - Prebuilt multithreaded WASM output from `crates/fea-kernel-rs` (`packages/solver-fea/src/wasm-pkg/fea_kernel_rs_bg.wasm`, `1,577.7 KB`) is tracked so `npm install && npm test && npm run build && node scripts/check_dist_gates.mjs` succeed on fresh clones without requiring nightly Rust + `wasm-pack` locally. `crates/*/target/` remains excluded via `.gitignore`.
@@ -54,3 +54,8 @@ Dedicated `Empirical` workspace computing `FIT`, `AIV & T2.7`, `FIP / Dead-Leg`,
 Unified CAD/CAE `Simulate` workspace solving a `2,217`-triangle (`1,127`-node) Gmsh 2D midsurface mesh with the Rust/WASM `CST+DKT` shell kernel (`Max VM: 99.47 MPa` at `25 bar` internal pressure, `WITHIN S`).
 
 ![Shell 5-DOF Vertical Vessel FEA](./screenshots/07_shell_5dof_vertical_vessel_fea.png)
+
+### 2.8 `GraphicMappingProtocol.v1` 3D Valves, Bolted Flanges, Reducers & Supports (`WT01_C2.uxml`)
+Live browser verification showing bolted weld-neck flanges (`INLET_FLANGE`/`OUTLET_FLANGE` with raised faces, hubs, and 8 bolt heads), gate valve (`VALVE_CHEST` + bonnet + stem + handwheel), concentric reducer (`RED1`), and basis-independent protocol supports (`REST` gold upward arrows, `GUIDE` 2-way/4-way teal arrows, `LINE_STOP` amber axial lane arrows, `ANCHOR`, and outboard `SPRING_CAN` helical coil) with zero spurious support rings or console errors.
+
+![3D Valve Flange Support Presentation](./screenshots/08_valve_flange_support_3d_protocol.png)

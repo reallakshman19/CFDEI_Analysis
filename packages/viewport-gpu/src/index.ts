@@ -52,6 +52,26 @@ export { parseStlBytes } from "./stlParser";
 export type { ParsedStlResult } from "./stlParser";
 export { PipingOverlayLayer } from "./pipingOverlayLayer";
 export type { PipingPickHit } from "./pipingOverlayLayer";
+export {
+  WORLD_UP_PRESETS,
+  derivePipeFrame,
+  parseAxisToken,
+  resolveOperatorDirection,
+} from "./pipingGraphicMath";
+export type { PipeFrameBasis, Vec3Tuple } from "./pipingGraphicMath";
+export {
+  SUPPORT_GRAPHIC_PROTOCOL_SCHEMA,
+  compileSupportGraphicIR,
+  normalizeRecordGapMm,
+} from "./pipingSupportProtocol";
+export type { GraphicPrimitive, SupportGraphicIR } from "./pipingSupportProtocol";
+export {
+  COMPONENT_GRAPHIC_PROTOCOL_SCHEMA,
+  classifyComponentProtocol,
+  compileComponentGraphicIR,
+  validateComponentSpanContinuity,
+} from "./pipingComponentProtocol";
+export type { ComponentGraphicIR, SpanContinuityResult } from "./pipingComponentProtocol";
 export { ShellSubmodelLayer } from "./shellSubmodelLayer";
 export type { ShellSubmodelRenderData } from "./shellSubmodelLayer";
 export { extractActiveCadMeshFromGroup, MultiPhysicsOverlayLayer } from "./multiPhysicsOverlayLayer";
