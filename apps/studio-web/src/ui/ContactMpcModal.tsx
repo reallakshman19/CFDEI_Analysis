@@ -6,6 +6,7 @@ import type {
   PipeShoeContactSpec,
 } from "@g3d/core-contracts";
 import { useEffect, useMemo, useState } from "react";
+import { exportEngineeringJson, ReceiptInput } from "./EngineeringDraftFields";
 import { CoulombConeSvg, GasketPressureProfileSvg } from "./ContactMpcCharts";
 
 export interface ContactMpcModalProps {
@@ -50,6 +51,8 @@ export function ContactMpcModal({ open, contactPort, savedFlangeSpec, onClose }:
   const [flangeRes, setFlangeRes] = useState<BoltedFlangeSubmodelResult | null>(null);
   useEffect(() => { if (savedFlangeSpec) { setFlangeSpec(savedFlangeSpec); setFlangeRes(null); setTab("flange"); } }, [savedFlangeSpec]);
   const [shoeRes, setShoeRes] = useState<PipeShoeContactResult | null>(null);
+  useEffect(()=>setFlangeRes(null),[flangeSpec]);
+  useEffect(()=>setShoeRes(null),[shoeSpec]);
 
   const pcc1Est = useMemo(
     () => (contactPort ? contactPort.evaluateAsmePcc1Estimate(flangeSpec, 20.0) : null),
@@ -64,7 +67,7 @@ export function ContactMpcModal({ open, contactPort, savedFlangeSpec, onClose }:
 
   const handleSolveFlange = async () => {
     if (!contactPort) return;
-    setBusy(true); setErrorText(null);
+    setBusy(true); setErrorText(null); setFlangeRes(null);
     try {
       setFlangeRes(await contactPort.solveBoltedFlangeSubmodel(flangeSpec));
     } catch (err) { setErrorText(err instanceof Error ? err.message : String(err)); }
@@ -73,7 +76,7 @@ export function ContactMpcModal({ open, contactPort, savedFlangeSpec, onClose }:
 
   const handleSolveShoe = async () => {
     if (!contactPort) return;
-    setBusy(true); setErrorText(null);
+    setBusy(true); setErrorText(null); setShoeRes(null);
     try {
       setShoeRes(await contactPort.solvePipeShoeSubmodel(shoeSpec));
     } catch (err) { setErrorText(err instanceof Error ? err.message : String(err)); }
@@ -105,28 +108,30 @@ export function ContactMpcModal({ open, contactPort, savedFlangeSpec, onClose }:
               <div className="space-y-2 md:col-span-5">
                 <div className="text-[11px] font-semibold uppercase tracking-wider text-emerald-400">2-Step ASME PCC-1 Bolted Flange (Tet10)</div>
                 <div className="grid grid-cols-2 gap-1.5">
+                  {([["Bolt stiffness (N/m)","boltStiffnessNm"],["Gasket stiffness (N/m³)","gasketStiffnessNm3"]] as const).map(([label,key])=><label key={key}>{label}<input disabled={busy} type="number" step="any" value={flangeSpec[key]} onChange={e=>setFlangeSpec({...flangeSpec,[key]:Number(e.target.value)})} className="w-full bg-slate-950 rounded px-2 py-1"/></label>)}
                   <label className="space-y-0.5"><span className="text-slate-400">Bore R_i (mm)</span>
-                    <input type="number" step={5} value={Math.round(flangeSpec.innerRadiusM * 1000)} onChange={(e) => setFlangeSpec({ ...flangeSpec, innerRadiusM: Number(e.target.value) * 0.001 })} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono" /></label>
+                    <input disabled={busy} type="number" step={5} value={flangeSpec.innerRadiusM * 1000} onChange={(e) => setFlangeSpec({ ...flangeSpec, innerRadiusM: Number(e.target.value) * 0.001 })} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono" /></label>
                   <label className="space-y-0.5"><span className="text-slate-400">Flange R_o (mm)</span>
-                    <input type="number" step={5} value={Math.round(flangeSpec.outerRadiusM * 1000)} onChange={(e) => setFlangeSpec({ ...flangeSpec, outerRadiusM: Number(e.target.value) * 0.001 })} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono" /></label>
+                    <input disabled={busy} type="number" step={5} value={flangeSpec.outerRadiusM * 1000} onChange={(e) => setFlangeSpec({ ...flangeSpec, outerRadiusM: Number(e.target.value) * 0.001 })} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono" /></label>
                   <label className="space-y-0.5"><span className="text-slate-400">Gasket R_g (mm)</span>
-                    <input type="number" step={5} value={Math.round(flangeSpec.gasketOuterRadiusM * 1000)} onChange={(e) => setFlangeSpec({ ...flangeSpec, gasketOuterRadiusM: Number(e.target.value) * 0.001 })} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono" /></label>
+                    <input disabled={busy} type="number" step={5} value={flangeSpec.gasketOuterRadiusM * 1000} onChange={(e) => setFlangeSpec({ ...flangeSpec, gasketOuterRadiusM: Number(e.target.value) * 0.001 })} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono" /></label>
                   <label className="space-y-0.5"><span className="text-slate-400">Bolt Circle R_b (mm)</span>
-                    <input type="number" step={5} value={Math.round(flangeSpec.boltCircleRadiusM * 1000)} onChange={(e) => setFlangeSpec({ ...flangeSpec, boltCircleRadiusM: Number(e.target.value) * 0.001 })} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono" /></label>
+                    <input disabled={busy} type="number" step={5} value={flangeSpec.boltCircleRadiusM * 1000} onChange={(e) => setFlangeSpec({ ...flangeSpec, boltCircleRadiusM: Number(e.target.value) * 0.001 })} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono" /></label>
                   <label className="space-y-0.5"><span className="text-slate-400">Flange t (mm)</span>
-                    <input type="number" step={2} value={Math.round(flangeSpec.flangeThicknessM * 1000)} onChange={(e) => setFlangeSpec({ ...flangeSpec, flangeThicknessM: Number(e.target.value) * 0.001 })} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono" /></label>
+                    <input disabled={busy} type="number" step={2} value={flangeSpec.flangeThicknessM * 1000} onChange={(e) => setFlangeSpec({ ...flangeSpec, flangeThicknessM: Number(e.target.value) * 0.001 })} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono" /></label>
                   <label className="space-y-0.5"><span className="text-slate-400">Bolt Count</span>
-                    <input type="number" min={4} max={36} value={flangeSpec.numBolts} onChange={(e) => setFlangeSpec({ ...flangeSpec, numBolts: Number(e.target.value) })} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono" /></label>
+                    <input disabled={busy} type="number" min={4} max={36} value={flangeSpec.numBolts} onChange={(e) => setFlangeSpec({ ...flangeSpec, numBolts: Number(e.target.value) })} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono" /></label>
                   <label className="space-y-0.5"><span className="text-slate-400">Preload / Bolt (kN)</span>
-                    <input type="number" step={5} value={Math.round(flangeSpec.boltPreloadN / 1000)} onChange={(e) => setFlangeSpec({ ...flangeSpec, boltPreloadN: Number(e.target.value) * 1000 })} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono" /></label>
+                    <input disabled={busy} type="number" step={5} value={flangeSpec.boltPreloadN / 1000} onChange={(e) => setFlangeSpec({ ...flangeSpec, boltPreloadN: Number(e.target.value) * 1000 })} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono" /></label>
                   <label className="space-y-0.5"><span className="text-slate-400">Pressure (bar)</span>
-                    <input type="number" step={5} value={Math.round(flangeSpec.internalPressurePa / 1e5)} onChange={(e) => setFlangeSpec({ ...flangeSpec, internalPressurePa: Number(e.target.value) * 1e5 })} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono" /></label>
+                    <input disabled={busy} type="number" step={5} value={flangeSpec.internalPressurePa / 1e5} onChange={(e) => setFlangeSpec({ ...flangeSpec, internalPressurePa: Number(e.target.value) * 1e5 })} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono" /></label>
                   <label className="space-y-0.5"><span className="text-slate-400">Ext. Tension (kN)</span>
-                    <input type="number" step={20} value={Math.round(flangeSpec.externalAxialTensionN / 1000)} onChange={(e) => setFlangeSpec({ ...flangeSpec, externalAxialTensionN: Number(e.target.value) * 1000 })} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono" /></label>
+                    <input disabled={busy} type="number" step={20} value={flangeSpec.externalAxialTensionN / 1000} onChange={(e) => setFlangeSpec({ ...flangeSpec, externalAxialTensionN: Number(e.target.value) * 1000 })} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono" /></label>
                   <label className="space-y-0.5"><span className="text-slate-400">Min Gasket (MPa)</span>
-                    <input type="number" step={2} value={flangeSpec.minGasketSeatingMpa} onChange={(e) => setFlangeSpec({ ...flangeSpec, minGasketSeatingMpa: Number(e.target.value) })} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono" /></label>
+                    <input disabled={busy} type="number" step={2} value={flangeSpec.minGasketSeatingMpa} onChange={(e) => setFlangeSpec({ ...flangeSpec, minGasketSeatingMpa: Number(e.target.value) })} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono" /></label>
                 </div>
 
+                <ReceiptInput label="Open flange receipt inputs" template={flangeSpec} disabled={busy} onOpen={setFlangeSpec} onError={setErrorText}/>
                 {pcc1Est && (
                   <div className="rounded border border-slate-800 bg-slate-950/75 p-2 font-mono text-[10px] text-slate-300">
                     <div>PCC-1 Pre-Check: Hydrostatic Thrust = {pcc1Est.hydrostaticEndForceKn} kN · Joint Factor C = {pcc1Est.jointStiffnessFactorC}</div>
@@ -146,9 +151,11 @@ export function ContactMpcModal({ open, contactPort, savedFlangeSpec, onClose }:
                     <div className="flex items-center justify-between">
                       <span className="font-semibold text-slate-200">3D Unilateral Gasket Contact &amp; Bolt Prying ({flangeRes.dofCount.toLocaleString()} DOFs)</span>
                       <span className={`rounded px-2 py-0.5 font-mono text-[11px] font-bold ${flangeRes.passesLeakTightness ? "bg-emerald-950 text-emerald-300" : "bg-rose-950 text-rose-300"}`}>
-                        {flangeRes.passesLeakTightness ? "PASS LEAK-TIGHT" : "LEAK / UNSEATING RISK"}
+                        {flangeRes.passesLeakTightness ? "SEATING SCREEN MET" : "SEATING SCREEN NOT MET"}
                       </span>
                     </div>
+                    <p role="status" className="text-amber-300">Leakage and code compliance not qualified. {flangeRes.maxFlangeVmMpa>250?"HELD: elastic stress exceeds model yield strength (250 MPa).":"Elastic stress screen only."}</p>
+                    <button type="button" onClick={()=>exportEngineeringJson({method:"3D Tet10 unilateral gasket; elastic seating screen only",input:flangeSpec,result:flangeRes},"flange-contact-receipt.json")}>Export flange receipt</button>
                     <GasketPressureProfileSvg profile={flangeRes.radialProfile} minSeatingMpa={flangeSpec.minGasketSeatingMpa} />
                     <div className="grid grid-cols-2 gap-2 rounded border border-slate-800 bg-slate-950/80 p-3 font-mono text-[11px]">
                       <div>Step-1 Bolt Preload: <span className="text-slate-200">{flangeRes.boltPreloadKn.toFixed(1)} kN</span></div>
@@ -171,16 +178,18 @@ export function ContactMpcModal({ open, contactPort, savedFlangeSpec, onClose }:
               <div className="space-y-2 md:col-span-5">
                 <div className="text-[11px] font-semibold uppercase tracking-wider text-sky-400">Pipe-Shoe Rack Contact (Uzawa AL + Coulomb)</div>
                 <div className="grid grid-cols-2 gap-1.5">
+                  {([["Shoe length (mm)","shoeLengthM"],["Shoe width (mm)","shoeWidthM"],["Shoe height (mm)","shoeHeightM"]] as const).map(([label,key])=><label key={key}>{label}<input disabled={busy} type="number" step="any" value={shoeSpec[key]*1000} onChange={e=>setShoeSpec({...shoeSpec,[key]:Number(e.target.value)/1000})} className="w-full bg-slate-950 rounded px-2 py-1"/></label>)}
                   <label className="space-y-0.5"><span className="text-slate-400">Friction μ</span>
-                    <input type="number" step={0.05} value={shoeSpec.frictionMu} onChange={(e) => setShoeSpec({ ...shoeSpec, frictionMu: Math.max(0, Number(e.target.value)) })} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono" /></label>
+                    <input disabled={busy} type="number" step={0.05} value={shoeSpec.frictionMu} onChange={(e) => setShoeSpec({ ...shoeSpec, frictionMu: Number(e.target.value) })} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono" /></label>
                   <label className="space-y-0.5"><span className="text-slate-400">Vertical Fy (kN)</span>
-                    <input type="number" step={10} value={Math.round(shoeSpec.verticalLoadN / 1000)} onChange={(e) => setShoeSpec({ ...shoeSpec, verticalLoadN: Number(e.target.value) * 1000 })} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono" /></label>
+                    <input disabled={busy} type="number" step={10} value={shoeSpec.verticalLoadN / 1000} onChange={(e) => setShoeSpec({ ...shoeSpec, verticalLoadN: Number(e.target.value) * 1000 })} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono" /></label>
                   <label className="space-y-0.5"><span className="text-slate-400">Lateral Fx (kN)</span>
-                    <input type="number" step={5} value={Math.round(shoeSpec.lateralLoadN / 1000)} onChange={(e) => setShoeSpec({ ...shoeSpec, lateralLoadN: Number(e.target.value) * 1000 })} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono" /></label>
+                    <input disabled={busy} type="number" step={5} value={shoeSpec.lateralLoadN / 1000} onChange={(e) => setShoeSpec({ ...shoeSpec, lateralLoadN: Number(e.target.value) * 1000 })} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono" /></label>
                   <label className="space-y-0.5"><span className="text-slate-400">Pipe K_lat (kN/m)</span>
-                    <input type="number" step={100} value={Math.round(shoeSpec.pipeLateralStiffnessNm / 1000)} onChange={(e) => setShoeSpec({ ...shoeSpec, pipeLateralStiffnessNm: Math.max(1000, Number(e.target.value) * 1000) })} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono" /></label>
+                    <input disabled={busy} type="number" step={100} value={shoeSpec.pipeLateralStiffnessNm / 1000} onChange={(e) => setShoeSpec({ ...shoeSpec, pipeLateralStiffnessNm: Number(e.target.value) * 1000 })} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono" /></label>
                 </div>
 
+                <ReceiptInput label="Open shoe receipt inputs" template={shoeSpec} disabled={busy} onOpen={setShoeSpec} onError={setErrorText}/>
                 {shoeEst && (
                   <div className="rounded border border-slate-800 bg-slate-950/75 p-2 font-mono text-[10px] text-slate-300">
                     <div>Analytical Breakaway μN = {shoeEst.breakawayForceKn} kN · Expected: <strong className="text-sky-300">{shoeEst.predictedState}</strong></div>
@@ -207,13 +216,15 @@ export function ContactMpcModal({ open, contactPort, savedFlangeSpec, onClose }:
                     </div>
                     <CoulombConeSvg
                       normalKn={shoeRes.normalReactionKn}
-                      frictionKn={shoeRes.frictionReactionKn}
+                      frictionKn={shoeRes.frictionResultantMagnitudeKn??shoeRes.frictionReactionKn}
                       breakawayKn={shoeRes.coulombBreakawayKn}
                       stateLabel={shoeRes.stateLabel}
                     />
                     <div className="grid grid-cols-2 gap-2 rounded border border-slate-800 bg-slate-950/80 p-3 font-mono text-[11px]">
                       <div>Normal Reaction N: <span className="text-sky-300">{shoeRes.normalReactionKn.toFixed(2)} kN</span></div>
-                      <div>Friction Reaction Ft: <span className="text-amber-300">{shoeRes.frictionReactionKn.toFixed(2)} kN</span></div>
+                      <button type="button" onClick={()=>exportEngineeringJson({method:"Tet10 unilateral Coulomb contact",input:shoeSpec,result:shoeRes},"shoe-contact-receipt.json")}>Export shoe receipt</button>
+                      <div>Signed contact X/Z: {shoeRes.frictionResultantKn?.[0].toFixed(3)} / {shoeRes.frictionResultantKn?.[2].toFixed(3)} kN (Z side restraint is active)</div><div>Net friction vector magnitude: {shoeRes.frictionResultantMagnitudeKn?.toFixed(3)} kN</div><div>Gross nodal friction (not reaction): {shoeRes.grossNodalFrictionKn?.toFixed(2)??"not checked"} kN</div>
+                      <div>Lateral X friction magnitude: <span className="text-amber-300">{shoeRes.frictionReactionKn.toFixed(2)} kN</span></div>
                       <div>Lateral Slip u_x: <span className="text-slate-200">{shoeRes.maxLateralDispMm.toFixed(3)} mm</span></div>
                       <div>Lift-Off Gap / Pen: <span className="text-emerald-300">{shoeRes.maxLiftoffGapMm.toFixed(3)} / {shoeRes.maxPenetrationMm.toFixed(4)} mm</span></div>
                     </div>

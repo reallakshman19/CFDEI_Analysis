@@ -262,7 +262,7 @@ export class TeeSubmodelClient implements TeeSubmodelPort {
       maxVonMisesMpa: raw.max_von_mises_mpa,
       maxHeaderHotspotMpa: raw.max_header_hotspot_mpa,
       maxBranchHotspotMpa: raw.max_branch_hotspot_mpa,
-      governingScf: raw.governing_scf,
+      governingScf: raw.governing_scf ?? null,
       saddleHotspotMpa: raw.saddle_hotspot_mpa,
       crotchHotspotMpa: raw.crotch_hotspot_mpa,
       polarHotspots,

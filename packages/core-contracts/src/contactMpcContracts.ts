@@ -50,6 +50,9 @@ export interface PipeShoeContactResult {
   stateLabel: "STICK" | "SLIDING" | "LIFT_OFF";
   normalReactionKn: number;
   frictionReactionKn: number;
+  frictionResultantMagnitudeKn?: number;
+  frictionResultantKn?: [number,number,number];
+  grossNodalFrictionKn?: number;
   coulombBreakawayKn: number;
   maxLateralDispMm: number;
   maxLiftoffGapMm: number;

@@ -19,3 +19,15 @@ export function EngineeringTopology({nodes,reaches}:{nodes:{id:string;position:V
  const pos=pts.map(([x,y])=>[w/2+(x-(x0+x1)/2)*scale,h/2+(y-(y0+y1)/2)*scale]);const good=(i:number)=>pos[i]?.every(Number.isFinite);
  return <div className="rounded border border-slate-700 bg-slate-950 p-2"><div className="text-[11px] text-slate-300">Editable topology (XYZ schematic, not a mesh)</div><svg role="img" aria-label="Engineering network topology schematic" viewBox={`0 0 ${w} ${h}`} className="w-full">{reaches.map((r,i)=>{if(!good(r.startNode)||!good(r.endNode))return null;const [a,b]=pos[r.startNode],[c,d]=pos[r.endNode];return <g key={i}><line x1={a} y1={b} x2={c} y2={d} stroke="#64748b" strokeWidth={3}/><text x={(a+c)/2} y={(b+d)/2-6} fontSize={10} textAnchor="middle" fill="#cbd5e1">{r.id}</text></g>;})}{nodes.map((n,i)=>{if(!good(i))return null;const [x,y]=pos[i];return <g key={i}><circle cx={x} cy={y} r={5} fill={n.kind?"#38bdf8":"#cbd5e1"}/><title>{n.id}: {n.kind??"node"}, {n.position.join(", ")} m</title><text x={x} y={y+15} fill="#e2e8f0" fontSize={10} textAnchor="middle">{n.id}{n.kind?` · ${n.kind}`:""}</text></g>;})}</svg></div>;
 }
+
+// A receipt restores only finite, explicitly declared numeric inputs; historical
+// results are never adopted. Domain validation remains in the native solver.
+export function ReceiptInput<T extends object>({label,template,onOpen,onError,disabled=false}:{label:string;template:T;onOpen:(input:T)=>void;onError:(message:string)=>void;disabled?:boolean}){
+ const parse=(value:unknown,shape:unknown):unknown=>{
+  if(typeof shape==="number"){if(typeof value!=="number"||!Number.isFinite(value))throw Error("Missing or invalid numeric receipt input.");return value;}
+  if(typeof shape==="string"){if(value!==shape)throw Error("Receipt input mode differs.");return value;}
+  if(!shape||typeof shape!=="object"||!value||typeof value!=="object")throw Error("Invalid receipt inputs.");
+  return Object.fromEntries(Object.entries(shape).map(([k,v])=>[k,parse((value as Record<string,unknown>)[k],v)]));
+ };
+ return <label className="block text-slate-300">{label}<input aria-label={label} disabled={disabled} type="file" accept=".json,application/json" className="block w-full" onChange={async e=>{const f=e.target.files?.[0];if(!f)return;try{if(f.size>20_000_000)throw Error("Receipt exceeds 20 MB.");const data=JSON.parse(await f.text());onOpen(parse(data.input,template) as T);onError("");}catch(err){onError(String(err));}finally{e.target.value="";}}}/></label>;
+}

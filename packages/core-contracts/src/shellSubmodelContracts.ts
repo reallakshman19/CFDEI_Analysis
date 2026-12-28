@@ -62,7 +62,7 @@ export interface TeeSubmodelStaticResult {
   maxVonMisesMpa: number;
   maxHeaderHotspotMpa: number;
   maxBranchHotspotMpa: number;
-  governingScf: number;
+  governingScf: number | null;
   saddleHotspotMpa: number;
   crotchHotspotMpa: number;
   polarHotspots: TeeWeldHotspotAngle[];

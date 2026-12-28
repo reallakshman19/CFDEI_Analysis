@@ -1,3 +1,4 @@
+mod advanced_input_validation;
 pub mod acoustic_network;
 mod acoustic_input_validation;
 mod acoustic_network_types;
@@ -699,3 +700,6 @@ mod wasm_api {
         serde_wasm_bindgen::to_value(&out).map_err(|e| JsValue::from_str(&e.to_string()))
     }
 }
+
+#[cfg(test)]
+mod wave09_validation_tests;

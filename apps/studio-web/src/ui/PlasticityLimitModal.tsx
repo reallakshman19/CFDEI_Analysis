@@ -8,7 +8,8 @@ import type {
   ThickCylinderLimitResult,
   VolumeMeshPayload,
 } from "@g3d/core-contracts";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { exportEngineeringJson, ReceiptInput } from "./EngineeringDraftFields";
 import { CollapseCurveSvg, HardeningCurveSvg } from "./PlasticityCharts";
 
 export interface PlasticityLimitModalProps {
@@ -39,6 +40,7 @@ export function PlasticityLimitModal({
   const [targetFactor, setTargetFactor] = useState(2.2);
   const [requiredMargin, setRequiredMargin] = useState(1.5);
   const [numSteps, setNumSteps] = useState(12);
+  const [radialDivisions,setRadialDivisions]=useState(4);
 
   const [busy, setBusy] = useState(false);
   const [errorText, setErrorText] = useState<string | null>(null);
@@ -57,10 +59,11 @@ export function PlasticityLimitModal({
   );
 
   const lameHillRef = useMemo(
-    () => (plasticityPort ? plasticityPort.computeLameHillReference(rInnerMm * 0.001, rOuterMm * 0.001, syMpa * 1e6) : null),
+    () => {try{return plasticityPort?.computeLameHillReference(rInnerMm * .001,rOuterMm * .001,syMpa*1e6)??null;}catch{return null;}},
     [plasticityPort, rInnerMm, rOuterMm, syMpa]
   );
 
+  useEffect(()=>{setCylRes(null);setMeshRes(null);},[mode,hardening,syMpa,rInnerMm,rOuterMm,designPBar,targetFactor,requiredMargin,numSteps,radialDivisions,activeMesh,study]);
   const activeSummary = mode === "vessel_benchmark" ? cylRes : meshRes;
   const localStrainAudit = useMemo(() => {
     if (!plasticityPort || !activeSummary) return null;
@@ -84,7 +87,7 @@ export function PlasticityLimitModal({
           designPressurePa: designPBar * 1e5,
           targetLoadFactor: targetFactor,
           numLoadSteps: numSteps,
-          radialDivisions: 4,
+          radialDivisions,
           asmeRequiredMargin: requiredMargin,
         });
         setCylRes(res);
@@ -146,7 +149,7 @@ export function PlasticityLimitModal({
         <div className="grid grid-cols-1 gap-4 overflow-y-auto p-4 text-xs md:grid-cols-12">
           <div className="space-y-2.5 md:col-span-5">
             <div className="text-[11px] font-semibold uppercase tracking-wider text-amber-400">J2 Constitutive Hardening Law</div>
-            <select value={hardKind} onChange={(e) => setHardKind(e.target.value as J2HardeningSpec["kind"])} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 text-xs">
+            <select disabled={busy} value={hardKind} onChange={(e) => setHardKind(e.target.value as J2HardeningSpec["kind"])} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 text-xs">
               <option value="perfectly_plastic">Elastic–Perfectly Plastic (ASME Limit-Load)</option>
               <option value="linear_isotropic">Bilinear Isotropic Hardening (Et)</option>
               <option value="voce_saturation">Voce Nonlinear Saturation Hardening</option>
@@ -154,23 +157,23 @@ export function PlasticityLimitModal({
 
             <div className="grid grid-cols-2 gap-1.5">
               <label className="space-y-0.5"><span className="text-slate-400">Yield σ_y0 (MPa)</span>
-                <input type="number" step={10} value={syMpa} onChange={(e) => setSyMpa(Number(e.target.value))} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono" /></label>
+                <input disabled={busy} type="number" step={10} value={syMpa} onChange={(e) => setSyMpa(Number(e.target.value))} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono" /></label>
               <label className="space-y-0.5"><span className="text-slate-400">ASME Material</span>
-                <select value={matClass} onChange={(e) => setMatClass(e.target.value as typeof matClass)} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono text-[11px]">
+                <select disabled={busy} value={matClass} onChange={(e) => setMatClass(e.target.value as typeof matClass)} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono text-[11px]">
                   <option value="carbon_steel">Carbon Steel</option>
                   <option value="stainless_304_316">304/316 SS</option>
                   <option value="aluminum_6061">6061-T6 Al</option>
                 </select></label>
               {hardKind === "linear_isotropic" && (
                 <label className="space-y-0.5"><span className="text-slate-400">Tangent Et (GPa)</span>
-                  <input type="number" step={0.5} value={etGpa} onChange={(e) => setEtGpa(Number(e.target.value))} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono" /></label>
+                  <input disabled={busy} type="number" step={0.5} value={etGpa} onChange={(e) => setEtGpa(Number(e.target.value))} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono" /></label>
               )}
               {hardKind === "voce_saturation" && (
                 <>
                   <label className="space-y-0.5"><span className="text-slate-400">Sat. σ_∞ (MPa)</span>
-                    <input type="number" step={10} value={sInfMpa} onChange={(e) => setSInfMpa(Number(e.target.value))} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono" /></label>
+                    <input disabled={busy} type="number" step={10} value={sInfMpa} onChange={(e) => setSInfMpa(Number(e.target.value))} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono" /></label>
                   <label className="space-y-0.5"><span className="text-slate-400">Voce Exp δ</span>
-                    <input type="number" step={2} value={voceDelta} onChange={(e) => setVoceDelta(Number(e.target.value))} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono" /></label>
+                    <input disabled={busy} type="number" step={2} value={voceDelta} onChange={(e) => setVoceDelta(Number(e.target.value))} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono" /></label>
                 </>
               )}
             </div>
@@ -181,21 +184,23 @@ export function PlasticityLimitModal({
               {mode === "vessel_benchmark" && (
                 <>
                   <label className="space-y-0.5"><span className="text-slate-400">Inner R_i (mm)</span>
-                    <input type="number" step={5} value={rInnerMm} onChange={(e) => setRInnerMm(Number(e.target.value))} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono" /></label>
+                    <input disabled={busy} type="number" step={5} value={rInnerMm} onChange={(e) => setRInnerMm(Number(e.target.value))} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono" /></label>
                   <label className="space-y-0.5"><span className="text-slate-400">Outer R_o (mm)</span>
-                    <input type="number" step={5} value={rOuterMm} onChange={(e) => setROuterMm(Number(e.target.value))} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono" /></label>
+                    <input disabled={busy} type="number" step={5} value={rOuterMm} onChange={(e) => setROuterMm(Number(e.target.value))} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono" /></label>
                   <label className="space-y-0.5"><span className="text-slate-400">Design P (bar)</span>
-                    <input type="number" step={50} value={designPBar} onChange={(e) => setDesignPBar(Number(e.target.value))} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono" /></label>
+                    <input disabled={busy} type="number" step={50} value={designPBar} onChange={(e) => setDesignPBar(Number(e.target.value))} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono" /></label>
                 </>
               )}
               <label className="space-y-0.5"><span className="text-slate-400">Target Factor λ</span>
-                <input type="number" step={0.1} value={targetFactor} onChange={(e) => setTargetFactor(Number(e.target.value))} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono" /></label>
+                <input disabled={busy} type="number" step={0.1} value={targetFactor} onChange={(e) => setTargetFactor(Number(e.target.value))} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono" /></label>
               <label className="space-y-0.5"><span className="text-slate-400">ASME Margin</span>
-                <input type="number" step={0.1} value={requiredMargin} onChange={(e) => setRequiredMargin(Number(e.target.value))} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono" /></label>
+                <input disabled={busy} type="number" step={0.1} value={requiredMargin} onChange={(e) => setRequiredMargin(Number(e.target.value))} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono" /></label>
+              {mode==="vessel_benchmark"&&<label>Radial divisions<input disabled={busy} type="number" min={2} max={12} value={radialDivisions} onChange={e=>setRadialDivisions(Number(e.target.value))} className="w-full bg-slate-950 rounded px-2 py-1"/></label>}
               <label className="space-y-0.5"><span className="text-slate-400">Load Steps</span>
-                <input type="number" min={3} max={40} value={numSteps} onChange={(e) => setNumSteps(Number(e.target.value))} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono" /></label>
+                <input disabled={busy} type="number" min={3} max={40} value={numSteps} onChange={(e) => setNumSteps(Number(e.target.value))} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono" /></label>
             </div>
 
+            {mode==="vessel_benchmark"&&<ReceiptInput label="Open plasticity receipt inputs" template={{mode,rInnerMm,rOuterMm,designPBar,targetFactor,requiredMargin,numSteps,radialDivisions,syMpa,hardening}} disabled={busy} onOpen={v=>{setRInnerMm(v.rInnerMm);setROuterMm(v.rOuterMm);setDesignPBar(v.designPBar);setTargetFactor(v.targetFactor);setRequiredMargin(v.requiredMargin);setNumSteps(v.numSteps);setRadialDivisions(v.radialDivisions);setSyMpa(v.syMpa);if(v.hardening.kind==="linear_isotropic")setEtGpa(v.hardening.tangentModulusPa/1e9);if(v.hardening.kind==="voce_saturation"){setSInfMpa(v.hardening.saturationStressPa/1e6);setVoceDelta(v.hardening.exponentDelta);}}} onError={setErrorText}/>}
             <button type="button" disabled={busy} onClick={() => void handleRun()} className="w-full rounded bg-amber-600 py-2 font-semibold text-white hover:bg-amber-500 disabled:opacity-40">
               {busy ? "Running Newton–Raphson in Rust WASM..." : "Run Nonlinear J2 Newton–Raphson Solve"}
             </button>
@@ -217,10 +222,12 @@ export function PlasticityLimitModal({
                     Load–Displacement Collapse Curve ({activeSummary.dofCount.toLocaleString()} DOFs · {activeSummary.totalNewtonIters} Newton iters)
                   </span>
                   <span className={`rounded px-2 py-0.5 font-mono text-[11px] font-bold ${activeSummary.asmeLimitLoadPasses ? "bg-emerald-950 text-emerald-300" : "bg-rose-950 text-rose-300"}`}>
-                    {activeSummary.asmeLimitLoadPasses ? "PASS ASME LIMIT-LOAD" : "FAIL COLLAPSE"}
+                    {activeSummary.asmeLimitLoadPasses ? "TARGET MARGIN MET (SCREEN)" : "TARGET MARGIN NOT MET"}
                   </span>
                 </div>
 
+                <p className="text-amber-300">Engineering screen only: ASME code applicability and physical collapse are not independently qualified.</p>
+                <button type="button" onClick={()=>exportEngineeringJson({method:"J2 incremental plasticity screening",input:{mode,rInnerMm,rOuterMm,designPBar,targetFactor,requiredMargin,numSteps,radialDivisions,syMpa,hardening},result:activeSummary},"plasticity-receipt.json")}>Export plasticity receipt</button>
                 <CollapseCurveSvg
                   curve={activeSummary.loadCurve}
                   requiredMargin={requiredMargin}
@@ -228,7 +235,7 @@ export function PlasticityLimitModal({
                 />
 
                 <div className="grid grid-cols-2 gap-2 rounded border border-slate-800 bg-slate-950/80 p-3 font-mono text-[11px]">
-                  <div>Achieved Factor λ: <span className="text-sky-300">{activeSummary.achievedLoadFactor.toFixed(3)}× {activeSummary.collapseDetected ? "(Collapse)" : ""}</span></div>
+                  <div>Achieved Factor λ: <span className="text-sky-300">{activeSummary.achievedLoadFactor.toFixed(3)}× {activeSummary.collapseDetected ? "(Newton convergence limit; physical collapse unverified)" : ""}</span></div>
                   <div>Max PEEQ ε̄_p: <span className="text-amber-300">{(activeSummary.maxPeeq * 100).toFixed(3)}%</span></div>
                   <div>Max Triaxiality σm/σe: <span className="text-slate-200">{activeSummary.maxTriaxiality.toFixed(2)}</span></div>
                   {localStrainAudit && (

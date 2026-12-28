@@ -143,7 +143,7 @@ pub struct TeePressureSubmodelResult {
     pub max_von_mises_mpa: f64,
     pub max_header_hotspot_mpa: f64,
     pub max_branch_hotspot_mpa: f64,
-    pub governing_scf: f64,
+    pub governing_scf: Option<f64>,
     pub saddle_hotspot_mpa: f64,
     pub crotch_hotspot_mpa: f64,
     pub polar_hotspots: Vec<TeeWeldHotspotAngle>,
@@ -993,6 +993,9 @@ pub fn run_tee_pressure_submodel(
     internal_pressure_pa: f64,
     branch_moment_nm: [f64; 3],
 ) -> Result<TeePressureSubmodelResult, String> {
+    if !internal_pressure_pa.is_finite() || internal_pressure_pa < 0.0 || branch_moment_nm.iter().any(|x| !x.is_finite()) {
+        return Err("Tee submodel requires finite internal pressure >= 0 and finite signed moments.".into());
+    }
     let tee: TeeShellMesh = generate_conformal_pipe_tee_mesh(mesh_cfg)?;
     let n_circ = tee.weld_toe_ring.len();
     let mut nodal_loads = Vec::new();
@@ -1066,7 +1069,7 @@ pub fn run_tee_pressure_submodel(
     let t_h = mesh_cfg.header_wall_mm * 0.001;
     let barlow_mpa = (internal_pressure_pa * tee.header_mean_radius_m / t_h) / 1e6;
     let gov_hs = max_h_hs.max(max_b_hs);
-    let scf = if barlow_mpa > 1e-4 { gov_hs / barlow_mpa } else { 1.0 };
+    let scf = if barlow_mpa > 1e-4 { Some(gov_hs / barlow_mpa) } else { None };
 
     Ok(TeePressureSubmodelResult {
         node_count: tee.node_coords.len() / 3,

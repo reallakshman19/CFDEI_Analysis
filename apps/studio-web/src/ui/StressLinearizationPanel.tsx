@@ -6,6 +6,7 @@ import type {
 } from "@g3d/core-contracts";
 import type { PinnedFeaProbe } from "@g3d/viewport-gpu";
 import { useState } from "react";
+import { exportEngineeringJson } from "./EngineeringDraftFields";
 import { computeMeshBounds } from "./studioHelpers";
 import { displayToMeters, formatLength, metersToDisplay } from "./units";
 
@@ -65,12 +66,13 @@ function SclPathSvg({ data }: { data: StressLinearizationPayload }) {
 }
 
 export function StressLinearizationPanel({
-  mesh, displayUnit, pinnedProbes, linearization, busy, errorText, onRunLinearization,
+  mesh, displayUnit, pinnedProbes, linearization: raw, busy, errorText, onRunLinearization,
 }: StressLinearizationPanelProps) {
   const [pointA, setPointA] = useState<Vec3>([0, 0, 0]);
   const [pointB, setPointB] = useState<Vec3>([0, 0.1, 0]);
   const [numSamples, setNumSamples] = useState(41);
 
+  const linearization=!errorText&&raw&&JSON.stringify(raw.pointA)===JSON.stringify(pointA)&&JSON.stringify(raw.pointB)===JSON.stringify(pointB)&&raw.samples.length===numSamples?raw:null;
   if (!mesh) {
     return <div className="p-2 font-mono text-[11px] text-slate-500">Run a static solve to linearize stress along a wall thickness.</div>;
   }
@@ -113,9 +115,11 @@ export function StressLinearizationPanel({
         {[0, 1, 2].map((i) => (
           <input
             key={i}
+            aria-label={label+" "+["X","Y","Z"][i]}
+            disabled={busy}
             type="number"
             step={displayUnit === "m" ? 0.01 : 1}
-            value={Number(metersToDisplay(vec[i], displayUnit).toFixed(2))}
+            value={metersToDisplay(vec[i], displayUnit)}
             onChange={(e) => {
               const n = Number(e.target.value);
               if (!Number.isFinite(n)) return;
@@ -184,6 +188,8 @@ export function StressLinearizationPanel({
             <div className="flex justify-between"><span>Peak @ A / B:</span><span>{(linearization.peakAVonMisesPa / 1e6).toFixed(1)} / {(linearization.peakBVonMisesPa / 1e6).toFixed(1)} MPa</span></div>
           </div>
 
+          <p className="text-amber-300">Signed tensor linearization; all samples must lie inside the physical solid. Code stress-category applicability not qualified.</p>
+          <button type="button" onClick={()=>exportEngineeringJson({method:"Physical isoparametric solid stress line",result:linearization},"solid-scl-receipt.json")}>Export signed SCL receipt</button>
           <button type="button" onClick={exportCsv} className="w-full rounded bg-slate-800 py-1 font-mono text-[10px] text-sky-300 hover:bg-slate-700">
             Export Path .CSV
           </button>
