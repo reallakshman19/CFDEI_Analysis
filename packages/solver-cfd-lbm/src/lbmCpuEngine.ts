@@ -1,5 +1,5 @@
 import type { LbmPreviewSpec, LbmSliceFrame, MeshBufferPayload } from "@g3d/core-contracts";
-import { D3Q19_CX, D3Q19_CY, D3Q19_CZ, D3Q19_OPP, D3Q19_Q, d3q19Equilibrium } from "./d3q19Constants";
+import { D3Q19_CX, D3Q19_CY, D3Q19_CZ, D3Q19_OPP, D3Q19_Q, D3Q19_W, d3q19Equilibrium } from "./d3q19Constants";
 import { buildLbmSolidMask } from "./lbmVoxelizer";
 
 /**
@@ -27,6 +27,10 @@ export class LbmD3Q19CpuEngine {
   private smagCs2 = 0.0144;
   private alphaLat = 0.025;
   private projectedArea = 1;
+  private charVoxels=1;
+  private periodic=false;
+  private channelAccel=0;
+  private initialMass=0;
   private stepCount = 0;
   private prevCd = 0;
   private prevCl = 0;
@@ -34,10 +38,10 @@ export class LbmD3Q19CpuEngine {
   private lastLiftCl = 0;
 
   reset(spec: LbmPreviewSpec, customMesh?: MeshBufferPayload): void {
-    this.spec = { ...spec };
-    this.nx = Math.max(16, Math.min(96, Math.round(spec.nx)));
-    this.ny = Math.max(12, Math.min(64, Math.round(spec.ny)));
-    this.nz = Math.max(3, Math.min(32, Math.round(spec.nz)));
+    if(!Number.isInteger(spec.nx)||spec.nx<16||spec.nx>96||!Number.isInteger(spec.ny)||spec.ny<12||spec.ny>64||!Number.isInteger(spec.nz)||spec.nz<3||spec.nz>32||![spec.inletVelocityMs,spec.kinematicViscosityM2s,spec.characteristicLengthM].every(x=>Number.isFinite(x)&&x>0)||!Number.isFinite(spec.smagorinskyCs)||spec.smagorinskyCs<0||spec.smagorinskyCs>.5||![spec.ambientTempC,spec.obstacleTempC].every(Number.isFinite))throw Error("Invalid LBM mesh, flow or thermal input.");
+    if(spec.obstaclePreset==="active_cad")throw Error("Surface-only CAD voxelization is not qualified for real CFD; select an explicit benchmark obstacle.");
+    this.periodic=spec.obstaclePreset==="periodic_channel";if(this.periodic&&(spec.thermalEnabled||spec.smagorinskyCs!==0))throw Error("Analytic periodic channel requires laminar isothermal settings (Cs=0).");
+    this.spec={...spec};this.nx=spec.nx;this.ny=spec.ny;this.nz=spec.nz;
 
     const total = this.nx * this.ny * this.nz;
     const vox = buildLbmSolidMask(this.nx, this.ny, this.nz, spec.obstaclePreset, customMesh);
@@ -55,13 +59,14 @@ export class LbmD3Q19CpuEngine {
 
     // Keep lattice Mach number safely weakly compressible (Ma_lat <= 0.16 => u_lat <= 0.09)
     this.uInletLat = 0.085;
-    const charVoxels = Math.max(3, Math.floor(this.ny * 0.32));
-    const reTarget = Math.max(
-      10,
-      Math.min(50_000, (Math.abs(spec.inletVelocityMs) * spec.characteristicLengthM) / Math.max(1e-8, spec.kinematicViscosityM2s))
-    );
-    const nuLat = Math.max(0.0025, (this.uInletLat * charVoxels) / reTarget);
+    const occupiedY=new Set<number>();for(let i=0;i<this.mask.length;i++)if(this.mask[i]===2)occupiedY.add(Math.floor(i/this.nx)%this.ny);
+    this.charVoxels=this.periodic?this.ny-2:occupiedY.size;if(this.charVoxels<2)throw Error("Obstacle is not resolved.");
+    const reTarget=spec.inletVelocityMs*spec.characteristicLengthM/spec.kinematicViscosityM2s;
+    const requestedNu=this.uInletLat*this.charVoxels/reTarget;
+    if(requestedNu>.5)throw Error("Requested low-Re flow requires lattice relaxation outside this preview range.");
+    const nuLat=Math.max(.005,requestedNu);
     this.tau0 = 0.5 + 3.0 * nuLat;
+    this.channelAccel=this.periodic?12*nuLat*this.uInletLat/(this.charVoxels**2):0;
     this.smagCs2 = Math.max(0, spec.smagorinskyCs) * Math.max(0, spec.smagorinskyCs);
     this.alphaLat = Math.max(0.006, Math.min(0.12, nuLat / 0.71));
     this.stepCount = 0;
@@ -72,7 +77,8 @@ export class LbmD3Q19CpuEngine {
 
     for (let idx = 0; idx < total; idx += 1) {
       const isSolid = this.mask[idx] !== 0;
-      const u0 = isSolid ? 0 : this.uInletLat;
+      const y=Math.floor(idx/this.nx)%this.ny,yy=y-.5;
+      const u0 = isSolid ? 0 : this.periodic?this.channelAccel*yy*(this.charVoxels-yy)/(2*nuLat):this.uInletLat;
       this.rho[idx] = 1.0;
       this.ux[idx] = u0;
       this.uy[idx] = 0;
@@ -86,10 +92,12 @@ export class LbmD3Q19CpuEngine {
         this.fB[base + i] = eq;
       }
     }
+    this.initialMass=this.computeTotalFluidMass();
   }
 
   step(iterations: number): LbmSliceFrame {
-    const count = Math.max(1, Math.min(200, Math.round(iterations)));
+    if(!this.spec||!Number.isInteger(iterations)||iterations<1||iterations>200)throw Error("LBM step count must be 1–200 on an initialized grid.");
+    const count=iterations;
     for (let k = 0; k < count; k += 1) this.stepOnce();
     return this.readMidplaneSlice();
   }
@@ -112,9 +120,10 @@ export class LbmD3Q19CpuEngine {
 
           let rSum = 0, mx = 0, my = 0, mz = 0;
           for (let i = 0; i < D3Q19_Q; i += 1) {
-            const sx = x - D3Q19_CX[i];
+            let sx = x - D3Q19_CX[i];
             const sy = y - D3Q19_CY[i];
-            const sz = z - D3Q19_CZ[i];
+            let sz = z - D3Q19_CZ[i];
+            if(this.periodic){sx=(sx+nx)%nx;sz=(sz+nz)%nz;}
 
             let val: number;
             if (sx < 0 || sx >= nx || sy < 0 || sy >= ny || sz < 0 || sz >= nz) {
@@ -142,10 +151,10 @@ export class LbmD3Q19CpuEngine {
           }
 
           const invR = 1 / Math.max(1e-4, rSum);
-          let vx = mx * invR, vy = my * invR, vz = mz * invR;
+          let vx = mx * invR+this.channelAccel*.5, vy = my * invR, vz = mz * invR;
 
           // Inlet x=0: prescribed uniform velocity
-          if (x === 0) {
+          if (!this.periodic && x === 0) {
             rSum = 1.0; vx = this.uInletLat; vy = 0; vz = 0;
             rho[idx] = rSum; ux[idx] = vx; uy[idx] = vy; uz[idx] = vz;
             for (let i = 0; i < D3Q19_Q; i += 1) fB[base + i] = d3q19Equilibrium(i, rSum, vx, vy, vz);
@@ -153,7 +162,7 @@ export class LbmD3Q19CpuEngine {
           }
 
           // Outlet x=nx-1: zero-gradient convective outlet at atmospheric density rho=1
-          if (x === nx - 1) {
+          if (!this.periodic && x === nx - 1) {
             const prev = cellIdx(x - 1, y, z);
             rSum = 1.0;
             vx = Math.max(-0.2, Math.min(0.25, ux[prev]));
@@ -179,7 +188,9 @@ export class LbmD3Q19CpuEngine {
           const omega = 1 / Math.max(0.515, tauEff);
 
           for (let i = 0; i < D3Q19_Q; i += 1) {
-            fB[base + i] = fLoc[i] - omega * (fLoc[i] - fEq[i]);
+            const cDotU=D3Q19_CX[i]*vx+D3Q19_CY[i]*vy+D3Q19_CZ[i]*vz;
+            const guo=D3Q19_W[i]*(1-.5*omega)*(3*(D3Q19_CX[i]-vx)+9*cDotU*D3Q19_CX[i])*rSum*this.channelAccel;
+            fB[base + i] = fLoc[i] - omega * (fLoc[i] - fEq[i])+guo;
           }
           rho[idx] = rSum; ux[idx] = vx; uy[idx] = vy; uz[idx] = vz;
         }
@@ -245,7 +256,8 @@ export class LbmD3Q19CpuEngine {
     const temperatureC = new Float32Array(n2d);
     const solidMask = new Uint8Array(n2d);
 
-    const uPhysIn = Math.max(1e-4, Math.abs(this.spec?.inletVelocityMs ?? 10));
+    if(!this.spec)throw Error("LBM grid not initialized.");
+    const uPhysIn=this.spec.inletVelocityMs,dx=this.spec.characteristicLengthM/this.charVoxels,dt=dx*this.uInletLat/uPhysIn;
     const uScale = uPhysIn / Math.max(1e-6, this.uInletLat);
     const qDynLat = Math.max(1e-8, 0.5 * this.uInletLat * this.uInletLat);
 
@@ -278,7 +290,7 @@ export class LbmD3Q19CpuEngine {
         const yp = Math.min(ny - 1, y + 1), ym = Math.max(0, y - 1);
         const duydx = 0.5 * (uy[idx3(xp, y)] - uy[idx3(xm, y)]);
         const duxdy = 0.5 * (ux[idx3(x, yp)] - ux[idx3(x, ym)]);
-        vorticity[i2] = (duydx - duxdy) * uScale;
+        vorticity[i2] = (duydx - duxdy) * uScale / dx;
 
         if (x === nx - 2) {
           outletTempSum += tempA[i3];
@@ -287,6 +299,11 @@ export class LbmD3Q19CpuEngine {
       }
     }
 
+    let inlet=0,outlet=0,totalMass=0,actualMaxMach=0;
+    for(let i=0;i<rho.length;i++){if(mask[i])continue;const x=i%nx,sp=Math.hypot(ux[i],uy[i],uz[i]);if(!Number.isFinite(sp)||!Number.isFinite(rho[i])||rho[i]<=0||rho[i]>5)stable=false;actualMaxMach=Math.max(actualMaxMach,sp*Math.sqrt(3));totalMass+=rho[i];if(x===0)inlet+=rho[i]*ux[i];if(x===nx-1)outlet+=rho[i]*ux[i];}
+    const nu=(this.tau0-.5)/3,actualRe=this.uInletLat*this.charVoxels/nu;
+    let channelMean=0,channelErr=0,channelRef=0,channelCount=0;
+    if(this.periodic)for(let i=0;i<rho.length;i++){if(mask[i])continue;const y=Math.floor(i/nx)%ny-.5,exact=this.channelAccel*y*(this.charVoxels-y)/(2*nu);channelMean+=ux[i]*uScale;channelErr+=(ux[i]-exact)**2;channelRef+=exact**2;channelCount++;}
     const re = this.spec
       ? (Math.abs(this.spec.inletVelocityMs) * this.spec.characteristicLengthM) / Math.max(1e-8, this.spec.kinematicViscosityM2s)
       : 1000;
@@ -298,6 +315,11 @@ export class LbmD3Q19CpuEngine {
       backend: "cpu-f32",
       stable,
       reynoldsNumber: Number(re.toFixed(1)),
+      effectiveReynoldsNumber:actualRe,latticeViscosity:nu,latticeDxM:dx,physicalTimeS:this.stepCount*dt,
+      actualMaxMach,inletMassFluxLattice:inlet,outletMassFluxLattice:outlet,
+      fluxMismatchPct:100*Math.abs(inlet-outlet)/Math.max(1e-12,Math.abs(inlet)),totalFluidMassLattice:totalMass,massDriftPct:100*(totalMass-this.initialMass)/Math.max(1e-12,this.initialMass),
+      ...(this.periodic?{channelMeanVelocityMs:channelMean/channelCount,channelAnalyticMeanMs:this.channelAccel*this.charVoxels**2/(12*nu)*uScale,channelProfileRmsPct:100*Math.sqrt(channelErr/Math.max(1e-12,channelRef)),channelPressureGradientPaPerMAtUnitDensity:this.channelAccel*dx/(dt*dt)}:{}),
+      authority:Math.abs(actualRe/re-1)>.1?"HELD: effective lattice Re differs from requested Re; qualitative screening only":"Matched nominal lattice Re; independent force/pressure convergence still required",
       machLattice: Number((this.uInletLat * Math.sqrt(3)).toFixed(3)),
       dragCoeffCd: Number(this.lastDragCd.toFixed(3)),
       liftCoeffCl: Number(this.lastLiftCl.toFixed(3)),

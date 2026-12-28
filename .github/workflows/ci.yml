@@ -27,6 +27,7 @@ jobs:
       - run: npm test
       - run: npm run build
       - run: npm run check:dist
+      - run: npm run check:daemon
       - name: Capture tracked WASM and lockfile identities
         run: sha256sum package-lock.json crates/fea-kernel-rs/Cargo.lock packages/solver-fea/src/wasm-pkg/fea_kernel_rs_bg.wasm
   native-rust:

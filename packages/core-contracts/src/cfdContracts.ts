@@ -19,7 +19,8 @@ export type OpenFoamTurbulenceModel =
 export type OpenFoamDomainMode =
   | "external_tunnel"
   | "internal_pipe_bend"
-  | "internal_deadleg_tee";
+  | "internal_deadleg_tee"
+  | "laminar_channel";
 
 export interface OpenFoamCaseSpec {
   caseName: string;
@@ -27,6 +28,11 @@ export interface OpenFoamCaseSpec {
   turbulence: OpenFoamTurbulenceModel;
   /** CFD geometry topology: external bluff-body tunnel, internal 90 deg pipe bend, or closed dead-leg tee. */
   domainMode?: OpenFoamDomainMode;
+  channelKind?:"couette"|"poiseuille";
+  channelLengthM?:number;
+  channelGapM?:number;
+  channelNx?:number;
+  channelNy?:number;
   inletVelocityMs: Vec3;
   kinematicViscosityM2s: number;
   fluidDensityKgM3: number;
@@ -90,7 +96,7 @@ export interface CfdExporterPort {
   packOpenFoamTar(bundle: OpenFoamCaseBundle): Uint8Array;
 }
 
-export type LbmObstaclePreset = "cylinder" | "box" | "heatsink_fins" | "active_cad";
+export type LbmObstaclePreset = "cylinder" | "box" | "heatsink_fins" | "active_cad" | "periodic_channel";
 export type LbmFieldView = "velocity" | "vorticity" | "pressure" | "temperature";
 
 export interface LbmPreviewSpec {
@@ -114,6 +120,21 @@ export interface LbmSliceFrame {
   backend: "webgpu" | "cpu-f32";
   stable: boolean;
   reynoldsNumber: number;
+  effectiveReynoldsNumber:number;
+  latticeViscosity:number;
+  latticeDxM:number;
+  physicalTimeS:number;
+  actualMaxMach:number;
+  inletMassFluxLattice:number;
+  outletMassFluxLattice:number;
+  fluxMismatchPct:number;
+  totalFluidMassLattice:number;
+  massDriftPct:number;
+  channelMeanVelocityMs?:number;
+  channelAnalyticMeanMs?:number;
+  channelProfileRmsPct?:number;
+  channelPressureGradientPaPerMAtUnitDensity?:number;
+  authority:string;
   machLattice: number;
   dragCoeffCd: number;
   liftCoeffCl: number;
