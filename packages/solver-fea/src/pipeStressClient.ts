@@ -18,12 +18,14 @@ import {
   toGlobal12Ts,
   toLocal12Ts,
 } from "./pipeStressMath";
+import {validatePipeStressInput} from "./pipeStressInputValidation";
 import { ensureRustFeaWasm } from "./wasmSolverWorker";
 
 const G_ACCEL = 9.80665;
 
 /** Exact TypeScript mirror of Rust `solve_nonlinear_pipe_stress` for instant UI interactivity & Vitest V&V. */
 export function solveNonlinearPipeStressTs(spec: NonlinearPipeStressSpec): NonlinearPipeStressResult {
+  validatePipeStressInput(spec);
   const nNodes = spec.nodesM.length;
   const dofCount = nNodes * 6;
   const eMod = spec.youngsModulusPa;
@@ -39,10 +41,10 @@ export function solveNonlinearPipeStressTs(spec: NonlinearPipeStressSpec): Nonli
 
   const prepared = spec.elements.map((el) => {
     const { r3, len } = beamFrameTs(spec.nodesM[el.startNode], spec.nodesM[el.endNode]);
-    const od = Math.max(0.01, el.outerDiameterMm * 0.001);
-    const tNom = Math.max(0.001, Math.min(od * 0.45, el.wallThicknessMm * 0.001));
-    const tEff = Math.max(0.0005, tNom - Math.min(tNom * 0.5, (el.corrosionAllowanceMm ?? 0) * 0.001));
-    const ro = 0.5 * od, ri = Math.max(1e-4, ro - tNom), riEff = Math.max(1e-4, ro - tEff);
+    const od = (el.outerDiameterMm * 0.001);
+    const tNom = (el.wallThicknessMm * 0.001);
+    const tEff = (tNom-(el.corrosionAllowanceMm??0)*0.001);
+    const ro = 0.5 * od, ri = (ro-tNom), riEff = (ro-tEff);
     const aMetal = Math.PI * (ro * ro - ri * ri);
     const aFluid = Math.PI * ri * ri;
     const iBend = (Math.PI / 4) * (ro ** 4 - ri ** 4);
@@ -71,7 +73,7 @@ export function solveNonlinearPipeStressTs(spec: NonlinearPipeStressSpec): Nonli
     setK(2, 2, c12); setK(2, 4, -c6); setK(2, 8, -c12); setK(2, 10, -c6);
     setK(4, 4, c4); setK(4, 8, c6); setK(4, 10, c2); setK(8, 8, c12); setK(8, 10, c6); setK(10, 10, c4);
 
-    const mPerM = spec.metalDensityKgM3 * aMetal + el.fluidDensityKgM3 * aFluid + Math.max(0, el.insulationMassKgM ?? 0);
+    const mPerM = spec.metalDensityKgM3 * aMetal + el.fluidDensityKgM3 * aFluid + (el.insulationMassKgM??0);
     const totM = mPerM * len, cm = totM / 420, mt = spec.metalDensityKgM3 * jTors * len;
     const ml = new Float64Array(144);
     const setM = (r: number, c: number, v: number) => { ml[r * 12 + c] = v; ml[c * 12 + r] = v; };
@@ -347,7 +349,7 @@ export function solveNonlinearPipeStressTs(spec: NonlinearPipeStressSpec): Nonli
   return {
     dofCount, susConverged: sus.converged, opeConverged: ope.converged, occConverged: occ.converged,
     maxSusRatio: maxSusR, maxExpRatio: maxExpR, maxOccRatio: maxOccR,
-    passesB313: maxSusR <= 1 && maxExpR <= 1 && maxOccR <= 1,
+    passesB313: sus.converged && ope.converged && occ.converged && [maxSusR,maxExpR,maxOccR].every(Number.isFinite) && maxSusR <= 1 && maxExpR <= 1 && maxOccR <= 1,
     liftedSupportCountOpe: liftedCnt, maxOpeDispMm, coldModesHz, hotOperatingModesHz,
     supportReactions, elementStresses, opeDispM,
   };
@@ -364,6 +366,7 @@ export class PipeStressClient implements PipeStressPort {
     return solveNonlinearPipeStressTs(spec);
   }
   async solvePipeStressWasm(spec: NonlinearPipeStressSpec): Promise<NonlinearPipeStressResult> {
+    validatePipeStressInput(spec);
     const wasm = await ensureRustFeaWasm();
     const raw = wasm.run_nonlinear_pipe_stress_wasm({
       nodes_m: spec.nodesM,

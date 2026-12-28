@@ -1,7 +1,9 @@
 import type { SurgeNetworkResult, SurgeNetworkSpec, Vec3 } from "@g3d/core-contracts";
+import { validateSurgeInput } from "./surgeInputValidation";
 import { ensureRustFeaWasm } from "./wasmSolverWorker";
 
 export async function runSurgeNetworkWasmBridge(spec: SurgeNetworkSpec): Promise<SurgeNetworkResult> {
+  validateSurgeInput(spec);
   const wasm = await ensureRustFeaWasm();
   const raw = wasm.run_branched_surge_network_wasm({
     fluid_density_kg_m3: spec.fluidDensityKgM3,
@@ -57,7 +59,7 @@ export async function runSurgeNetworkWasmBridge(spec: SurgeNetworkSpec): Promise
       cavitated: Boolean(n.cavitated),
     })),
     reachEnvelopes: (raw.reach_envelopes ?? []).map((r: Record<string, unknown>) => ({
-      pipeId: r.pipe_id as string, waveSpeedMs: r.wave_speed_m_s as number, numReaches: r.num_reaches as number,
+      pipeId: r.pipe_id as string, waveSpeedMs: r.wave_speed_m_s as number, nominalWaveSpeedMs:r.nominal_wave_speed_m_s as number,waveSpeedAdjustmentPct:r.wave_speed_adjustment_pct as number, numReaches: r.num_reaches as number,
       maxPressurePa: r.max_pressure_pa as number, minPressurePa: r.min_pressure_pa as number,
       peakAxialThrustN: r.peak_axial_thrust_n as number, checkValveSlammed: Boolean(r.check_valve_slammed),
     })),
@@ -66,7 +68,7 @@ export async function runSurgeNetworkWasmBridge(spec: SurgeNetworkSpec): Promise
       minNetworkPressurePa: s.min_network_pressure_pa as number,
       totalVaporCavityLiters: s.total_vapor_cavity_liters as number,
       maxBendThrustN: s.max_bend_thrust_n as number, pumpSpeedRatio: s.pump_speed_ratio as number,
-      surgeVesselGasVolM3: s.surge_vessel_gas_vol_m3 as number, nodePressuresPa: s.node_pressures_pa as number[],
+      surgeVesselGasVolM3: s.surge_vessel_gas_vol_m3 as number, nodePressuresPa: s.node_pressures_pa as number[],nodePressureTractionN:s.node_pressure_traction_n as Vec3[],
     })),
   };
 }

@@ -148,39 +148,45 @@ export function solveAcousticTmmTs(spec: AcousticTmmSpec): AcousticTmmResult {
   };
 }
 
+import {validateWaterHammerInput,ATM_PA} from "./surgeInputValidation";
+
 export function solveWaterHammerMocTs(spec: WaterHammerMocSpec): WaterHammerMocResult {
-  const d = Math.max(0.005, spec.innerDiameterMm * 0.001);
-  const t = Math.max(0.0005, spec.wallThicknessMm * 0.001);
+  validateWaterHammerInput(spec);
+  const d = spec.innerDiameterMm * 0.001;
+  const t = spec.wallThicknessMm * 0.001;
   const area = 0.25 * Math.PI * d * d;
-  const rho = Math.max(1, spec.fluidDensityKgM3);
+  const rho = spec.fluidDensityKgM3;
   const g = 9.80665;
 
   const waveSpeed =
     spec.waveSpeedOverrideMs ??
     Math.sqrt(
       spec.fluidBulkModulusPa /
-        (rho * (1 + (spec.fluidBulkModulusPa / Math.max(1e6, spec.pipeYoungsModulusPa)) * (d / t) * 0.91))
+        (rho * (1 + (spec.fluidBulkModulusPa / spec.pipeYoungsModulusPa) * (d / t) * 0.91))
     );
 
-  const nReaches = Math.max(8, Math.min(120, Math.round(spec.numReaches)));
-  const dx = Math.max(0.1, spec.pipeLengthM) / nReaches;
+  const nReaches = spec.numReaches;
+  const dx = spec.pipeLengthM / nReaches;
   const dt = dx / waveSpeed;
-  const nSteps = Math.max(10, Math.min(3000, Math.ceil(Math.max(dt * 4, spec.simulationTimeS) / dt)));
+  const nSteps = Math.ceil(spec.simulationTimeS/dt);
 
+  if(!Number.isFinite(dt)||dt<=0||nSteps<1||nSteps>4000)throw Error("Water hammer requested duration exceeds bounded uniform-time grid; adjust reaches or duration.");
   const bImp = waveSpeed / (g * area);
-  const rFric = (Math.max(0, spec.darcyFriction) * dx) / (2 * g * d * area * area);
+  const rFric = (spec.darcyFriction * dx) / (2 * g * d * area * area);
   const hRes = spec.reservoirPressurePa / (rho * g);
-  const hVap = (spec.vaporPressurePa ?? 2339) / (rho * g);
+  const hVap = ((spec.vaporPressurePa ?? 2339)-ATM_PA) / (rho * g);
   const q0 = spec.initialVelocityMs * area;
 
   let h = new Float64Array(nReaches + 1);
   let q = new Float64Array(nReaches + 1);
   for (let i = 0; i <= nReaches; i += 1) {
-    h[i] = Math.max(hVap, hRes - i * rFric * q0 * Math.abs(q0));
+    h[i] = hRes - i * rFric * q0 * Math.abs(q0);
+    if(h[i]<=hVap) throw Error("Initial pressure is at/below vapor pressure; single-phase initial state not established.");
     q[i] = q0;
   }
 
-  const hValve0 = Math.max(hVap + 0.1, h[nReaches]);
+  const hValve0 = h[nReaches];
+  if(q0>1e-12&&hValve0<=0)throw Error("Forward initial flow is incompatible with atmospheric outlet pressure.");
   const cv0 = Math.abs(q0) > 1e-12 ? (q0 * q0) / hValve0 : 0;
 
   let hNext = new Float64Array(nReaches + 1);
@@ -198,10 +204,7 @@ export function solveWaterHammerMocTs(spec: WaterHammerMocSpec): WaterHammerMocR
     const pInlet = h[0] * rho * g;
     const thrust = (pValve - pInlet) * area;
 
-    if (pValve > peakP) peakP = pValve;
-    if (pMid > peakP) peakP = pMid;
-    if (pValve < minP) minP = pValve;
-    if (pMid < minP) minP = pMid;
+    for(const hi of h){const p=hi*rho*g;peakP=Math.max(peakP,p);minP=Math.min(minP,p);}
     if (Math.abs(thrust) > peakThrust) peakThrust = Math.abs(thrust);
 
     if (true) {
@@ -259,6 +262,7 @@ export function solveWaterHammerMocTs(spec: WaterHammerMocSpec): WaterHammerMocR
     peakThrustN: peakThrust,
     cavitationOccurred: cavitation,
     dtS: dt,
+    pressureDatum:"gauge at 101325 Pa absolute atmosphere",vaporFloorGaugePa:(spec.vaporPressurePa??2339)-ATM_PA,requestedDurationS:spec.simulationTimeS,actualDurationS:dt*nSteps,
     history,
   };
 }
@@ -339,7 +343,7 @@ export function solveModalTransientTs(spec: ModalTransientSpec): ModalTransientR
 export function evaluatePipeSpanModalTs(spec: PipeSpanModalSpec): PipeSpanModalResult {
   const L = Math.max(0.1, spec.spanLengthM);
   const ro = (spec.outerDiameterMm * 0.001) * 0.5;
-  const t = Math.min(ro * 0.9, Math.max(0.0005, spec.wallThicknessMm * 0.001));
+  const t = Math.min(ro * 0.9, spec.wallThicknessMm * 0.001);
   const ri = Math.max(1e-4, ro - t);
   const aMetal = Math.PI * (ro * ro - ri * ri);
   const aFluid = Math.PI * ri * ri;
@@ -400,9 +404,11 @@ export function evaluatePipeSpanModalTs(spec: PipeSpanModalSpec): PipeSpanModalR
   };
 }
 
+import {solveWaterHammerMocWasm} from "./waterHammerNative";
 export class FluidDynamicsEngine implements FluidDynamicsPort {
   solveAcousticTmm(spec: AcousticTmmSpec): AcousticTmmResult { return solveAcousticTmmTs(spec); }
   solveWaterHammerMoc(spec: WaterHammerMocSpec): WaterHammerMocResult { return solveWaterHammerMocTs(spec); }
+  solveWaterHammerMocWasm(spec:WaterHammerMocSpec):Promise<WaterHammerMocResult>{return solveWaterHammerMocWasm(spec);}
   solveModalTransient(spec: ModalTransientSpec): ModalTransientResult { return solveModalTransientTs(spec); }
   evaluatePipeSpanModal(spec: PipeSpanModalSpec): PipeSpanModalResult { return evaluatePipeSpanModalTs(spec); }
 }

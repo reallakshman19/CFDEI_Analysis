@@ -73,7 +73,7 @@ describe("Vertical 1 (V1.2) — Branched 3D Surge Network MOC, DVCM, Pump Trip &
             id: "P1", positionM: [0, 0, 0], kind: "pump_trip",
             pump: { suctionPressurePa: 2e5, ratedHeadM: 100, shutoffHeadM: 125, ratedFlowM3s: 0.12, ratedRpm: 1480, inertiaKgM2, tripTimeS: 0.05, hasCheckValve: true },
           },
-          { id: "T1", positionM: [500, 80, 0], kind: "reservoir", reservoirPressurePa: 2e5 },
+          { id: "T1", positionM: [Math.sqrt(500**2-80**2), 80, 0], kind: "reservoir", reservoirPressurePa: 2e5 },
         ],
         pipes: [{ id: "Main", startNode: 0, endNode: 1, innerDiameterMm: 250, wallThicknessMm: 10, lengthOverrideM: 500, darcyFriction: 0.016, initialFlowM3s: 0.12, waveSpeedOverrideMs: 1100 }],
       });

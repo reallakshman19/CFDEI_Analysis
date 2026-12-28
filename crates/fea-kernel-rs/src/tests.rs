@@ -1934,7 +1934,7 @@ fn pump_inertia_coastdown_higher_wr2_reduces_downsurge_drop() {
                     use_suter_4quadrant: None,
                 }),
             },
-            SurgeNetNode { id: "Tank".into(), position_m: [500.0, 80.0, 0.0], kind: "reservoir".into(), reservoir_pressure_pa: Some(2.0e5), reservoir_step_pressure_pa: None, valve: None, pump: None, surge_vessel: None, air_valve: None, relief_valve: None },
+            SurgeNetNode { id: "Tank".into(), position_m: [(500.0f64.powi(2)-80.0f64.powi(2)).sqrt(), 80.0, 0.0], kind: "reservoir".into(), reservoir_pressure_pa: Some(2.0e5), reservoir_step_pressure_pa: None, valve: None, pump: None, surge_vessel: None, air_valve: None, relief_valve: None },
         ],
         pipes: vec![SurgeNetPipe {
             id: "RisingMain".into(), start_node: 0, end_node: 1, inner_diameter_mm: 250.0, wall_thickness_mm: 10.0,
@@ -2220,7 +2220,7 @@ fn suter_4quadrant_unchecked_pump_trip_reverses_into_turbining_runaway() {
                 }),
             },
             SurgeNetNode {
-                id: "Tank".into(), position_m: [300.0, 80.0, 0.0], kind: "reservoir".into(),
+                id: "Tank".into(), position_m: [(300.0f64.powi(2)-80.0f64.powi(2)).sqrt(), 80.0, 0.0], kind: "reservoir".into(),
                 reservoir_pressure_pa: Some(2.0e5), reservoir_step_pressure_pa: None, valve: None,
                 pump: None, surge_vessel: None, air_valve: None, relief_valve: None,
             },
@@ -2272,11 +2272,11 @@ fn air_vacuum_breaker_and_relief_valve_mitigate_negative_and_positive_surges() {
         nodes: vec![
             SurgeNetNode { id: "Res".into(), position_m: [0.0, 0.0, 0.0], kind: "reservoir".into(), reservoir_pressure_pa: Some(4.0e5), reservoir_step_pressure_pa: None, valve: None, pump: None, surge_vessel: None, air_valve: None, relief_valve: None },
             SurgeNetNode {
-                id: "AV1".into(), position_m: [150.0, 20.0, 0.0], kind: "air_valve".into(),
+                id: "AV1".into(), position_m: [(150.0f64.powi(2)-20.0f64.powi(2)).sqrt(), 20.0, 0.0], kind: "air_valve".into(),
                 reservoir_pressure_pa: None, reservoir_step_pressure_pa: None, valve: None, pump: None, surge_vessel: None, relief_valve: None,
                 air_valve: Some(AirValveSpec { inflow_orifice_mm: 80.0, outflow_orifice_mm: 15.0, cd: Some(0.65) }),
             },
-            SurgeNetNode { id: "Val".into(), position_m: [250.0, 0.0, 0.0], kind: "valve".into(), reservoir_pressure_pa: None, reservoir_step_pressure_pa: None, valve: Some(TimedValveSpec { downstream_pressure_pa: 0.0, close_start_s: 0.0, close_duration_s: 0.05, closure_exponent: Some(1.0) }), pump: None, surge_vessel: None, air_valve: None, relief_valve: None },
+            SurgeNetNode { id: "Val".into(), position_m: [(150.0f64.powi(2)-20.0f64.powi(2)).sqrt()+(100.0f64.powi(2)-20.0f64.powi(2)).sqrt(), 0.0, 0.0], kind: "valve".into(), reservoir_pressure_pa: None, reservoir_step_pressure_pa: None, valve: Some(TimedValveSpec { downstream_pressure_pa: 0.0, close_start_s: 0.0, close_duration_s: 0.05, closure_exponent: Some(1.0) }), pump: None, surge_vessel: None, air_valve: None, relief_valve: None },
         ],
         pipes: vec![
             SurgeNetPipe { id: "P1".into(), start_node: 0, end_node: 1, inner_diameter_mm: 250.0, wall_thickness_mm: 10.0, length_override_m: Some(150.0), darcy_friction: 0.015, initial_flow_m3_s: 0.09, wave_speed_override_m_s: Some(1100.0), has_check_valve: false, check_valve_slam_vel_m_s: None },

@@ -91,10 +91,9 @@ describe("Milestone P2 — Unified Project Model, Closed-Loop Physics Coupling &
       freqMinHz: 5, freqMaxHz: 60, numFreqSteps: 80,
     };
     const acRes = solveBranchedAcousticNetworkTs(acSpec);
-    const acCoupled = applyAcousticForcesToPipeStress(stressHandoff.pipeStressSpec, acSpec, acRes, stressHandoff.couplingLinks);
-    expect(acCoupled.pipeStressSpec.occasionalForces?.length).toBeGreaterThan(0);
-    const acStressRes = solveNonlinearPipeStressTs(acCoupled.pipeStressSpec);
-    expect(acStressRes.occConverged).toBe(true);
+    const original=JSON.stringify(stressHandoff.pipeStressSpec);
+    expect(()=>applyAcousticForcesToPipeStress(stressHandoff.pipeStressSpec, acSpec, acRes, stressHandoff.couplingLinks)).toThrow(/HELD/);
+    expect(JSON.stringify(stressHandoff.pipeStressSpec)).toBe(original);
 
     // 4. V1.2 Surge MOC Bend Thrusts -> V1.3 B31.3 OCC Loads
     const sgSpec = {
@@ -107,9 +106,8 @@ describe("Milestone P2 — Unified Project Model, Closed-Loop Physics Coupling &
       pipes: [{ id: "L1", startNode: 0, endNode: 1, innerDiameterMm: 200, wallThicknessMm: 8, lengthOverrideM: 120, darcyFriction: 0.015, initialFlowM3s: 0.08 }],
     };
     const sgRes = solveBranchedSurgeNetworkTs(sgSpec);
-    const sgCoupled = applySurgeThrustsToPipeStress(stressHandoff.pipeStressSpec, sgSpec, sgRes, acCoupled.couplingLinks);
-    expect(sgCoupled.pipeStressSpec.occasionalForces?.length).toBeGreaterThan(0);
-    expect(sgCoupled.couplingLinks.length).toBe(4);
+    expect(()=>applySurgeThrustsToPipeStress(stressHandoff.pipeStressSpec, sgSpec, sgRes, stressHandoff.couplingLinks)).toThrow(/HELD/);
+    expect(JSON.stringify(stressHandoff.pipeStressSpec)).toBe(original);
   });
 
   it("extracts active 3D CAD mesh for OpenFOAM and renders deformed B31.3 pipe & VTK slice overlays in Three.js", () => {

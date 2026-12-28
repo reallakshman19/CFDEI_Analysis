@@ -3,7 +3,6 @@ import type { Vec3 } from "./math3d";
 import type {
   NonlinearPipeStressSpec,
   NonlinearPipeSupportSpec,
-  OccasionalNodalForceSpec,
   PipeFittingKind,
   PipeStressElementSpec,
 } from "./pipeStressContracts";
@@ -232,183 +231,21 @@ export function buildPipeStressFromEiNetwork(
   return { pipeStressSpec, link, couplingLinks: appendCouplingLink(prevLinks, link) };
 }
 
-function findNearestStressNode(targetPos: Vec3, nodesM: readonly Vec3[], fallbackIdx: number): number {
-  if (nodesM.length === 0) return 0;
-  let bestIdx = Math.min(fallbackIdx, nodesM.length - 1);
-  let bestDist = Infinity;
-  for (let i = 0; i < nodesM.length; i += 1) {
-    const d = Math.hypot(
-      nodesM[i][0] - targetPos[0],
-      nodesM[i][1] - targetPos[1],
-      nodesM[i][2] - targetPos[2]
-    );
-    if (d < bestDist) {
-      bestDist = d;
-      bestIdx = i;
-    }
-  }
-  return bestIdx;
-}
-
 /**
- * Closed-Loop Handoff 3: V1.1 Branched Acoustic Network Shaking Forces -> V1.3 Pipe Stress Occasional Loads.
- * Maps peak 3D acoustic reach shaking force vectors onto the target pipe stress model nodes.
+ * Legacy envelope handover is intentionally held. Independent phase extrema are
+ * not simultaneous external loads; acoustic reach pressure differences are not fitting forces.
+ * Preserve the editable structural model and export diagnostic phasors for explicit review.
  */
 export function applyAcousticForcesToPipeStress(
-  basePipeStress: NonlinearPipeStressSpec | undefined,
-  acousticSpec: AcousticNetworkSpec,
-  acousticResult: AcousticNetworkResult,
-  prevLinks?: readonly PhysicsCouplingLink[]
-): { pipeStressSpec: NonlinearPipeStressSpec; link: PhysicsCouplingLink; couplingLinks: PhysicsCouplingLink[] } {
-  // If no stress model exists yet, auto-build a 3D pipe stress model directly from the acoustic network topology!
-  const target: NonlinearPipeStressSpec = basePipeStress
-    ? structuredClone(basePipeStress)
-    : {
-        name: "Acoustic-Coupled Piping Run (from V1.1)",
-        nodesM: acousticSpec.nodes.map((n) => [...n.positionM] as Vec3),
-        elements: acousticSpec.pipes.map((p) => ({
-          id: p.id,
-          startNode: p.startNode,
-          endNode: p.endNode,
-          outerDiameterMm: Number((p.innerDiameterMm + 16.4).toFixed(1)),
-          wallThicknessMm: 8.2,
-          fittingKind: "welding_elbow",
-          bendRadiusM: Math.max(0.15, (p.innerDiameterMm * 0.001) * 1.5),
-          pressurePa: acousticSpec.linePressurePa,
-          deltaTempC: 85,
-          fluidDensityKgM3: acousticSpec.fluidDensityKgM3,
-          insulationMassKgM: 3.0,
-        })),
-        supports: [
-          { kind: "anchor", nodeIndex: 0 },
-          ...acousticSpec.nodes.slice(1, -1).map((_, idx) => ({
-            kind: "rest_y" as const,
-            nodeIndex: idx + 1,
-            gapM: 0,
-            frictionMu: 0.25,
-          })),
-          { kind: "anchor", nodeIndex: Math.max(1, acousticSpec.nodes.length - 1) },
-        ],
-        occasionalForces: [],
-        youngsModulusPa: 200e9,
-        poissonsRatio: 0.3,
-        metalDensityKgM3: 7850,
-        thermalAlphaPerK: 12e-6,
-        allowableScPa: 138e6,
-        allowableShPa: 138e6,
-        cyclicFactorF: 1.0,
-        useLiberalAllowable: true,
-        numModes: 4,
-      };
-
-  const forceByNode = new Map<number, Vec3>();
-  acousticResult.reachPeakForces.forEach((rf, idx) => {
-    if (rf.peakForceN <= 1e-3) return;
-    const pipe = acousticSpec.pipes[idx];
-    const endPos = pipe ? acousticSpec.nodes[pipe.endNode]?.positionM : undefined;
-    const mappedIdx = endPos
-      ? findNearestStressNode(endPos, target.nodesM, pipe.endNode)
-      : Math.min(idx + 1, target.nodesM.length - 1);
-    const cur = forceByNode.get(mappedIdx) ?? [0, 0, 0];
-    forceByNode.set(mappedIdx, [
-      cur[0] + rf.peakForceVecN[0],
-      cur[1] + rf.peakForceVecN[1],
-      cur[2] + rf.peakForceVecN[2],
-    ]);
-  });
-
-  const occasionalForces: OccasionalNodalForceSpec[] = Array.from(forceByNode.entries()).map(
-    ([nodeIndex, forceN]) => ({ nodeIndex, forceN })
-  );
-  target.occasionalForces = occasionalForces;
-
-  const link: PhysicsCouplingLink = {
-    id: makeLinkId("acoustic_to_pipe_stress"),
-    kind: "acoustic_to_pipe_stress",
-    timestampIso: new Date().toISOString(),
-    sourceLabel: `V1.1 Acoustic Net (${acousticResult.peakFrequencyHz.toFixed(1)} Hz)`,
-    targetWorkspace: "pipe_stress",
-    summary: `Injected ${occasionalForces.length} peak 3D acoustic shaking force vectors (peak ${acousticResult.peakShakingForceN.toFixed(0)} N) into B31.3 OCC case`,
-    transferredPeakValue: `${(acousticResult.peakShakingForceN / 1000).toFixed(2)} kN`,
-  };
-
-  return { pipeStressSpec: target, link, couplingLinks: appendCouplingLink(prevLinks, link) };
+  _basePipeStress:NonlinearPipeStressSpec|undefined,_acousticSpec:AcousticNetworkSpec,_acousticResult:AcousticNetworkResult,
+  _prevLinks?:readonly PhysicsCouplingLink[]
+): {pipeStressSpec:NonlinearPipeStressSpec;link:PhysicsCouplingLink;couplingLinks:PhysicsCouplingLink[]} {
+  throw Error("Acoustic structural transfer HELD: common-frequency physical fitting force and explicit model mapping not established.");
 }
-
-/**
- * Closed-Loop Handoff 4: V1.2 Branched Surge MOC Bend Thrusts -> V1.3 Pipe Stress Occasional Loads.
- * Transfers peak 3D unbalanced junction/bend hydraulic thrust vectors into B31.3 OCC loads.
- */
+/** Pressure-traction histories are downloadable; asynchronous envelopes cannot define an OCC load. */
 export function applySurgeThrustsToPipeStress(
-  basePipeStress: NonlinearPipeStressSpec | undefined,
-  surgeSpec: SurgeNetworkSpec,
-  surgeResult: SurgeNetworkResult,
-  prevLinks?: readonly PhysicsCouplingLink[]
-): { pipeStressSpec: NonlinearPipeStressSpec; link: PhysicsCouplingLink; couplingLinks: PhysicsCouplingLink[] } {
-  const target: NonlinearPipeStressSpec = basePipeStress
-    ? structuredClone(basePipeStress)
-    : {
-        name: "Surge-Coupled Liquid Line (from V1.2)",
-        nodesM: surgeSpec.nodes.map((n, i) => {
-          // Scale long pipeline coordinates down smoothly only if zero-span, otherwise preserve exact 3D topology
-          const p = n.positionM;
-          return [p[0] * 0.04, p[1] * 0.04, p[2] * 0.04 + (i === 0 ? 0 : 0)] as Vec3;
-        }),
-        elements: surgeSpec.pipes.map((p) => ({
-          id: p.id,
-          startNode: p.startNode,
-          endNode: p.endNode,
-          outerDiameterMm: Number((p.innerDiameterMm + 2 * p.wallThicknessMm).toFixed(1)),
-          wallThicknessMm: p.wallThicknessMm,
-          fittingKind: "welding_elbow",
-          bendRadiusM: Math.max(0.2, (p.innerDiameterMm * 0.001) * 1.5),
-          pressurePa: surgeResult.peakPressurePa,
-          deltaTempC: 35,
-          fluidDensityKgM3: surgeSpec.fluidDensityKgM3,
-          insulationMassKgM: 0,
-        })),
-        supports: [
-          { kind: "anchor", nodeIndex: 0 },
-          ...surgeSpec.nodes.slice(1, -1).map((_, idx) => ({
-            kind: "rest_y" as const,
-            nodeIndex: idx + 1,
-            gapM: 0,
-            frictionMu: 0.30,
-          })),
-          { kind: "anchor", nodeIndex: Math.max(1, surgeSpec.nodes.length - 1) },
-        ],
-        occasionalForces: [],
-        youngsModulusPa: surgeSpec.pipeYoungsModulusPa,
-        poissonsRatio: 0.3,
-        metalDensityKgM3: 7850,
-        thermalAlphaPerK: 12e-6,
-        allowableScPa: 138e6,
-        allowableShPa: 138e6,
-        cyclicFactorF: 1.0,
-        useLiberalAllowable: true,
-        numModes: 4,
-      };
-
-  const occasionalForces: OccasionalNodalForceSpec[] = [];
-  surgeResult.nodeEnvelopes.forEach((ne, idx) => {
-    if (ne.peakUnbalancedForceN <= 50) return;
-    const nodePos = surgeSpec.nodes[idx]?.positionM;
-    const mappedIdx = nodePos && basePipeStress
-      ? findNearestStressNode(nodePos, target.nodesM, idx)
-      : Math.min(idx, target.nodesM.length - 1);
-    occasionalForces.push({ nodeIndex: mappedIdx, forceN: [...ne.peakForceVecN] as Vec3 });
-  });
-  target.occasionalForces = occasionalForces;
-
-  const link: PhysicsCouplingLink = {
-    id: makeLinkId("surge_to_pipe_stress"),
-    kind: "surge_to_pipe_stress",
-    timestampIso: new Date().toISOString(),
-    sourceLabel: `V1.2 Surge MOC (${(surgeResult.peakPressurePa / 1e5).toFixed(1)} bar)`,
-    targetWorkspace: "pipe_stress",
-    summary: `Injected ${occasionalForces.length} peak 3D hydraulic bend thrusts (peak ${(surgeResult.peakBendThrustN / 1000).toFixed(1)} kN${surgeResult.cavitationOccurred ? ", DVCM cavity" : ""}) into B31.3 OCC case`,
-    transferredPeakValue: `${(surgeResult.peakBendThrustN / 1000).toFixed(1)} kN`,
-  };
-
-  return { pipeStressSpec: target, link, couplingLinks: appendCouplingLink(prevLinks, link) };
+  _basePipeStress:NonlinearPipeStressSpec|undefined,_surgeSpec:SurgeNetworkSpec,_surgeResult:SurgeNetworkResult,
+  _prevLinks?:readonly PhysicsCouplingLink[]
+): {pipeStressSpec:NonlinearPipeStressSpec;link:PhysicsCouplingLink;couplingLinks:PhysicsCouplingLink[]} {
+  throw Error("Surge structural transfer HELD: simultaneous signed physical fitting loads and explicit model mapping not established.");
 }

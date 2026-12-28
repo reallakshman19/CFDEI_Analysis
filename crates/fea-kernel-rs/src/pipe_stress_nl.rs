@@ -406,13 +406,13 @@ fn build_prepared_elem(
     el: &PipeStressElementSpec,
 ) -> Result<PreparedPipeElem, String> {
     let (r3, len) = beam_frame(cfg.nodes_m[el.start_node], cfg.nodes_m[el.end_node])?;
-    let od = (el.outer_diameter_mm * 0.001).max(0.01);
-    let t_nom = (el.wall_thickness_mm * 0.001).clamp(0.001, od * 0.45);
-    let corr = (el.corrosion_allowance_mm.unwrap_or(0.0) * 0.001).clamp(0.0, t_nom * 0.5);
-    let t_eff = (t_nom - corr).max(0.0005);
+    let od = el.outer_diameter_mm * 0.001;
+    let t_nom = el.wall_thickness_mm * 0.001;
+    let corr = el.corrosion_allowance_mm.unwrap_or(0.0) * 0.001;
+    let t_eff = t_nom - corr;
     let ro = 0.5 * od;
-    let ri = (ro - t_nom).max(1e-4);
-    let ri_eff = (ro - t_eff).max(1e-4);
+    let ri = ro - t_nom;
+    let ri_eff = ro - t_eff;
 
     let a_metal = PI * (ro * ro - ri * ri);
     let a_fluid = PI * ri * ri;
@@ -461,7 +461,7 @@ fn build_prepared_elem(
     kl[10][2] = -c6; kl[10][4] = c2;  kl[10][8] = c6;   kl[10][10] = c4;
 
     // Consistent mass matrix (metal + fluid + insulation)
-    let m_per_m = cfg.metal_density_kg_m3 * a_metal + el.fluid_density_kg_m3 * a_fluid + el.insulation_mass_kg_m.unwrap_or(0.0).max(0.0);
+    let m_per_m = cfg.metal_density_kg_m3 * a_metal + el.fluid_density_kg_m3 * a_fluid + el.insulation_mass_kg_m.unwrap_or(0.0);
     let tot_m = m_per_m * len;
     let cm = tot_m / 420.0;
     let mt = cfg.metal_density_kg_m3 * j_tors * len;
@@ -738,6 +738,7 @@ fn extract_linearized_modes(
 pub fn solve_nonlinear_pipe_stress(
     cfg: &NonlinearPipeStressConfig,
 ) -> Result<NonlinearPipeStressResult, String> {
+    crate::pipe_stress_input_validation::validate_pipe_stress_input(cfg)?;
     let n_nodes = cfg.nodes_m.len();
     if n_nodes < 2 || cfg.elements.is_empty() {
         return Err("Pipe stress system requires >= 2 nodes and >= 1 element.".into());
@@ -952,7 +953,7 @@ pub fn solve_nonlinear_pipe_stress(
     // Evaluate ASME B31.3 Sustained (SL), Expansion Range (SE = OPE - SUS), and Occasional (SOCC) stresses
     let sc_mpa = cfg.allowable_sc_pa / 1e6;
     let sh_mpa = cfg.allowable_sh_pa / 1e6;
-    let f_cyc = cfg.cyclic_factor_f.unwrap_or(1.0).clamp(0.1, 1.2);
+    let f_cyc = cfg.cyclic_factor_f.unwrap_or(1.0);
     let occ_allow_mpa = 1.33 * sh_mpa;
 
     let mut element_stresses = Vec::with_capacity(elems.len());
@@ -1080,7 +1081,7 @@ pub fn solve_nonlinear_pipe_stress(
         max_sus_ratio: max_sus_r,
         max_exp_ratio: max_exp_r,
         max_occ_ratio: max_occ_r,
-        passes_b313: max_sus_r <= 1.0 && max_exp_r <= 1.0 && max_occ_r <= 1.0,
+        passes_b313: sus_ok && ope_ok && occ_ok && max_sus_r.is_finite() && max_exp_r.is_finite() && max_occ_r.is_finite() && max_sus_r <= 1.0 && max_exp_r <= 1.0 && max_occ_r <= 1.0,
         lifted_support_count_ope: lifted_cnt,
         max_ope_disp_mm,
         cold_modes_hz,

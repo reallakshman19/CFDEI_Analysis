@@ -6,8 +6,8 @@ export function B313UtilizationChart({ elements }: { elements: PipeElementStress
   return (
     <div className="space-y-1.5 rounded border border-slate-800 bg-slate-950/80 p-2.5 font-mono text-[10px]">
       <div className="flex items-center justify-between">
-        <span className="font-semibold text-amber-300">ASME B31.3 Stress Utilization (SUS / EXP / OCC)</span>
-        <span className="text-slate-400">Limit = 100%</span>
+        <span className="font-semibold text-amber-300">Approximate stress screening (SUS / EXP / OCC)</span>
+        <span className="text-slate-400">Screen = 100%</span>
       </div>
       {elements.map((e) => (
         <div key={e.elementId} className="space-y-0.5">
