@@ -148,7 +148,7 @@ export function parseEitProject(eitText: string, fallbackName = "EI Worked Examp
         id_m: Number((sec.idMm * 0.001).toFixed(6)),
         span_m: spanM,
         density_kg_m3: densityKgM3,
-        ...(viscosityPaS > 0 ? { viscosity_pa_s: viscosityPaS } : phase === "gas" ? { viscosity_pa_s: 1.5e-5 } : {}),
+        ...(viscosityPaS > 0 ? { viscosity_pa_s: viscosityPaS } : {}),
         mass_flow_kg_s: massFlowKgS,
         flow_basis: "mass_flow",
       };
@@ -157,13 +157,13 @@ export function parseEitProject(eitText: string, fallbackName = "EI Worked Examp
     const fipBid = optNum(fipArr[0]?.bid);
     const fipLen = optNum(fipArr[0]?.len);
     if (fipBid !== undefined && fipLen !== undefined) {
-      const mainIdM = Number((sec.idMm * 0.001).toFixed(6));
-      const rawBrM = Number((fipBid * 0.001).toFixed(6));
-      const brM = rawBrM > mainIdM && rawBrM - mainIdM < 0.0001 ? mainIdM : rawBrM;
+      const mainIdM = (odMm - 2 * wallMm) * 0.001;
+      const brM = fipBid * 0.001;
+      if (brM > mainIdM) diagnostics.push({severity:"warning",code:"EIT_FIP_BORE_CONFLICT",recordId:rid,message:"Source branch bore exceeds main bore; EI T2.6 held without silently changing source dimensions."});
       emp.fip_t26 = {
         density_kg_m3: densityKgM3,
         velocity_m_s: velocityMs,
-        viscosity_pa_s: Math.max(1e-6, viscosityPaS || 1.5e-5),
+        ...(viscosityPaS > 0 ? { viscosity_pa_s: viscosityPaS } : {}),
         sound_m_s: speedOfSoundMs,
         main_id_m: mainIdM,
         diameter_m: brM,
@@ -397,11 +397,12 @@ export function parseEitProject(eitText: string, fallbackName = "EI Worked Examp
       wallThicknessMm: wallMm,
       fluidPhase: pipingPhase,
       fluidDensityKgM3: densityKgM3,
-      fluidVelocityMs: Number(velocityMs.toFixed(4)),
+      fluidVelocityMs: velocityMs,
       speedOfSoundMs,
       fluidViscosityPaS: viscosityPaS > 0 ? viscosityPaS : undefined,
       operatingPressurePa: pressureBar * 1e5,
       supportClass,
+      ...(missing.length || optNum(fitArr[0]?.span) === undefined || !["gas","liquid","multiphase"].includes(rawPhase) ? {fitInputBasis:"provisional" as const} : {}),
     });
   }
 

@@ -22,7 +22,7 @@ export type BranchWeldType =
   | "full_encirclement_saddle";
 
 export type FluidPhase = "gas" | "liquid" | "two_phase";
-export type LofBand = "low" | "medium" | "high";
+export type LofBand = "low" | "medium" | "high" | "unassessed";
 export type EiFailureMechanism = "FIT" | "AIV" | "CAV" | "HFAE" | "SBC" | "TW";
 
 export interface AcousticSourceSpec {
@@ -142,6 +142,8 @@ export interface PipingSegmentSpec {
   fluidViscosityPaS?: number;
   operatingPressurePa: number;
   supportClass: PipingSupportClass;
+  /** Geometry-only exchanges retain provisional process/support inputs until reviewed. */
+  fitInputBasis?: "provisional" | "reviewed";
 }
 
 export interface PipingNetworkSpec {
@@ -161,7 +163,8 @@ export interface SegmentScreeningResult {
   kineticEnergyPa: number; // rho * v^2
   machNumber: number;
   fvParameter: number;
-  fitLof: number;
+  fitLof: number | null;
+  fitStatus: "assessed" | "provisional" | "held";
   fitBand: LofBand;
   notes: string[];
 }
@@ -179,6 +182,9 @@ export interface NodeScreeningResult {
   deadLegLof: number;
   deadLegT26Lof?: number;
   deadLegT26Ratio?: number;
+  deadLegT26Status?: "assessed" | "held";
+  deadLegT26Reason?: string;
+  deadLegQwLof?: number;
   sbcNaturalFreqHz?: number;
   sbcLof: number;
   twMountedHz?: number;
@@ -199,6 +205,8 @@ export interface PipingScreeningReport {
   governingMechanism: EiFailureMechanism;
   highRiskCount: number;
   mediumRiskCount: number;
+  fitUnassessedCount: number;
+  fitProvisionalCount: number;
   segmentResults: Record<string, SegmentScreeningResult>;
   nodeResults: Record<string, NodeScreeningResult>;
   summaryFindings: string[];

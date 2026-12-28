@@ -154,6 +154,7 @@ function buildNetworkFromRawUxml(doc: ParsedUxmlDocument, fileName: string): Uxm
       fluidViscosityPaS: op.fluidViscosityPaS,
       operatingPressurePa: op.operatingPressurePa,
       supportClass,
+      fitInputBasis: "provisional",
     });
   };
 

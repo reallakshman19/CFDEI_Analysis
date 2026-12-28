@@ -119,6 +119,7 @@ export function propagateAivSoundPower(spec: PipingNetworkSpec): Map<string, num
       incident.map((i) => i.seg),
       srcNode.acousticSource.hostSegmentId
     );
+    if (!refSeg) continue;
     const pwl0 = computeSourceAivPwlDb(
       srcNode.acousticSource,
       refSeg?.outerDiameterMm ?? 323.9,

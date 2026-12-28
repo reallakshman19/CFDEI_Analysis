@@ -50,7 +50,8 @@ describe("EI Tool (.eit) Importer, ASME Schedule Parity & Worked-Example Benchma
     expect(eit.network.segments).toHaveLength(6);
 
     const netReport = evaluatePipingNetwork(eit.network);
-    expect(netReport.maxLof).toBe(1.5);
+    expect(netReport.maxLof).toBeCloseTo(3.12, 2);
+    expect(netReport.segmentResults["eit_s_12"].fitLof).toBeCloseTo(3.12,2);
     expect(netReport.governingBand).toBe("high");
     // Piping (EI) unified parity with Layer 0 EI kernels on L3 TW, L4 SBC, L5/L8 AIV
     expect(netReport.nodeResults["eit_n_3"]?.twLof).toBe(0.29);
@@ -71,7 +72,9 @@ describe("EI Tool (.eit) Importer, ASME Schedule Parity & Worked-Example Benchma
     const sbc4 = emp.evaluate("sbc", eit.lines[2].empiricalInputs.sbc!);
     expect(sbc4.lof).toBeCloseTo(0.66, 3);
     const fip4 = emp.evaluate("fip_t26", eit.lines[2].empiricalInputs.fip_t26!);
-    expect(fip4.lof).toBeCloseTo(1.0, 2);
+    expect(fip4.lof).toBeNull();
+    expect(fip4.domainStatus).toBe("out_of_domain");
+    expect(netReport.nodeResults["eit_n_4"].deadLegT26Status).toBe("held");
     // Line 5: AIV w/ 30 dB low-noise trim -> 129.36 dB, LOF = 0.29
     const aiv5 = emp.evaluate("aiv_t27", eit.lines[3].empiricalInputs.aiv_t27!);
     expect(Number(aiv5.values.source_pwl_db)).toBeCloseTo(129.37, 1);
@@ -205,11 +208,14 @@ describe("EI Tool (.eit) Importer, ASME Schedule Parity & Worked-Example Benchma
     expect(matchUiSegmentForLine(l1Case, 0, r9.network.segments)).toBeUndefined();
     expect(matchUiSegmentForLine(l4Case, 2, eit.network.segments)?.id).toBe("eit_s_4");
 
-    // Equal-tee L4 UI handoff rounding tolerance: OD 219.075, t 18.263 (ID 182.549) with deadLeg bid 182.55 stays in_domain -> LOF 1.00
+    // The raw 0.001 mm conflict is retained; a nominal equal-tee override needs explicit review.
     const l4Seg = eit.network.segments.find((s) => s.id === "eit_s_4")!;
     const l4Node = eit.network.nodes.find((n) => n.id === "eit_n_4")!;
     const l4FipH = buildEmpiricalHandoffPayload(l4Node, l4Seg, eit.network, "fip_t26");
     const emp = new EmpiricalEngine();
-    expect(emp.evaluate(l4FipH.method, l4FipH.inputs).lof).toBe(1);
+    expect(emp.evaluate(l4FipH.method, l4FipH.inputs).lof).toBeNull();
+    expect(l4FipH.inputs.diameter_m).toBeGreaterThan(Number(l4FipH.inputs.main_id_m));
+    const noHost = buildEmpiricalHandoffPayload({...l4Node,deadLeg:{...l4Node.deadLeg!,hostSegmentId:"missing"}},l4Seg,eit.network,"fip_t26");
+    expect(emp.evaluate(noHost.method,noHost.inputs).lof).toBeNull();
   });
 });

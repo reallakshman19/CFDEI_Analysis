@@ -17,8 +17,7 @@ export function resolveNodeHostSegment(
   explicitHostId?: string
 ): PipingSegmentSpec | undefined {
   if (explicitHostId) {
-    const exact = incidentSegs.find((s) => s.id === explicitHostId);
-    if (exact) return exact;
+    return incidentSegs.find((s) => s.id === explicitHostId);
   }
   return incidentSegs.reduce<PipingSegmentSpec | undefined>(
     (best, cur) => (!best || cur.outerDiameterMm > best.outerDiameterMm ? cur : best),
@@ -80,6 +79,9 @@ export interface DeadLegScreenOutput {
   lof: number;
   t26Lof?: number;
   t26Ratio?: number;
+  t26Status: "assessed" | "held";
+  qwLof?: number;
+  t26Reason?: string;
   note?: string;
 }
 
@@ -99,20 +101,20 @@ export function evaluateDeadLegResonance(
   speedOfSoundMs: number,
   hostContext?: DeadLegHostContext
 ): DeadLegScreenOutput {
-  const dM = Math.max(0.01, deadLeg.branchIdMm * 0.001);
-  const c = Math.max(50, speedOfSoundMs);
+  const dM = deadLeg.branchIdMm * 0.001;
+  const c = speedOfSoundMs;
   const v = Math.abs(mainVelocityMs);
-  const lEff = Math.max(0.05, deadLeg.lengthM + 0.4 * dM);
+  if (![dM,c,v,deadLeg.lengthM].every(Number.isFinite) || dM <= 0 || c <= 0 || deadLeg.lengthM <= 0 || v >= c) return {quarterWaveHz:0,strouhal:0,lof:0,t26Status:"held",t26Reason:"Invalid branch length, diameter, or subsonic flow."};
+  const lEff = deadLeg.lengthM + 0.4 * dM;
   const f1 = c / (4 * lEff);
-  if (v < 0.5) return { quarterWaveHz: Number(f1.toFixed(1)), strouhal: 0, lof: 0 };
 
-  const st1 = (f1 * dM) / v;
-  const st3 = (3 * f1 * dM) / v;
+  const st1 = v > 0 ? (f1 * dM) / v : 0;
+  const st3 = 3 * st1;
   const inBand = (st: number) => st >= 0.25 && st <= 0.6;
   const nearBand = (st: number) => st >= 0.18 && st <= 0.72;
   const chamferRelief = deadLeg.chamferedEntrance ? 0.65 : 1.0;
 
-  let qwLof = 0.08;
+  let qwLof = v === 0 ? 0 : 0.08;
   let note: string | undefined;
   if (inBand(st1)) {
     qwLof = 0.82 * chamferRelief;
@@ -127,14 +129,15 @@ export function evaluateDeadLegResonance(
 
   let t26Lof: number | undefined;
   let t26Ratio: number | undefined;
-  if (hostContext && hostContext.densityKgM3 > 0 && hostContext.mainIdMm > 0 && v < c) {
+  let t26Reason = "EI T2.6 requires explicit valid host density, viscosity and main bore.";
+  if (hostContext && [hostContext.densityKgM3,hostContext.mainIdMm,hostContext.viscosityPaS].every(x=>typeof x === "number" && Number.isFinite(x) && x > 0)) {
     try {
       const t26 = computeFipT26Kernel({
         densityKgM3: hostContext.densityKgM3,
         velocityMs: v,
-        viscosityPaS: Math.max(1e-6, hostContext.viscosityPaS ?? 1.5e-5),
+        viscosityPaS: hostContext.viscosityPaS!,
         speedOfSoundMs: c,
-        mainIdM: Math.max(dM, hostContext.mainIdMm * 0.001),
+        mainIdM: hostContext.mainIdMm * 0.001,
         branchIdM: dM,
         lengthM: deadLeg.lengthM,
         endCorrectionFactor: 0.4,
@@ -144,18 +147,22 @@ export function evaluateDeadLegResonance(
       if (t26.lof2008 >= 1 && !inBand(st1)) {
         note = `EI T2.6 lock-in (fe/fa=${(t26.frequencyRatio ?? 0).toFixed(2)} >= 1.0; St_qw=${st1.toFixed(3)}).`;
       }
-    } catch {
-      // Retain quarter-wave estimate if host T2.6 boundary is exceeded
+    } catch (error) {
+      t26Reason = error instanceof Error ? error.message : String(error);
     }
   }
 
-  const lof = Math.max(qwLof, (t26Lof ?? 0) * chamferRelief);
+  // Distinct methods: chamfer factor applies only to diagnostic quarter-wave, not EI T2.6.
+  const lof = Math.max(qwLof, t26Lof ?? 0);
   return {
     quarterWaveHz: Number(f1.toFixed(1)),
     strouhal: Number(st1.toFixed(3)),
     lof: Number(lof.toFixed(3)),
     t26Lof,
-    t26Ratio: t26Ratio !== undefined ? Number(t26Ratio.toFixed(3)) : undefined,
+    t26Ratio,
+    qwLof,
+    t26Status: t26Lof === undefined ? "held" : "assessed",
+    t26Reason: t26Lof === undefined ? t26Reason : undefined,
     note,
   };
 }

@@ -18,12 +18,12 @@ function asNum(v: unknown, fallback: number): number {
 function lofToBand(lof: number | null): LofBand {
   if (lof !== null && lof >= 0.5) return "high";
   if (lof !== null && lof >= 0.3) return "medium";
-  return "low";
+  return lof === null ? "unassessed" : "low";
 }
 
 function makeBlankReport(spec: PipingNetworkSpec, lof: number | null, mech: "FIT" | "AIV" | "CAV" | "HFAE" | "SBC"): PipingScreeningReport {
   const band = lofToBand(lof);
-  const val = lof ?? 0.2;
+  const val = lof ?? 0;
   const segRes: PipingScreeningReport["segmentResults"] = {};
   for (const s of spec.segments) {
     segRes[s.id] = {
@@ -34,8 +34,9 @@ function makeBlankReport(spec: PipingNetworkSpec, lof: number | null, mech: "FIT
       kineticEnergyPa: 0,
       machNumber: 0.1,
       fvParameter: 1e5,
-      fitLof: val,
-      fitBand: band,
+      fitLof: mech === "FIT" ? lof : null,
+      fitStatus: mech === "FIT" && lof !== null ? "assessed" : "held",
+      fitBand: mech === "FIT" ? band : "unassessed",
       notes: [],
     };
   }
@@ -64,6 +65,8 @@ function makeBlankReport(spec: PipingNetworkSpec, lof: number | null, mech: "FIT
     governingMechanism: mech,
     highRiskCount: band === "high" ? 1 : 0,
     mediumRiskCount: band === "medium" ? 1 : 0,
+    fitUnassessedCount: mech === "FIT" && lof !== null ? 0 : spec.segments.length,
+    fitProvisionalCount: 0,
     segmentResults: segRes,
     nodeResults: nodeRes,
     summaryFindings: [],

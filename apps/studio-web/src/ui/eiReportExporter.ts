@@ -13,7 +13,7 @@ export function buildEiScreeningCsv(spec: PipingNetworkSpec, report: PipingScree
     if (!r) continue;
     rows.push([
       "SEGMENT", seg.id, `"${seg.label.replace(/"/g, '""')}"`, "FIT",
-      r.fitLof.toFixed(3), r.fitBand.toUpperCase(),
+      r.fitLof?.toFixed(3) ?? "NOT ASSESSED", `${r.fitBand.toUpperCase()} (${r.fitStatus.toUpperCase()})`,
       `rho*v^2=${r.kineticEnergyPa}Pa`, `Fv=${r.fvParameter}Pa`,
       `"${(r.notes[0] ?? "Acceptable").replace(/"/g, '""')}"`,
     ].join(","));
@@ -27,6 +27,10 @@ export function buildEiScreeningCsv(spec: PipingNetworkSpec, report: PipingScree
       `AIV_PWL=${r.aivPwlDb}dB`, r.sbcNaturalFreqHz ? `SBC_fn=${r.sbcNaturalFreqHz}Hz` : r.deadLegStrouhal ? `DL_St=${r.deadLegStrouhal}` : "—",
       `"${(r.recommendations[0] ?? "Acceptable").replace(/"/g, '""')}"`,
     ].join(","));
+    if (node.deadLeg) {
+      rows.push(["NODE",node.id,`"${node.label.replace(/"/g,'""')}"`,"FIP EI 2008 T2.6",r.deadLegT26Status === "assessed" ? r.deadLegT26Lof?.toFixed(6) ?? "NOT ASSESSED" : "NOT ASSESSED",r.deadLegT26Status?.toUpperCase() ?? "HELD",`fe/fa=${r.deadLegT26Ratio ?? "-"}`,"Raw source dimensions",`"${(r.deadLegT26Reason ?? "EI 2008 method; not v5 equivalence").replace(/"/g,'""')}"`].join(","));
+      rows.push(["NODE",node.id,`"${node.label.replace(/"/g,'""')}"`,"Quarter-wave diagnostic",r.deadLegQwLof?.toFixed(6) ?? "NOT ASSESSED","DIAGNOSTIC",`f1=${r.deadLegFreqHz ?? "-"}Hz`,`St=${r.deadLegStrouhal ?? "-"}`,"Separate from EI T2.6"].join(","));
+    }
   }
   return `${rows.join("\r\n")}\r\n`;
 }
@@ -35,15 +39,15 @@ export function buildEiScreeningReportHtml(spec: PipingNetworkSpec, report: Pipi
   const segRows = spec.segments.map((s) => {
     const r = report.segmentResults[s.id];
     return `<tr><td>${esc(s.label)}</td><td>${esc(s.npsLabel)} Sch ${esc(s.schedule)}</td><td>${esc(s.fluidPhase)}</td>` +
-      `<td class="mono">${r?.kineticEnergyPa.toFixed(0)} Pa</td><td class="mono">${r?.fitLof.toFixed(3)}</td>` +
-      `<td class="band-${r?.fitBand}">${r?.fitBand.toUpperCase()}</td></tr>`;
+      `<td class="mono">${r?.kineticEnergyPa.toFixed(0)} Pa</td><td class="mono">${r?.fitLof?.toFixed(3) ?? "NOT ASSESSED"}</td>` +
+      `<td class="band-${r?.fitBand}">${`${r?.fitBand.toUpperCase()} (${r?.fitStatus.toUpperCase()})`}</td></tr>`;
   }).join("");
 
   const nodeRows = spec.nodes.map((n) => {
     const r = report.nodeResults[n.id];
     return `<tr><td>${esc(n.label)}</td><td>${esc(n.kind)}</td><td class="mono">${r?.aivPwlDb.toFixed(1)} / ${r?.aivLimitDb.toFixed(1)} dB</td>` +
       `<td class="mono">${r?.governingMechanism}</td><td class="mono">${r?.governingLof.toFixed(3)}</td>` +
-      `<td class="band-${r?.governingBand}">${r?.governingBand.toUpperCase()}</td><td>${esc(r?.recommendations[0] ?? "OK")}</td></tr>`;
+      `<td class="band-${r?.governingBand}">${r?.governingBand.toUpperCase()}</td><td>${esc(r?.recommendations[0] ?? "No recommendation")}${n.deadLeg ? `<br>EI T2.6: ${r?.deadLegT26Status === "assessed" ? r.deadLegT26Lof?.toFixed(3) : "NOT ASSESSED"}; quarter-wave diagnostic: ${r?.deadLegQwLof?.toFixed(3) ?? "NOT ASSESSED"}` : ""}</td></tr>`;
   }).join("");
 
   return `<!DOCTYPE html>

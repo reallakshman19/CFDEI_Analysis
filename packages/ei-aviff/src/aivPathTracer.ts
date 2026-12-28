@@ -51,6 +51,7 @@ export function traceAivNetworkPaths(spec: PipingNetworkSpec): AivNetworkPathRow
   for (const src of spec.nodes) {
     if (!src.acousticSource) continue;
     const srcSeg = resolveNodeHostSegment(incidentSegs.get(src.id) ?? [], src.acousticSource.hostSegmentId);
+    if (!srcSeg) continue;
     const pwl0 = computeSourceAivPwlDb(
       src.acousticSource,
       srcSeg?.outerDiameterMm ?? 323.9,

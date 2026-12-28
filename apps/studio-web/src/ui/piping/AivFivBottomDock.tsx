@@ -42,6 +42,7 @@ export interface AivFivBottomDockProps {
 }
 
 const BAND_COLOR: Record<LofBand, string> = {
+  unassessed: "#94a3b8",
   low: "#10b981",
   medium: "#f59e0b",
   high: "#ef4444",
@@ -172,7 +173,7 @@ export function AivFivBottomDock(props: AivFivBottomDockProps) {
             const a = byId.get(s.startNodeId);
             const b = byId.get(s.endNodeId);
             if (!a || !b) return null;
-            const band = props.report.segmentResults[s.id]?.fitBand ?? "low";
+            const band = props.report.segmentResults[s.id]?.fitBand ?? "unassessed";
             const sel = props.selected?.id === s.id;
             return (
               <g key={s.id} onClick={() => props.onSelect("segment", s.id)} className="cursor-pointer">

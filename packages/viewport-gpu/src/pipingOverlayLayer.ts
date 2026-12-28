@@ -12,6 +12,7 @@ export interface PipingPickHit {
 }
 
 const BAND_COLORS: Record<LofBand, number> = {
+  unassessed: 0x94a3b8,
   low: 0x10b981,    // Emerald
   medium: 0xf59e0b, // Amber
   high: 0xef4444,   // Crimson
@@ -38,6 +39,7 @@ export class PipingOverlayLayer {
     depthWrite: false,
   });
   private readonly bandMaterials: Record<LofBand, THREE.MeshStandardMaterial> = {
+    unassessed: new THREE.MeshStandardMaterial({ color: BAND_COLORS.unassessed, roughness: 0.5 }),
     low: new THREE.MeshStandardMaterial({ color: BAND_COLORS.low, metalness: 0.35, roughness: 0.38 }),
     medium: new THREE.MeshStandardMaterial({ color: BAND_COLORS.medium, metalness: 0.3, roughness: 0.35 }),
     high: new THREE.MeshStandardMaterial({
@@ -95,7 +97,7 @@ export class PipingOverlayLayer {
       maxOdByNode.set(b.id, Math.max(maxOdByNode.get(b.id) ?? 0.05, radiusM));
 
       const segRes = report?.segmentResults[seg.id];
-      const band: LofBand = segRes?.fitBand ?? "low";
+      const band: LofBand = segRes?.fitBand ?? "unassessed";
       const isSelected = this.selectedId === seg.id;
 
       const geo = new THREE.CylinderGeometry(radiusM, radiusM, len, 20);

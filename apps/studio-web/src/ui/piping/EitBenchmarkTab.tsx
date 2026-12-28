@@ -34,6 +34,7 @@ interface EmpComparisonRow {
   refVal: number;
   actualVal: number | null;
   uiActualVal: number | null;
+  networkActualVal: number | null;
   errPct: number | null;
   absDelta: number | null;
   basisNote: string;
@@ -45,20 +46,20 @@ function relErr(act: number | null, ref: number): number | null {
   return ref === 0 ? Math.abs(act) * 100 : ((act - ref) / ref) * 100;
 }
 
-export function matchUiSegmentForLine(line: EitLineBenchmarkCase, idx: number, segs: PipingSegmentSpec[]): PipingSegmentSpec | undefined {
+export function matchUiSegmentForLine(line: EitLineBenchmarkCase, _idx: number, segs: PipingSegmentSpec[]): PipingSegmentSpec | undefined {
   const exactId = segs.find((s) => s.id === `eit_s_${line.rid}`);
   if (exactId) return exactId;
   const reLineTag = new RegExp(`(?:^|[^a-z0-9])L0?${line.rid}(?![0-9])`, "i");
-  const tagged = segs.find((s) => reLineTag.test(s.label));
-  if (tagged) return tagged;
+  const tagged = segs.filter((s) => reLineTag.test(s.label));
+  if (tagged.length === 1) return tagged[0];
+  if (tagged.length > 1) return undefined;
   const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
   const lbl = norm(line.label);
   if (lbl.length >= 6) {
-    const byName = segs.find((s) => norm(s.label).includes(lbl) && !/(?:^|[^a-z0-9])L\d+/i.test(s.label));
-    if (byName) return byName;
+    const byName = segs.filter((s) => norm(s.label) === lbl && !/(?:^|[^a-z0-9])L\d+/i.test(s.label));
+    if (byName.length === 1) return byName[0];
   }
-  const hasLineTags = segs.some((s) => /(?:^|[^a-z0-9])L\d+(?![0-9])/i.test(s.label));
-  return hasLineTags ? undefined : segs[idx];
+  return undefined;
 }
 
 export function matchUiNodeForLine(line: EitLineBenchmarkCase, seg: PipingSegmentSpec | undefined, nodes: PipingNodeSpec[]): PipingNodeSpec | undefined {
@@ -136,6 +137,9 @@ export function EitBenchmarkTab(props: EitBenchmarkTabProps) {
           uiAct = pickVal(props.empiricalEngine!.evaluate(h.method, h.inputs));
         }
       }
+      const sf = matchedSeg ? props.report.segmentResults[matchedSeg.id] : undefined;
+      const nf = matchedNode ? props.report.nodeResults[matchedNode.id] : undefined;
+      const networkActualVal = methodId === "fit" && sf?.fitStatus === "assessed" ? sf.fitLof : methodId === "fip_t26" && nf?.deadLegT26Status === "assessed" ? nf.deadLegT26Lof ?? null : null;
       out.push({
         rid: line.rid,
         label: line.label,
@@ -145,9 +149,10 @@ export function EitBenchmarkTab(props: EitBenchmarkTabProps) {
         refVal,
         actualVal: act,
         uiActualVal: uiAct,
+        networkActualVal,
         errPct: relErr(act, refVal),
         absDelta: act !== null ? act - refVal : null,
-        basisNote: noteForRow(act),
+        basisNote: act === null ? `HELD: ${res.warnings[0] ?? res.domainStatus}` : noteForRow(act),
         inputs,
       });
     };
@@ -169,7 +174,7 @@ export function EitBenchmarkTab(props: EitBenchmarkTabProps) {
       addRow(line, idx, "Thermowell", "thermowell_ei_t4", "thermowell_ei_t4", "lof", line.refThw, (r) => r.lof, () => "EI 2008 T4.2");
     });
     return out;
-  }, [props.empiricalEngine, activeLines, props.network]);
+  }, [props.empiricalEngine, activeLines, props.network, props.report]);
 
   if (!props.eitProject) {
     return (
@@ -269,7 +274,7 @@ export function EitBenchmarkTab(props: EitBenchmarkTabProps) {
               <tr>
                 <th className="px-2 py-1">Line</th><th className="px-2 py-1">Mod</th>
                 <th className="px-2 py-1 text-right">.EIT Ref</th><th className="px-2 py-1 text-right">.EIT→Emp</th>
-                <th className="px-2 py-1 text-right">UI→Emp</th><th className="px-2 py-1 text-right">ΔLOF / Err%</th>
+                <th className="px-2 py-1 text-right">UI inputs→Emp</th><th className="px-2 py-1 text-right">Network FIT/FIP</th><th className="px-2 py-1 text-right">Delta / Err%</th>
                 <th className="px-2 py-1">Basis</th><th className="px-2 py-1 text-right">Inspect</th>
               </tr>
             </thead>
@@ -280,7 +285,8 @@ export function EitBenchmarkTab(props: EitBenchmarkTabProps) {
                   <td className="px-2 py-1 text-violet-300">{row.module}</td>
                   <td className="px-2 py-1 text-right text-slate-300">{row.refVal.toFixed(2)}</td>
                   <td className="px-2 py-1 text-right text-sky-300">{row.actualVal !== null ? row.actualVal.toFixed(3) : "—"}</td>
-                  <td className="px-2 py-1 text-right text-emerald-300">{row.uiActualVal !== null ? row.uiActualVal.toFixed(3) : "—"}</td>
+                  <td className="px-2 py-1 text-right text-emerald-300">{row.uiActualVal !== null ? row.uiActualVal.toFixed(3) : "HELD"}</td>
+                  <td className="px-2 py-1 text-right text-slate-200">{row.networkActualVal !== null ? row.networkActualVal.toFixed(3) : ["fit","fip_t26"].includes(row.methodId) ? "HELD" : "-"}</td>
                   <td className={`px-2 py-1 text-right ${row.errPct !== null && (Math.abs(row.errPct) < 2.5 || Math.abs(row.absDelta ?? 9) < 0.005) ? "text-emerald-300" : "text-amber-300"}`}>
                     {row.absDelta !== null ? `${row.absDelta >= 0 ? "+" : ""}${row.absDelta.toFixed(3)} (${row.errPct?.toFixed(1)}%)` : "—"}
                   </td>

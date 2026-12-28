@@ -68,7 +68,7 @@ export function parsePcfToPipingNetwork(pcfText:string,name="Imported PCF Isomet
   function add(c:Card,a:PipingNodeSpec,b:PipingNodeSpec,bore:number|undefined,suffix:string) {
     if(a.id===b.id||dist(a.positionM,b.positionM)<1e-8)return;
     const sect=section(bore,c);const id=`seg_${segments.length+1}`;
-    segments.push({id,label:`${c.type} ${c.index} ${suffix}`,startNodeId:a.id,endNodeId:b.id,...sect,fluidPhase:"gas",fluidDensityKgM3:25,fluidVelocityMs:22,speedOfSoundMs:420,operatingPressurePa:3e6,supportClass:"medium"});
+    segments.push({id,label:`${c.type} ${c.index} ${suffix}`,startNodeId:a.id,endNodeId:b.id,...sect,fluidPhase:"gas",fluidDensityKgM3:25,fluidVelocityMs:22,speedOfSoundMs:420,operatingPressurePa:3e6,supportClass:"medium",fitInputBasis:"provisional"});
     spanLine.set(id,c.line);
   }
   const attachments:{card:Card,point:Point,node?:PipingNodeSpec}[]=[];

@@ -128,6 +128,7 @@ export function parseAuthoredNetworkV2(doc: ParsedUxmlDocument, fileName: string
       fluidVelocityMs: number(a["FLUID-VELOCITY-M-S"],"velocity"), speedOfSoundMs: number(a["SPEED-OF-SOUND-M-S"],"sound speed"),
       fluidViscosityPaS: optionalNumber(a["FLUID-VISCOSITY-PA-S"],"viscosity"), operatingPressurePa: number(a["OPERATING-PRESSURE-PA"],"operating pressure"),
       supportClass: enumValue(a["SUPPORT-CLASS"],supportClasses,"support class"),
+      ...(a["FIT-INPUT-BASIS"] === undefined ? {} : { fitInputBasis: enumValue<"provisional" | "reviewed">(a["FIT-INPUT-BASIS"], new Set<"provisional" | "reviewed">(["provisional", "reviewed"]), "FIT input basis") }),
     });
   }
   if (represented.size + nodeByComp.size !== components.size) throw new Error("Unrepresented authored components.");

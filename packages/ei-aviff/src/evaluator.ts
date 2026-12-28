@@ -22,7 +22,6 @@ import {
   evaluateThermowellRisk,
   resolveNodeHostSegment,
 } from "./fivSbcScreening";
-import { computePipeSection } from "./pipeSchedules";
 import { parseEitProject } from "./eitParser";
 import { parsePcfToPipingNetwork } from "./pcfParser";
 import { parseUxmlToPipingNetwork } from "./uxmlParser";
@@ -57,7 +56,7 @@ export function evaluatePipingNetwork(spec: PipingNetworkSpec): PipingScreeningR
   const summaryFindings: string[] = [];
 
   for (const segRes of Object.values(segmentResults)) {
-    if (segRes.fitLof > maxLof) {
+    if (segRes.fitLof !== null && segRes.fitLof > maxLof) {
       maxLof = segRes.fitLof;
       governingMechanism = "FIT";
     }
@@ -65,6 +64,9 @@ export function evaluatePipingNetwork(spec: PipingNetworkSpec): PipingScreeningR
     else if (segRes.fitBand === "medium") mediumRiskCount += 1;
   }
 
+  const fitUnassessedCount = spec.segments.length - Object.values(segmentResults).filter(r => r.fitStatus !== "held").length;
+  const fitProvisionalCount = Object.values(segmentResults).filter(r => r.fitStatus === "provisional").length;
+  if (fitUnassessedCount || fitProvisionalCount) summaryFindings.push(`FIT incomplete: ${fitUnassessedCount} held, ${fitProvisionalCount} provisional segment(s). No low-risk conclusion from missing inputs.`);
   for (const node of spec.nodes) {
     const segs = incidentSegs.get(node.id) ?? [];
     const headerSeg = resolveNodeHostSegment(
@@ -105,19 +107,27 @@ export function evaluatePipingNetwork(spec: PipingNetworkSpec): PipingScreeningR
     let deadLegLof = 0;
     let deadLegT26Lof: number | undefined;
     let deadLegT26Ratio: number | undefined;
-    const dlSeg = resolveNodeHostSegment(segs, node.deadLeg?.hostSegmentId) ?? headerSeg;
+    let deadLegT26Status: "assessed" | "held" | undefined;
+    let deadLegT26Reason: string | undefined;
+    let deadLegQwLof: number | undefined;
+    const dlSeg = node.deadLeg?.hostSegmentId ? resolveNodeHostSegment(segs, node.deadLeg.hostSegmentId) : segs.length === 1 ? segs[0] : undefined;
+    if (node.deadLeg && !dlSeg) { deadLegT26Status = "held"; deadLegT26Reason = "Select an incident host segment; no substitute used."; recommendations.push(deadLegT26Reason); }
     if (node.deadLeg && dlSeg) {
-      const sec = computePipeSection(dlSeg.outerDiameterMm, dlSeg.wallThicknessMm);
+      const mainIdMm = dlSeg.outerDiameterMm - 2 * dlSeg.wallThicknessMm;
       const dl = evaluateDeadLegResonance(node.deadLeg, dlSeg.fluidVelocityMs, dlSeg.speedOfSoundMs, {
         densityKgM3: dlSeg.fluidDensityKgM3,
         viscosityPaS: dlSeg.fluidViscosityPaS,
-        mainIdMm: sec.idMm,
+        mainIdMm,
       });
       deadLegFreqHz = dl.quarterWaveHz;
       deadLegStrouhal = dl.strouhal;
       deadLegLof = dl.lof;
       deadLegT26Lof = dl.t26Lof;
       deadLegT26Ratio = dl.t26Ratio;
+      deadLegT26Status = dlSeg.fitInputBasis === "provisional" ? "held" : dl.t26Status;
+      deadLegT26Reason = dlSeg.fitInputBasis === "provisional" ? "Host inputs provisional; EI T2.6 not source-qualified." : dl.t26Reason;
+      deadLegQwLof = dl.qwLof;
+      if (deadLegT26Reason) recommendations.push(deadLegT26Reason);
       if (dl.note) recommendations.push(dl.note);
     }
 
@@ -162,7 +172,7 @@ export function evaluatePipingNetwork(spec: PipingNetworkSpec): PipingScreeningR
     ];
     candidates.sort((x, y) => y[1] - x[1]);
     const [nodeMech, nodeLof] = candidates[0];
-    const nodeBand = classifyLofBand(nodeLof);
+    const nodeBand = nodeLof < 0.3 && (deadLegT26Status === "held" || segs.some(s => segmentResults[s.id]?.fitStatus !== "assessed")) ? "unassessed" : classifyLofBand(nodeLof);
 
     if (nodeLof > maxLof) {
       maxLof = nodeLof;
@@ -171,6 +181,7 @@ export function evaluatePipingNetwork(spec: PipingNetworkSpec): PipingScreeningR
     if (nodeBand === "high") highRiskCount += 1;
     else if (nodeBand === "medium") mediumRiskCount += 1;
 
+    if (deadLegT26Status === "held") summaryFindings.push(`[FIP HELD] ${node.label}: ${deadLegT26Reason ?? "No qualified T2.6 result"}`);
     if (nodeBand === "high" && recommendations.length > 0) {
       summaryFindings.push(`[HIGH ${nodeMech}] ${node.label}: LOF=${nodeLof.toFixed(2)} — ${recommendations[0]}`);
     }
@@ -187,6 +198,9 @@ export function evaluatePipingNetwork(spec: PipingNetworkSpec): PipingScreeningR
       deadLegLof,
       deadLegT26Lof,
       deadLegT26Ratio,
+      deadLegT26Status,
+      deadLegT26Reason,
+      deadLegQwLof,
       sbcNaturalFreqHz,
       sbcLof,
       twMountedHz,
@@ -203,11 +217,13 @@ export function evaluatePipingNetwork(spec: PipingNetworkSpec): PipingScreeningR
     networkId: spec.id,
     networkName: spec.name,
     evaluatedIso: new Date().toISOString(),
-    maxLof: Number(maxLof.toFixed(3)),
-    governingBand: classifyLofBand(maxLof),
+    maxLof,
+    governingBand: maxLof < 0.3 && (fitUnassessedCount || fitProvisionalCount) ? "unassessed" : classifyLofBand(maxLof),
     governingMechanism,
     highRiskCount,
     mediumRiskCount,
+    fitUnassessedCount,
+    fitProvisionalCount,
     segmentResults,
     nodeResults,
     summaryFindings,

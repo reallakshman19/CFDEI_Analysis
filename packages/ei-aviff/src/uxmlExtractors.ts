@@ -186,6 +186,7 @@ export function parsePipingSystemXml(root: XmlNode, fileName: string): UxmlParse
         speedOfSoundMs: 420,
         operatingPressurePa: 3e6,
         supportClass: "medium",
+        fitInputBasis: "provisional",
       });
     }
   }
