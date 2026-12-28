@@ -28,6 +28,18 @@ describe("CA-W01 semantic UXML roundtrip", () => {
       const after = second.meta.diagnostics.map(diagKey);
       for (const witness of before) expect(after).toContain(witness);
       expect(second.meta.visualElbowCount).toEqual(first.meta.visualElbowCount);
+      expect(second.meta.sourceProjection?.componentCount).toEqual(first.meta.componentCount);
+      const third = parseUxmlToPipingNetwork(exportPipingNetworkToUxml(second.network),name);
+      expect(third.meta.sourceProjection).toEqual(second.meta.sourceProjection);
+      expect(view(third.network)).toEqual(view(first.network));
+      if (name === "WT01_C2.uxml") {
+        const supportRows = first.network.nodes.flatMap(n=>n.sourceSupports??[]);
+        expect(supportRows).toHaveLength(11);
+        expect(first.network.nodes.filter(n=>n.sourceSupports?.length && !first.network.segments.some(s=>s.startNodeId===n.id||s.endNodeId===n.id))).toHaveLength(0);
+        expect(supportRows.some(r=>r.sourceKind==="REST")).toBe(true);
+        expect(supportRows.some(r=>r.sourceKind==="SPRING")).toBe(true);
+        expect(supportRows.some(r=>r.sourceKind==="LINESTOP")).toBe(true);
+      }
       const ra = evaluatePipingNetwork(first.network);
       const rb = evaluatePipingNetwork(second.network);
       expect(rb.segmentResults).toEqual(ra.segmentResults);

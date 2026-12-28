@@ -3,16 +3,17 @@ import type {
   PipingNodeSpec,
   PipingSegmentSpec,
   PipingSupportClass,
+  PipingSourceSupport,
   UxmlParseResult,
   Vec3,
 } from "@g3d/core-contracts";
 import { supportSpanClass } from "@g3d/core-contracts";
 import { parseAuthoredNetworkV2 } from "./authoredUxmlV2";
+import { resolveLegacyAnchorConnectivity, SNAP_MM } from "./legacyUxmlConnectivity";
 import {
   hydrateNodeAttachmentsFromAttrs,
   mapUxmlComponentKind,
   parsePipingSystemXml,
-  parsePointMm,
   resolveOperatingProps,
   resolveSectionMm,
 } from "./uxmlExtractors";
@@ -30,59 +31,11 @@ import {
   type RawRecord,
 } from "./uxmlModel";
 
-const SNAP_MM = 0.5;
+
 
 function buildNetworkFromRawUxml(doc: ParsedUxmlDocument, fileName: string): UxmlParseResult {
   const diagnostics = extractDiagnostics(doc);
-  const anchorById = new Map<string, { id: string; compId: string; role: string; pt: PointMm }>();
-  for (const a of doc.anchors) {
-    const pt = parsePointMm(a.point);
-    const id = strVal(a.id);
-    if (!id || !pt) continue;
-    anchorById.set(id, { id, compId: strVal(a.componentId), role: strVal(a.role), pt });
-  }
-
-  // Disjoint-set unification over reciprocal Ports + coincident anchor positions
-  const parent = new Map<string, string>();
-  for (const id of anchorById.keys()) parent.set(id, id);
-  const find = (a: string): string => {
-    let r = a;
-    while (parent.get(r) && parent.get(r) !== r) r = parent.get(r)!;
-    let cur = a;
-    while (cur !== r) {
-      const nxt = parent.get(cur) ?? r;
-      parent.set(cur, r);
-      cur = nxt;
-    }
-    return r;
-  };
-  const unite = (a: string, b: string): void => {
-    const ra = find(a), rb = find(b);
-    if (ra !== rb) parent.set(ra, rb);
-  };
-
-  const portById = new Map(doc.ports.map((p) => [strVal(p.id), p]));
-  for (const p of doc.ports) {
-    const targetId = strVal(p.connectsTo);
-    if (!targetId || targetId === "ENDPOINT") continue;
-    const q = portById.get(targetId);
-    if (!q) {
-      diagnostics.push({ severity: "warning", code: "DANGLING_PORT", recordId: strVal(p.id), message: `Port ${strVal(p.id)} references missing target ${targetId}.` });
-      continue;
-    }
-    const aId = strVal(p.anchorId), bId = strVal(q.anchorId);
-    if (anchorById.has(aId) && anchorById.has(bId)) unite(aId, bId);
-  }
-
-  const allAnchors = [...anchorById.values()];
-  for (let i = 0; i < allAnchors.length; i += 1) {
-    for (let j = i + 1; j < allAnchors.length; j += 1) {
-      const A = allAnchors[i], B = allAnchors[j];
-      if (Math.hypot(A.pt.x - B.pt.x, A.pt.y - B.pt.y, A.pt.z - B.pt.z) <= SNAP_MM) {
-        unite(A.id, B.id);
-      }
-    }
-  }
+  const { anchorById, find } = resolveLegacyAnchorConnectivity(doc, diagnostics);
 
   const nodes: PipingNodeSpec[] = [];
   const nodeByRoot = new Map<string, PipingNodeSpec>();
@@ -107,9 +60,16 @@ function buildNetworkFromRawUxml(doc: ParsedUxmlDocument, fileName: string): Uxm
   };
 
   // Resolve supports onto host straight segments cleanly
-  type HostStation = { id: string; kind: PipingNodeKind; stationMm: number; label: string; extra?: Partial<PipingNodeSpec> };
+  type HostStation = { id: string; kind: PipingNodeKind; stationMm: number; label: string; extra?: Partial<PipingNodeSpec>; sourceSupport?: PipingSourceSupport };
   const hostStationsBySeg = new Map<string, HostStation[]>();
   let unresolvedSupportCount = 0;
+  const supportNodeByComponent = new Map<string, PipingNodeSpec>();
+  const usedSupportIds = new Set<string>();
+  function bindSupport(node: PipingNodeSpec, station: HostStation) {
+    if (!station.sourceSupport) return;
+    node.sourceSupports = [...(node.sourceSupports ?? []), station.sourceSupport];
+    supportNodeByComponent.set(station.id,node); usedSupportIds.add(station.id);
+  }
 
   for (const sup of doc.supports) {
     const supId = strVal(sup.componentId || sup.id);
@@ -117,7 +77,9 @@ function buildNetworkFromRawUxml(doc: ParsedUxmlDocument, fileName: string): Uxm
     const kindUpper = strVal(sup.supportKind || restraint.kind).toUpperCase();
     const nKind: PipingNodeKind = kindUpper === "ANCHOR" ? "anchor" : "guide";
     const candidates = Array.isArray(sup.hostCandidates) ? sup.hostCandidates : [];
-    const host = candidates.map(rec).find((h) => strVal(h.segmentId) && numOrNull(h.stationMm) !== null);
+    const viable = candidates.map(rec).filter((h) => strVal(h.segmentId) && numOrNull(h.stationMm) !== null);
+    const explicit = viable.filter(h => h.confidence === "EXPLICIT_ENGINEERING");
+    const host = explicit.length === 1 ? explicit[0] : viable.length === 1 ? viable[0] : undefined;
     if (!host) {
       unresolvedSupportCount += 1;
       diagnostics.push({ severity: "warning", code: "UNRESOLVED_SUPPORT", recordId: supId, message: `Support ${supId} lacks host segment candidate.` });
@@ -126,7 +88,9 @@ function buildNetworkFromRawUxml(doc: ParsedUxmlDocument, fileName: string): Uxm
     const hostSegId = strVal(host.segmentId);
     const stationMm = numOrNull(host.stationMm)!;
     const list = hostStationsBySeg.get(hostSegId) ?? [];
-    list.push({ id: supId, kind: nKind, stationMm, label: `${supId} (${kindUpper || "SUP"})` });
+    const sourceSupport: PipingSourceSupport = {sourceId: strVal(sup.id || supId), sourceKind: kindUpper || "UNKNOWN", sourceHostSegmentId: hostSegId, sourceStationMm: stationMm, sourceRestraint: restraint};
+    if (kindUpper !== "ANCHOR" && kindUpper !== "GUIDE") diagnostics.push({severity:"warning",code:"SOURCE_RESTRAINT_PROJECTION",recordId:supId,message:`Source ${kindUpper || "UNKNOWN"} restraint retained; GUIDE is a screening symbol, not equivalent structural restraint.`});
+    list.push({ id: supId, kind: nKind, stationMm, label: `${supId} (${kindUpper || "SUP"})`, sourceSupport });
     hostStationsBySeg.set(hostSegId, list);
   }
 
@@ -208,7 +172,7 @@ function buildNetworkFromRawUxml(doc: ParsedUxmlDocument, fileName: string): Uxm
 
     const aAnchor = anchorById.get(startA)!;
     const bAnchor = anchorById.get(endA)!;
-    const totalMm = Math.hypot(bAnchor.pt.x - aAnchor.pt.x, bAnchor.pt.y - aAnchor.pt.y, bAnchor.pt.z - aAnchor.pt.z);
+    const totalMm = Math.hypot(bAnchor.pt.x - aAnchor.pt.x, bAnchor.pt.y - aAnchor.pt.y, bAnchor.pt.z - aAnchor.pt.z)*doc.unitScaleToM*1000;
     const startNode = ensureNodeForAnchor(startA, mapUxmlComponentKind(cKind));
     const endNode = ensureNodeForAnchor(endA, mapUxmlComponentKind(cKind));
 
@@ -217,14 +181,17 @@ function buildNetworkFromRawUxml(doc: ParsedUxmlDocument, fileName: string): Uxm
       let prevNode = startNode;
       let splitIdx = 1;
       for (const st of stations) {
+        if (st.stationMm < -SNAP_MM || st.stationMm > totalMm + SNAP_MM) { diagnostics.push({severity:"warning",code:"SUPPORT_STATION_OUT_OF_RANGE",recordId:st.id,message:"Source station outside host span; no endpoint restraint invented."}); continue; }
         if (st.stationMm <= SNAP_MM) {
           if (st.kind === "anchor" || startNode.kind === "free") startNode.kind = st.kind;
           if (st.extra?.weldType) startNode.weldType = st.extra.weldType;
+          bindSupport(startNode,st);
           continue;
         }
         if (totalMm - st.stationMm <= SNAP_MM) {
           if (st.kind === "anchor" || endNode.kind === "free") endNode.kind = st.kind;
           if (st.extra?.weldType) endNode.weldType = st.extra.weldType;
+          bindSupport(endNode,st);
           continue;
         }
         const t = st.stationMm / totalMm;
@@ -240,7 +207,10 @@ function buildNetworkFromRawUxml(doc: ParsedUxmlDocument, fileName: string): Uxm
           kind: st.kind,
           ...st.extra,
         };
-        nodes.push(stNode);
+        if (Math.hypot(...stNode.positionM.map((v,i)=>v-prevNode.positionM[i])) < SNAP_MM/1000) {
+          if (st.kind === "anchor" || prevNode.kind === "free") prevNode.kind = st.kind; bindSupport(prevNode,st); continue;
+        }
+        nodes.push(stNode); bindSupport(stNode,st);
         pushSeg(comp, prevNode, stNode, `[${splitIdx++}]`);
         prevNode = stNode;
       }
@@ -290,39 +260,28 @@ function buildNetworkFromRawUxml(doc: ParsedUxmlDocument, fileName: string): Uxm
 
     // Hydrate round-tripped EI node attachments (if present in rawAttributes)
     const targetNodeAnchor = cpAnchor || (Array.isArray(c.anchorIds) ? strVal((c.anchorIds as unknown[])[0]) : "");
-    if (targetNodeAnchor && anchorById.has(targetNodeAnchor)) {
+    const hasAttachment = ["ACOUSTIC-SOURCE-JSON", "DEAD-LEG-JSON", "SBC-JSON", "THERMOWELL-JSON"].some(key => typeof attrs[key] === "string" && String(attrs[key]).trim());
+    if (hasAttachment && kindUpper !== "SUPPORT" && targetNodeAnchor && anchorById.has(targetNodeAnchor)) {
       hydrateNodeAttachmentsFromAttrs(ensureNodeForAnchor(targetNodeAnchor), attrs);
     }
   }
 
-  // Hydrate attachment JSON stored on SUPPORT records (when round-tripping exported UXML)
+  // Restore source support metadata only at its explicitly resolved host station.
+  // Never assign to an unrelated nearest point solely by proximity.
   for (const sup of doc.supports) {
-    const aId = strVal(sup.supportAnchorId);
-    const a = aId ? anchorById.get(aId) : undefined;
+    const id = strVal(sup.componentId || sup.id);
     const comp = compMap.get(strVal(sup.componentId));
-    if (!a || !comp) continue;
-    const attrs = rec(comp.rawAttributes);
-    const posM = uxmlPointToThreeM(a.pt, doc.unitScaleToM, doc.axes.storedUp);
-    let bestNode: PipingNodeSpec | undefined;
-    let bestDist = 0.005;
-    for (const candidate of nodes) {
-      const d = Math.hypot(
-        candidate.positionM[0] - posM[0],
-        candidate.positionM[1] - posM[1],
-        candidate.positionM[2] - posM[2]
-      );
-      if (d <= bestDist) {
-        bestDist = d;
-        bestNode = candidate;
-      }
-    }
-    if (bestNode) {
+    const resolved = supportNodeByComponent.get(id);
+    if (resolved && comp) {
+      const attrs = rec(comp.rawAttributes);
       const savedLabel = strVal(attrs["NODE-LABEL"]);
-      if (savedLabel) bestNode.label = savedLabel;
-      hydrateNodeAttachmentsFromAttrs(bestNode, attrs);
+      if (savedLabel) resolved.label = savedLabel;
+      hydrateNodeAttachmentsFromAttrs(resolved, attrs);
+    } else if (!usedSupportIds.has(id) && Array.isArray(sup.hostCandidates) && sup.hostCandidates.length) {
+      unresolvedSupportCount += 1;
+      diagnostics.push({severity:"warning",code:"UNRESOLVED_SUPPORT_HOST",recordId:id,message:"No valid source host station was emitted; no support attachment relocated."});
     }
   }
-
   if (nodes.length === 0) {
     throw new Error("UXML contained no valid geometry anchors.");
   }

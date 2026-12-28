@@ -9,6 +9,7 @@ import type {
   PipingThermowellSpec,
   SbcAttachmentSpec,
   UxmlDiagnostic,
+  UxmlDocumentMeta,
   UxmlParseResult,
   Vec3,
 } from "@g3d/core-contracts";
@@ -133,6 +134,7 @@ export function parsePipingSystemXml(root: XmlNode, fileName: string): UxmlParse
   const scaleToM = strVal(root.attrs.units || "m").toLowerCase() === "mm" ? 0.001 : 1;
   const nodes: PipingNodeSpec[] = [];
   const segments: PipingSegmentSpec[] = [];
+  const diagnostics: UxmlDiagnostic[] = [];
 
   for (const line of root.children.filter((c) => c.tag === "Line")) {
     const lineId = strVal(line.attrs.id || `LINE-${nodes.length + 1}`);
@@ -146,25 +148,25 @@ export function parsePipingSystemXml(root: XmlNode, fileName: string): UxmlParse
     for (const elb of line.children.filter((c) => c.tag === "Elbow")) {
       const cor = elb.children.find((c) => c.tag === "CenterOfRotation");
       if (!cor) continue;
+      const x = numOrNull(cor.attrs.x), y = numOrNull(cor.attrs.y), z = numOrNull(cor.attrs.z);
+      if (x === null || y === null || z === null) { diagnostics.push({severity:"warning",code:"INVALID_ELBOW_COORDINATE",message:"Elbow lacks finite source coordinates; no point invented.",recordId:lineId}); continue; }
       pts.push({
         label: strVal(elb.attrs.id || `ELB_${pts.length + 1}`),
         pos: uxmlPointToThreeM(
-          { x: numOrNull(cor.attrs.x) ?? 0, y: numOrNull(cor.attrs.y) ?? 0, z: numOrNull(cor.attrs.z) ?? 0 },
+          { x, y, z },
           scaleToM,
           "+Z"
         ),
         kind: "elbow",
       });
     }
-    if (pts.length === 1) {
-      pts.unshift({ label: `${lineId}_IN`, pos: [pts[0].pos[0] - 2, pts[0].pos[1], pts[0].pos[2]], kind: "anchor" });
-    }
-    if (pts.length === 0) {
-      pts.push({ label: `${lineId}_A`, pos: [0, 0, 0], kind: "anchor" }, { label: `${lineId}_B`, pos: [4, 0, 0], kind: "free" });
-    }
+    if (pts.length < 2) diagnostics.push({ severity: "warning", code: "INSUFFICIENT_SOURCE_GEOMETRY", recordId: lineId, message: "Source has fewer than two valid elbow points; no pipe span or restraint invented." });
+    if (numOrNull(line.attrs.pipe_id_m) === null || numOrNull(line.attrs.wall_thickness_m) === null) diagnostics.push({ severity:"warning",code:"DEFAULT_SECTION_PROPERTIES",recordId:lineId,message:"Missing source pipe section; provisional input requires confirmation."});
+    if (pts.length) diagnostics.push({severity:"warning",code:"VISUAL_CORNER_ONLY",recordId:lineId,message:"Elbow centres projected as screening points; tangent and bend arcs not reconstructed."});
+    diagnostics.push({severity:"warning",code:"DEFAULT_OPERATING_FLUID",recordId:lineId,message:"PipingSystem XML lacks operating fluid properties; provisional defaults require confirmation."});
 
-    const lineNodes = pts.map((p, idx) => {
-      const n: PipingNodeSpec = { id: `n_${nodes.length + 1}`, label: p.label, positionM: p.pos, kind: idx === 0 ? "anchor" : p.kind };
+    const lineNodes = pts.map((p) => {
+      const n: PipingNodeSpec = { id: `n_${nodes.length + 1}`, label: p.label, positionM: p.pos, kind: p.kind };
       nodes.push(n);
       return n;
     });
@@ -188,25 +190,28 @@ export function parsePipingSystemXml(root: XmlNode, fileName: string): UxmlParse
     }
   }
 
+  if (!nodes.length) throw new Error("PipingSystem XML contains no usable source geometry.");
+  diagnostics.push({severity:"warning",code:"NO_SOURCE_ANCHOR",message:"No physical restraint is specified by the legacy XML."});
   const name = strVal(root.attrs.project || fileName.replace(/\.(uxml|xml)$/i, "") || "PipingSystem XML");
+  const meta: UxmlDocumentMeta = {
+    schemaVersion: "PipingSystem-xml/1",
+    profile: "XML-ELBOW-TOPOLOGY",
+    modelId: name,
+    purpose: "Legacy CFDEI OpenFOAM PipingSystem XML topology",
+    axes: { version: "xml-axes/1", storedUp: "+Z", storedUnit: scaleToM === 1 ? "m" : "mm" },
+    exportLocks: [],
+    diagnostics,
+    componentCount: segments.length,
+    anchorCount: nodes.length,
+    portCount: 0,
+    segmentCount: segments.length,
+    supportCount: 0,
+    visualElbowCount: nodes.filter(n => n.kind === "elbow").length,
+    unresolvedSupportCount: 0,
+  };
   return {
     dialect: "piping-system-xml",
-    network: { id: `uxml_${Date.now().toString(36)}`, name, description: `Imported PipingSystem XML (${nodes.length} nodes)`, nodes, segments },
-    meta: {
-      schemaVersion: "PipingSystem-xml/1",
-      profile: "XML-ELBOW-TOPOLOGY",
-      modelId: name,
-      purpose: "Legacy CFDEI OpenFOAM PipingSystem XML topology",
-      axes: { version: "xml-axes/1", storedUp: "+Z", storedUnit: scaleToM === 1 ? "m" : "mm" },
-      exportLocks: [],
-      diagnostics: [],
-      componentCount: segments.length,
-      anchorCount: nodes.length,
-      portCount: 0,
-      segmentCount: segments.length,
-      supportCount: 0,
-      visualElbowCount: 0,
-      unresolvedSupportCount: 0,
-    },
+    network: { id: `uxml_${Date.now().toString(36)}`, name, description: `Imported PipingSystem XML (${nodes.length} nodes)`, nodes, segments, uxmlMeta: meta },
+    meta,
   };
 }

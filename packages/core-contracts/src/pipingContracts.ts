@@ -100,11 +100,21 @@ export interface PipingThermowellSpec {
   hostSegmentId?: string;
 }
 
+export interface PipingSourceSupport {
+  sourceId: string;
+  sourceKind: string;
+  sourceHostSegmentId: string;
+  sourceStationMm: number;
+  sourceRestraint: Record<string, unknown>;
+}
+
 export interface PipingNodeSpec {
   id: string;
   label: string;
   positionM: Vec3;
   kind: PipingNodeKind;
+  /** Original restraint rows, not equivalent to the screening node kind. */
+  sourceSupports?: PipingSourceSupport[];
   supportClass?: PipingSupportClass;
   weldType?: BranchWeldType;
   /** Branch OD (mm) at tees/stub-ins for d/D AIV severity factor */

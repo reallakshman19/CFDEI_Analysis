@@ -54,6 +54,10 @@ function nodeFromRecord(c: RawRecord, anchor: RawRecord): PipingNodeSpec {
   if (a["NODE-SUPPORT-CLASS"] !== undefined) node.supportClass = enumValue<NonNullable<PipingNodeSpec["supportClass"]>>(a["NODE-SUPPORT-CLASS"], supportClasses, "node support class");
   if (a["WELD-TYPE"] !== undefined) node.weldType = enumValue<NonNullable<PipingNodeSpec["weldType"]>>(a["WELD-TYPE"], weldTypes, "weld type");
   if (a["BRANCH-OD-MM"] !== undefined) node.branchOdMm = number(a["BRANCH-OD-MM"], "branch OD");
+  if (a["SOURCE-SUPPORTS"] !== undefined) {
+    if (!Array.isArray(a["SOURCE-SUPPORTS"])) throw new Error("Invalid source support list.");
+    node.sourceSupports = a["SOURCE-SUPPORTS"].map(x=>{const r=rec(x);return {sourceId:requiredText(r.sourceId,"source support ID"),sourceKind:requiredText(r.sourceKind,"source support kind"),sourceHostSegmentId:requiredText(r.sourceHostSegmentId,"source host ID"),sourceStationMm:number(r.sourceStationMm,"source station"),sourceRestraint:rec(r.sourceRestraint)};});
+  }
   // Attachments are structured per-node records: retain independent host
   // identities and allow the screening validity layer to report missing data.
   for (const [key, attr] of [["acousticSource","ACOUSTIC-SOURCE"],["deadLeg","DEAD-LEG"],["sbc","SBC"],["thermowell","THERMOWELL"]] as const) {
@@ -134,10 +138,12 @@ export function parseAuthoredNetworkV2(doc: ParsedUxmlDocument, fileName: string
   }
   const loss = doc.lossContract.find(r=>r.code==="SCREENING_PROJECTION") ?? {};
   const count = (value: unknown) => Math.max(0, Math.floor(numOrNull(value) ?? 0));
+  const prior = rec(loss.sourceProjection);
+  const sourceProjection = typeof prior.schemaVersion === "string" && typeof prior.profile === "string" ? {schemaVersion:prior.schemaVersion,profile:prior.profile,componentCount:count(prior.componentCount),anchorCount:count(prior.anchorCount),portCount:count(prior.portCount),segmentCount:count(prior.segmentCount),supportCount:count(prior.supportCount)} : undefined;
   const nodes = [...nodeByComp.values()];
   if (!nodes.length) throw new Error("Authored UXML contains no nodes.");
   const meta = {
-    schemaVersion: doc.schemaVersion, profile: doc.profile, modelId: strVal(doc.header.modelId) || fileName, purpose: strVal(doc.header.purpose), axes: doc.axes,
+    sourceProjection, schemaVersion: doc.schemaVersion, profile: doc.profile, modelId: strVal(doc.header.modelId) || fileName, purpose: strVal(doc.header.purpose), axes: doc.axes,
     exportLocks: [...new Set([...doc.exportLocks, ...(Array.isArray(loss.sourceExportLocks) ? loss.sourceExportLocks.filter((x): x is string => typeof x === "string") : [])])],
     diagnostics, componentCount: doc.components.length, anchorCount: doc.anchors.length, portCount: doc.ports.length, segmentCount: doc.segments.length, supportCount: doc.supports.length,
     visualElbowCount: count(loss.visualElbowCount), unresolvedSupportCount: count(loss.unresolvedSupportCount),

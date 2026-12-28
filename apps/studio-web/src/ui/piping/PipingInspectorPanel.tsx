@@ -65,7 +65,7 @@ export function PipingInspectorPanel(props: PipingInspectorPanelProps) {
           {network.uxmlMeta && (
             <div className="space-y-1.5 rounded border border-cyan-800/70 bg-cyan-950/30 p-2 font-mono text-[10px] text-cyan-200">
               <div className="flex items-center justify-between font-semibold">
-                <span>UXML: {network.uxmlMeta.schemaVersion}</span>
+                <span>Source: {network.uxmlMeta.schemaVersion}{network.uxmlMeta.sourceProjection ? ` (original ${network.uxmlMeta.sourceProjection.schemaVersion}; ${network.uxmlMeta.sourceProjection.componentCount} source components)` : ""}</span>
                 <span>{network.uxmlMeta.axes.storedUp} {network.uxmlMeta.axes.storedUnit}</span>
               </div>
               <div className="text-slate-300">

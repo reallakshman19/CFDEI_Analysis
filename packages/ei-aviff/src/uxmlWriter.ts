@@ -69,7 +69,7 @@ export function exportPipingNetworkToUxml(spec: PipingNetworkSpec): string {
     const attrs = {
       "CFDEI-AUTHORED": true, "CFDEI-NODE-ID": n.id, "NODE-KIND": n.kind, "NODE-LABEL": n.label,
       "POSITION-M": n.positionM, "NODE-SUPPORT-CLASS": n.supportClass, "WELD-TYPE": n.weldType,
-      "BRANCH-OD-MM": n.branchOdMm, "ACOUSTIC-SOURCE": n.acousticSource, "DEAD-LEG": n.deadLeg,
+      "BRANCH-OD-MM": n.branchOdMm, "SOURCE-SUPPORTS": n.sourceSupports, "ACOUSTIC-SOURCE": n.acousticSource, "DEAD-LEG": n.deadLeg,
       SBC: n.sbc, THERMOWELL: n.thermowell,
     };
     components.push({
@@ -88,7 +88,8 @@ export function exportPipingNetworkToUxml(spec: PipingNetworkSpec): string {
   }
 
   const sourceMeta = spec.uxmlMeta;
-  const lossContract = [{ code: "SCREENING_PROJECTION", status: "NOT_CAD_RECONSTRUCTION", sourceSchema: sourceMeta?.schemaVersion, sourceProfile: sourceMeta?.profile, visualElbowCount: sourceMeta?.visualElbowCount ?? 0, unresolvedSupportCount: sourceMeta?.unresolvedSupportCount ?? 0, sourceExportLocks: sourceMeta?.exportLocks ?? [] }];
+  const sourceProjection = sourceMeta?.sourceProjection ?? (sourceMeta && !sourceMeta.purpose.startsWith("Screening-network topology") ? {schemaVersion:sourceMeta.schemaVersion,profile:sourceMeta.profile,componentCount:sourceMeta.componentCount,anchorCount:sourceMeta.anchorCount,portCount:sourceMeta.portCount,segmentCount:sourceMeta.segmentCount,supportCount:sourceMeta.supportCount} : undefined);
+  const lossContract = [{ code: "SCREENING_PROJECTION", status: "NOT_CAD_RECONSTRUCTION", sourceProjection, sourceSchema: sourceProjection?.schemaVersion, sourceProfile: sourceProjection?.profile, visualElbowCount: sourceMeta?.visualElbowCount ?? 0, unresolvedSupportCount: sourceMeta?.unresolvedSupportCount ?? 0, sourceExportLocks: sourceMeta?.exportLocks ?? [] }];
   const sections: [string, unknown[]][] = [
     ["Sources", []], ["Mappings", []], ["Pipelines", [{ id: `LINE:${spec.id}`, pipelineRef: spec.name, name: spec.name }]],
     ["Components", components], ["Anchors", anchors], ["Ports", ports], ["Segments", segments], ["Supports", supports],
