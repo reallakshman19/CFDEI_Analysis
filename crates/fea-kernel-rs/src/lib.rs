@@ -1,4 +1,8 @@
 pub mod acoustic_network;
+mod acoustic_input_validation;
+mod acoustic_network_types;
+mod acoustic_linear;
+mod acoustic_compressor;
 pub mod aiv_3d_psd;
 pub mod beam_pipe;
 pub mod contact_mpc;

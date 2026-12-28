@@ -7,14 +7,17 @@ import {
   solveBranchedAcousticNetworkTs,
   synthesizeCompressorHarmonicsTs,
 } from "./acousticNetworkTs";
+import { validateAcousticInput } from "./acousticValidation";
 import { ensureRustFeaWasm } from "./wasmSolverWorker";
 
 /** Exact TS mirror of Rust `solve_api618_speed_sweep` (API 618 Design Approach 3 Variable-Speed Sweep). */
 export function solveApi618SpeedSweepTs(spec: Api618SpeedSweepSpec): Api618SpeedSweepResult {
-  if (spec.rpmMax <= spec.rpmMin || spec.rpmMin <= 10) {
+  if (!Number.isFinite(spec.rpmMin) || !Number.isFinite(spec.rpmMax) || spec.rpmMax <= spec.rpmMin || spec.rpmMin <= 10) {
     throw new Error("API 618 speed sweep requires 10 < rpmMin < rpmMax.");
   }
-  const steps = Math.max(5, Math.min(80, Math.round(spec.numRpmSteps)));
+  if (!Number.isInteger(spec.numRpmSteps) || spec.numRpmSteps < 5 || spec.numRpmSteps > 120 || !Number.isInteger(spec.injectionNodeIndex) || spec.injectionNodeIndex < 0 || spec.injectionNodeIndex >= spec.network.nodes.length || spec.network.nodes[spec.injectionNodeIndex].bcKind === "open") throw new Error("Invalid RPM intervals or injection node.");
+  validateAcousticInput({...spec.network,sources:[{nodeIndex:spec.injectionNodeIndex,qReM3s:0,qImM3s:0}]});
+  const steps = spec.numRpmSteps;
   const sweep: Api618RpmPoint[] = [];
 
   for (let i = 0; i <= steps; i += 1) {
@@ -34,7 +37,7 @@ export function solveApi618SpeedSweepTs(spec: Api618SpeedSweepSpec): Api618Speed
       const res = solveBranchedAcousticNetworkTs({
         ...spec.network,
         sources: [{
-          nodeIndex: Math.min(spec.injectionNodeIndex, Math.max(0, spec.network.nodes.length - 1)),
+          nodeIndex: spec.injectionNodeIndex,
           qReM3s: h.qReM3s,
           qImM3s: h.qImM3s,
         }],
