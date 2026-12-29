@@ -111,8 +111,37 @@ export interface HotspotExtrapOutput {
 }
 
 export interface ShellPsdPort {
+  solveUniformCylinderPsd?(spec: UniformCylinderPsdSpec): UniformCylinderPsdResult;
   evaluateCylinderShellModes(spec: CylinderShellSpec): CylinderShellModalResult;
   solveModalPsdFatigue(spec: ModalPsdFatigueSpec): ModalPsdFatigueResult;
   evaluateAivJunctionPsd(input: AivJunctionPsdInput): AivJunctionPsdOutput;
   extrapolateHotspotStress(input: HotspotExtrapInput): HotspotExtrapOutput;
+}
+
+/** Explicit one-sided, spatially uniform acoustic pressure PSD on a smooth thin cylinder.
+ * Plane-strain axisymmetric breathing control; no local junction or weld prediction. */
+export interface UniformCylinderPsdSpec {
+  outerDiameterMm: number;
+  wallThicknessMm: number;
+  youngsModulusPa: number;
+  poissonsRatio: number;
+  densityKgM3: number;
+  dampingRatio: number;
+  freqMinHz: number;
+  freqMaxHz: number;
+  pressurePsdPa2Hz: number;
+  sourceId: string;
+}
+export interface UniformCylinderPsdResult {
+  method: "REDUCED_ORDER_UNIFORM_CYLINDER_BREATHING";
+  source: UniformCylinderPsdSpec;
+  breathingFrequencyHz: number;
+  staticHoopGainPaPerPa: number;
+  pressureRmsPa: number;
+  hoopStressRmsMpa: number;
+  axialStressRmsMpa: number;
+  equivalentStressRmsMpa: number;
+  gridChangePct: number;
+  integrationIntervals: number;
+  status: "COMPUTED_NOT_QUALIFIED" | "HOLD_INTEGRATION";
 }

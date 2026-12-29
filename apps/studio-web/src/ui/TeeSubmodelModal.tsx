@@ -285,9 +285,10 @@ export function TeeSubmodelModal({ open, teePort, savedSeed, onDisplayInViewport
                         3D MITC4 Cross-Modal Preumont/Segalman PSD ({aivRes.extractedModeCount} modes · {aivRes.dofCount.toLocaleString()} DOFs)
                       </span>
                       <span className={`rounded px-2 py-0.5 font-mono text-[11px] font-bold ${aivRes.passesDirlik ? "bg-emerald-950 text-emerald-300" : "bg-rose-950 text-rose-300"}`}>
-                        {aivRes.passesDirlik ? "PASS DIRLIK" : "FAIL AIV FATIGUE"}
+                        {aivRes.passesDirlik ? "CANDIDATE DAMAGE ≤ 1 · NOT QUALIFIED" : "CANDIDATE DAMAGE > 1 · REVIEW"}
                       </span>
                     </div>
+                    <p className="text-amber-300">Local tensor PSD and weld fatigue remain independently unqualified.</p>
                     <div className="grid grid-cols-2 gap-2">
                       <PolarAivRmsSvg points={aivRes.polarFatigue} />
                       <AivTensorPsdChart curve={aivRes.governingPsdCurve} />

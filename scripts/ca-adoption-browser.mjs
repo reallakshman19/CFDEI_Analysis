@@ -113,6 +113,22 @@ try{
  assert(!contents.includes("snappyHexMeshDict"));assert(contents.includes("bodyFitReceipt.json"));const member=contents.split("\n").find(x=>x.endsWith("bodyFitReceipt.json"));const body=JSON.parse(execFileSync("tar",["-xOf",tarPath,member],{encoding:"utf8"}));
  assert.equal(body.cells,32832);assert.equal(body.method,"PARAMETRIC_ELBOW_STRUCTURED_OGRID_CANDIDATE");const block=contents.split("\n").find(x=>x.endsWith("blockMeshDict"));assert(execFileSync("tar",["-xOf",tarPath,block],{encoding:"utf8"}).includes("arc "));
  evidence.bodyfitUiExport={cells:body.cells,analyticalVolumeM3:body.analyticalVolumeM3,method:body.method,snappyAbsent:true};await shot("bodyfit-elbow-user-authored-export");await writeFile(resolve(out,"bodyfit-elbow-UI.tar"),await readFile(tarPath));await foam.getByRole("button",{name:"Close",exact:true}).click();
+
+ // Actual opt-in pressure PSD control: explicit reviewed inputs, receipt and stale state.
+ await page.getByRole("button",{name:/^AIV PSD/}).first().click();
+ const aiv=page.getByRole("dialog",{name:/M4 Thin-Shell/});await aiv.waitFor();
+ await aiv.getByLabel("Header OD (mm)",{exact:true}).fill("505");
+ await aiv.getByLabel("Wall t (mm)",{exact:true}).fill("5");
+ const uniform=aiv.getByRole("region",{name:"Uniform cylinder pressure PSD control"});
+ for(const [label,value] of [["E (Pa)","200000000000"],["Poisson ratio","0.3"],["Metal density (kg/m³)","7850"],["Damping ratio","0.02"],["Band lower (Hz)","100"],["Band upper (Hz)","5000"],["Uniform one-sided PSD (Pa²/Hz)","400"],["Reviewed pressure PSD source ID","synthetic rectangular control"]])await uniform.getByLabel(label,{exact:true}).fill(value);
+ await uniform.getByRole("button",{name:"Compute reviewed pressure PSD"}).click();
+ await uniform.getByText("COMPUTED_NOT_QUALIFIED",{exact:true}).waitFor();
+ const psdEv=page.waitForEvent("download");await uniform.getByRole("link",{name:"Download source/result receipt"}).click();const psdDownload=await psdEv;
+ const psdReceipt=JSON.parse(await readFile(await psdDownload.path(),"utf8"));
+ assert(Math.abs(psdReceipt.hoopStressRmsMpa/0.362603852-1)<0.001);assert.equal(psdReceipt.pressureRmsPa,1400);
+ evidence.uniformCylinderPsd=psdReceipt;await shot("uniform-cylinder-pressure-psd");
+ await uniform.getByLabel("Uniform one-sided PSD (Pa²/Hz)",{exact:true}).fill("500");
+ await uniform.getByText(/Result stale/).waitFor();await aiv.getByRole("button",{name:"Close",exact:true}).click();
  evidence.workers=workers;assert.equal(errors.length,0,errors);
 }catch(err){
  evidence.error=String(err);evidence.visibleText=(await page.locator("body").innerText()).slice(-30000);await shot("adopt-held");throw err;

@@ -1,3 +1,5 @@
+import { solveUniformCylinderPsd } from "./uniformCylinderPsd";
+import type { UniformCylinderPsdSpec } from "@g3d/core-contracts";
 import type {
   AivJunctionPsdInput,
   AivJunctionPsdOutput,
@@ -324,6 +326,7 @@ export function extrapolateHotspotStressTs(input: HotspotExtrapInput): HotspotEx
 }
 
 export class ShellPsdEngine implements ShellPsdPort {
+  solveUniformCylinderPsd(spec: UniformCylinderPsdSpec) { return solveUniformCylinderPsd(spec); }
   evaluateCylinderShellModes(spec: CylinderShellSpec): CylinderShellModalResult {
     return evaluateCylinderShellModesTs(spec);
   }

@@ -273,7 +273,7 @@ export function OpenFoamDaemonModal({
               <label>Fluid density (kg/m³)<input aria-label="FVM fluid density" type="number" step="any" value={fluidDensity} onChange={e=>setFluidDensity(Number(e.target.value))} className="w-full bg-slate-950 rounded p-1"/></label>
               <label>Kinematic viscosity (m²/s)<input aria-label="FVM kinematic viscosity" type="number" step="any" value={kinematicVisc} onChange={e=>setKinematicVisc(Number(e.target.value))} className="w-full bg-slate-950 rounded p-1"/></label>
               <label className="col-span-2 space-y-0.5"><span className="text-slate-400">Domain Topology</span>
-                <select value={domainMode} onChange={(e) => {setDomainMode(e.target.value as OpenFoamDomainMode);if(e.target.value==="laminar_channel"){setSolver("simpleFoam");setTurbulence("laminar");setInletUx(.1);setKinematicVisc(.001);setFluidDensity(1);setMaxIters(2000);setNumProcs(1);}if(e.target.value==="laminar_round_pipe"){setSolver("simpleFoam");setTurbulence("laminar");setPipeIdMm(40);setInletUx(.05);setKinematicVisc(1e-5);setFluidDensity(1000);setChannel(v=>({...v,lengthM:2,nx:40,ny:32}));setMaxIters(2000);setNumProcs(1);}}} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono text-[11px]">
+                <select aria-label="Domain Topology" value={domainMode} onChange={(e) => {setDomainMode(e.target.value as OpenFoamDomainMode);if(e.target.value==="laminar_channel"){setSolver("simpleFoam");setTurbulence("laminar");setInletUx(.1);setKinematicVisc(.001);setFluidDensity(1);setMaxIters(2000);setNumProcs(1);}if(e.target.value==="laminar_round_pipe"){setSolver("simpleFoam");setTurbulence("laminar");setPipeIdMm(40);setInletUx(.05);setKinematicVisc(1e-5);setFluidDensity(1000);setChannel(v=>({...v,lengthM:2,nx:40,ny:32}));setMaxIters(2000);setNumProcs(1);}}} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono text-[11px]">
                   <option value="laminar_round_pipe">Analytic round pipe (FVM)</option>
                   <option value="laminar_channel">Analytic laminar channel (FVM)</option>
                   <option value="external_tunnel">External Bluff-Body Wind Tunnel</option>
@@ -286,7 +286,7 @@ export function OpenFoamDaemonModal({
               {domainMode==="laminar_round_pipe"&&<><p className="col-span-2 text-sky-300">Hagen–Poiseuille axisymmetric wedge, pressure-gradient driven. 40 mm, Re 200 benchmark. Independent numerical qualification pending.</p>{([["Pipe length (m)","lengthM"],["Axial divisions","nx"],["Radial divisions","ny"]] as const).map(([label,key])=><label key={key}>{label}<input aria-label={label} type="number" step="any" value={channel[key]} onChange={e=>setChannel({...channel,[key]:Number(e.target.value)})} className="w-full bg-slate-950 px-2 py-1"/></label>)}</>}
               {(domainMode === "internal_pipe_bend" || domainMode === "internal_deadleg_tee" || domainMode==="laminar_round_pipe") && (
                 <label className="space-y-0.5"><span className="text-slate-400">Pipe ID (mm)</span>
-                  <input type="number" step={1} value={pipeIdMm} onChange={(e) => setPipeIdMm(Number(e.target.value))} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono" /></label>
+                  <input aria-label="Pipe ID (mm)" type="number" step={1} value={pipeIdMm} onChange={(e) => setPipeIdMm(Number(e.target.value))} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono" /></label>
               )}
               {domainMode === "internal_deadleg_tee" && (
                 <>
@@ -297,7 +297,7 @@ export function OpenFoamDaemonModal({
                 </>
               )}
               <label className="space-y-0.5"><span className="text-slate-400">OpenFOAM Solver</span>
-                <select value={solver} onChange={(e) => setSolver(e.target.value as OpenFoamSolverKind)} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono text-[11px]">
+                <select aria-label="OpenFOAM Solver" value={solver} onChange={(e) => setSolver(e.target.value as OpenFoamSolverKind)} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono text-[11px]">
                   <option value="simpleFoam">simpleFoam (Steady)</option>
                   <option value="pimpleFoam">pimpleFoam (Transient)</option>
                   <option value="buoyantBoussinesqSimpleFoam">buoyantBoussinesq</option>
@@ -305,7 +305,7 @@ export function OpenFoamDaemonModal({
                   <option value="interFoam">interFoam (VOF Slug)</option>
                 </select></label>
               <label className="space-y-0.5"><span className="text-slate-400">Turbulence Model</span>
-                <select value={turbulence} onChange={(e) => setTurbulence(e.target.value as OpenFoamTurbulenceModel)} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono text-[11px]">
+                <select aria-label="Turbulence Model" value={turbulence} onChange={(e) => setTurbulence(e.target.value as OpenFoamTurbulenceModel)} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono text-[11px]">
                   <option value="kOmegaSST">k-ω SST</option>
                   <option value="kEpsilon">k-ε</option>
                   <option value="dynamicKEqn">Dynamic Smagorinsky LES</option>
@@ -314,7 +314,7 @@ export function OpenFoamDaemonModal({
                   <option value="laminar">Laminar</option>
                 </select></label>
               <label className="space-y-0.5"><span className="text-slate-400">{domainMode==="laminar_round_pipe"?"Reference mean U (m/s)":"Inlet Ux (m/s)"}</span>
-                <input type="number" step={1} value={inletUx} onChange={(e) => setInletUx(Number(e.target.value))} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono" /></label>
+                <input aria-label={domainMode==="laminar_round_pipe"?"Reference mean U (m/s)":"Inlet Ux (m/s)"} type="number" step={1} value={inletUx} onChange={(e) => setInletUx(Number(e.target.value))} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono" /></label>
               <label className="space-y-0.5"><span className="text-slate-400">MPI Cores (-np)</span>
                 <input type="number" min={1} max={health?.cpuCount ?? 16} value={numProcs} onChange={(e) => setNumProcs(Math.max(1, Number(e.target.value)))} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono" /></label>
               <label className="space-y-0.5"><span className="text-slate-400">Snappy Refine Lvl</span>
