@@ -72,6 +72,11 @@ export interface AcousticNetworkSweepPoint {
   api618LimitPct: number;
   maxShakingForceN: number;
   nodePpPa: number[];
+  nodePressureRePa: number[];
+  nodePressureImPa: number[];
+  continuityRelError: number;
+  sourcePowerW: number;
+  absorbedPowerW: number;
 }
 
 export interface AcousticNetworkResult {

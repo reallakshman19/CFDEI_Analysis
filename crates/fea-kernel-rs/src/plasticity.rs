@@ -501,7 +501,8 @@ pub fn solve_j2_elastoplastic(
     let e_mod = config.material.youngs_modulus_pa;
     let nu = config.material.poissons_ratio;
     let sy0 = config.material.yield_strength_pa * config.material.strength_knockdown.unwrap_or(1.0);
-    if sy0 <= 0.0 {
+    crate::advanced_input_validation::plasticity(config, sy0)?;
+    if !sy0.is_finite() || sy0 <= 0.0 {
         return Err("Yield strength must be positive.".into());
     }
 
@@ -516,6 +517,9 @@ pub fn solve_j2_elastoplastic(
     let gp_per_elem = match config.element_type { ElementType::Tet4 => 1, ElementType::Tet10 => 4 };
     if elem_conn.is_empty() || elem_conn.len() % stride != 0 {
         return Err("elem_conn length mismatch for element type.".into());
+    }
+    if node_coords.iter().any(|x| !x.is_finite()) || elem_conn.iter().any(|&i| i as usize >= node_count) {
+        return Err("Invalid plasticity mesh coordinates or connectivity.".into());
     }
     let elem_count = elem_conn.len() / stride;
 
@@ -1112,7 +1116,8 @@ pub fn run_thick_cylinder_limit_load(
     if cfg.outer_radius_m <= cfg.inner_radius_m || cfg.inner_radius_m <= 1e-4 {
         return Err("Thick cylinder requires outer_radius_m > inner_radius_m > 0.".into());
     }
-    let nr = cfg.radial_divisions.unwrap_or(5).clamp(2, 12);
+    crate::advanced_input_validation::cylinder(cfg)?;
+    let nr = cfg.radial_divisions.unwrap_or(5);
     let height_m = (cfg.outer_radius_m - cfg.inner_radius_m) * 0.4;
     let (coords, conn, constraints, inner_tris) =
         build_thick_cylinder_sector_tet10(cfg.inner_radius_m, cfg.outer_radius_m, height_m, 15.0, nr, 1, 1);
@@ -1149,7 +1154,10 @@ pub fn run_thick_cylinder_limit_load(
     let k_ratio = cfg.outer_radius_m / cfg.inner_radius_m;
     let sy_mpa = cfg.yield_strength_pa / 1e6;
     // Exact plane-strain Von Mises Lamé initial yield & Hill full plastic collapse pressures:
-    let lame_py = (sy_mpa / 3.0_f64.sqrt()) * (1.0 - 1.0 / (k_ratio * k_ratio));
+    let hoop=(k_ratio*k_ratio+1.0)/(k_ratio*k_ratio-1.0);
+    let axial=cfg.poissons_ratio*(hoop-1.0);
+    let vm_per_p=(((-1.0-hoop).powi(2)+(hoop-axial).powi(2)+(axial+1.0).powi(2))/2.0).sqrt();
+    let lame_py=sy_mpa/vm_per_p;
     let hill_plim = (2.0 / 3.0_f64.sqrt()) * sy_mpa * k_ratio.ln();
 
     Ok(ThickCylinderLimitResult {

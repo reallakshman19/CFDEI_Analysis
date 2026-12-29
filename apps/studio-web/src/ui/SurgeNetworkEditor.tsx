@@ -1,0 +1,40 @@
+import type { SurgeNetworkSpec, SurgeNetNodeSpec, SurgeNodeKind } from "@g3d/core-contracts";
+import { useState } from "react";
+import {DraftNumber as Num,DraftSelect as Select,DraftVector as Vector,buttonClass,fieldClass,nextDraftId,exportEngineeringJson} from "./EngineeringDraftFields";
+export const emptySurgeNetwork=():SurgeNetworkSpec=>({fluidDensityKgM3:1000,fluidBulkModulusPa:2.15e9,pipeYoungsModulusPa:200e9,vaporPressurePa:2339,initialRefPressurePa:1e6,simulationTimeS:.35,minReachesShortestPipe:10,enableDvcm:false,nodes:[],pipes:[]});
+const kinds:SurgeNodeKind[]=["junction","reservoir","valve","dead_end","pump_trip","surge_vessel","air_valve","relief_valve"];
+function nodeOfKind(n:SurgeNetNodeSpec,kind:SurgeNodeKind,pressure:number):SurgeNetNodeSpec{
+ const base={id:n.id,positionM:n.positionM,kind};
+ switch(kind){case "reservoir":return {...base,reservoirPressurePa:pressure,reservoirStepPressurePa:0};case "valve":return {...base,valve:{downstreamPressurePa:0,closeStartS:0,closeDurationS:.1,closureExponent:1}};case "pump_trip":return {...base,pump:{suctionPressurePa:1e5,ratedHeadM:100,shutoffHeadM:125,ratedFlowM3s:.12,ratedRpm:1480,inertiaKgM2:3.5,tripTimeS:.05,hasCheckValve:true,useSuter4Quadrant:false}};case "surge_vessel":return {...base,surgeVessel:{initialGasVolumeM3:1.2,polytropicExponent:1.2,orificeLossCoeff:25}};case "air_valve":return {...base,airValve:{inflowOrificeMm:80,outflowOrificeMm:15,cd:.65}};case "relief_valve":return {...base,reliefValve:{setPressurePa:11e5,fullOpenPressurePa:13e5,fullOpenFlowM3s:.12}};default:return base;}
+}
+export function SurgeNetworkEditor({spec,change,locked}:{spec:SurgeNetworkSpec;change:(v:SurgeNetworkSpec)=>void;locked:boolean}){
+ const patch=(v:Partial<SurgeNetworkSpec>)=>change({...spec,...v});const [err,setErr]=useState("");
+ const n=(key:"fluidDensityKgM3"|"fluidBulkModulusPa"|"pipeYoungsModulusPa"|"vaporPressurePa"|"initialRefPressurePa"|"simulationTimeS"|"minReachesShortestPipe",label:string)=><Num label={label} value={spec[key]} change={v=>patch({[key]:v})}/>;
+ const ends=spec.nodes.map((n,i)=>({value:String(i),label:n.id}));
+ return <fieldset disabled={locked} className="space-y-2">
+  <div className="flex flex-wrap gap-1"><button className={buttonClass} type="button" onClick={()=>change(emptySurgeNetwork())}>Clear network</button><button className={buttonClass} type="button" onClick={()=>exportEngineeringJson({spec},"surge-network.json")}>Save editable surge JSON</button></div>
+  <label className="block text-slate-300">Open surge JSON<input aria-label="Open surge JSON" className="block max-w-full" type="file" accept=".json" onChange={async e=>{try{const file=e.target.files?.[0];if(!file)return;const a=JSON.parse(await file.text()),s=a.spec??a;if(!s||!Array.isArray(s.nodes)||!Array.isArray(s.pipes)||s.nodes.some((n:any)=>!n||typeof n.id!=="string"||!Array.isArray(n.positionM)||n.positionM.length!==3)||s.pipes.some((p:any)=>!p||typeof p.id!=="string"))throw Error("Malformed surge draft.");change(s);setErr("");}catch(err){setErr(String(err));}finally{e.target.value="";}}}/></label>{err&&<div role="alert">{err}</div>}
+  <div className="grid grid-cols-2 gap-1">{n("fluidDensityKgM3","Liquid density kg/m3")}{n("fluidBulkModulusPa","Bulk modulus Pa")}{n("pipeYoungsModulusPa","Pipe E Pa")}{n("vaporPressurePa","Vapor pressure absolute Pa")}{n("initialRefPressurePa","Initial reference gauge Pa")}{n("simulationTimeS","Duration s")}{n("minReachesShortestPipe","Shortest pipe reaches")}</div>
+  <label className="flex gap-2"><input type="checkbox" checked={spec.enableDvcm} onChange={e=>patch({enableDvcm:e.target.checked})}/>Enable DVCM</label>
+  <div className="font-semibold text-sky-300">Nodes ({spec.nodes.length})</div>
+  {spec.nodes.map((node,i)=>{
+   const set=(v:Partial<SurgeNetNodeSpec>)=>patch({nodes:spec.nodes.map((x,j)=>j===i?{...x,...v}:x)});
+   const device=(name:string,obj:Record<string,unknown>|undefined)=>obj&&<div className="grid grid-cols-2 gap-1">{Object.entries(obj).map(([k,v])=>typeof v==="boolean"?<label key={k} className="flex gap-1"><input type="checkbox" checked={v} onChange={e=>set({[name]:{...obj,[k]:e.target.checked}})}/>{k}</label>:<Num key={k} label={`Node ${i+1} ${k}`} value={v as number} change={a=>set({[name]:{...obj,[k]:a}})}/>)}</div>;
+   return <div key={i} className="space-y-1 rounded border border-slate-700 p-2"><div className="flex gap-1"><input aria-label={`Node ${i+1} ID`} className={fieldClass} value={node.id} onChange={e=>set({id:e.target.value})}/><button type="button" className={buttonClass} disabled={i!==spec.nodes.length-1||spec.pipes.some(p=>p.startNode===i||p.endNode===i)} onClick={()=>patch({nodes:spec.nodes.slice(0,-1)})}>Remove</button></div>
+    <Vector label={`Node ${i+1} coordinate m`} value={node.positionM} change={v=>set({positionM:v})}/>
+    <Select label={`Node ${i+1} kind`} value={node.kind} items={kinds.map(k=>({value:k,label:k}))} change={v=>patch({nodes:spec.nodes.map((x,j)=>j===i?nodeOfKind(x,v as SurgeNodeKind,spec.initialRefPressurePa):x)})}/>
+    {node.kind==="reservoir"&&<div className="grid grid-cols-2 gap-1"><Num label={`Node ${i+1} reservoir gauge Pa`} value={node.reservoirPressurePa} change={v=>set({reservoirPressurePa:v})}/><Num label={`Node ${i+1} step Pa`} value={node.reservoirStepPressurePa??0} change={v=>set({reservoirStepPressurePa:v})}/></div>}
+    {device("valve",node.valve as unknown as Record<string,unknown>)}{device("pump",node.pump as unknown as Record<string,unknown>)}{device("surgeVessel",node.surgeVessel as unknown as Record<string,unknown>)}{device("airValve",node.airValve as unknown as Record<string,unknown>)}{device("reliefValve",node.reliefValve as unknown as Record<string,unknown>)}
+   </div>;
+  })}
+  <button type="button" className={buttonClass} onClick={()=>patch({nodes:[...spec.nodes,{id:nextDraftId("N",spec.nodes.map(n=>n.id)),positionM:[0,0,0],kind:"junction"}]})}>Add surge node</button>
+  <div className="font-semibold text-sky-300">Pipes ({spec.pipes.length})</div>
+  {spec.pipes.map((p,i)=>{
+   const set=(v:Partial<typeof p>)=>patch({pipes:spec.pipes.map((x,j)=>j===i?{...x,...v}:x)});
+   return <div key={i} className="space-y-1 rounded border border-slate-700 p-2"><div className="flex gap-1"><input aria-label={`Pipe ${i+1} ID`} value={p.id} onChange={e=>set({id:e.target.value})} className={fieldClass}/><button type="button" className={buttonClass} onClick={()=>patch({pipes:spec.pipes.filter((_,j)=>j!==i)})}>Remove</button></div>
+    <div className="grid grid-cols-2 gap-1"><Select label={`Pipe ${i+1} start`} value={String(p.startNode)} items={ends} change={v=>set({startNode:+v})}/><Select label={`Pipe ${i+1} end`} value={String(p.endNode)} items={ends} change={v=>set({endNode:+v})}/><Num label={`Pipe ${i+1} ID mm`} value={p.innerDiameterMm} change={v=>set({innerDiameterMm:v!})}/><Num label={`Pipe ${i+1} wall mm`} value={p.wallThicknessMm} change={v=>set({wallThicknessMm:v!})}/><Num label={`Pipe ${i+1} Darcy friction`} value={p.darcyFriction} change={v=>set({darcyFriction:v!})}/><Num label={`Pipe ${i+1} initial flow m3/s`} value={p.initialFlowM3s} change={v=>set({initialFlowM3s:v!})}/><Num label={`Pipe ${i+1} wave speed m/s`} value={p.waveSpeedOverrideMs} optional change={v=>set({waveSpeedOverrideMs:v})}/><Num label={`Pipe ${i+1} length override m`} value={p.lengthOverrideM} optional change={v=>set({lengthOverrideM:v})}/></div><label><input type="checkbox" checked={!!p.hasCheckValve} onChange={e=>set({hasCheckValve:e.target.checked})}/>Check valve</label>{p.hasCheckValve&&<Num label={`Pipe ${i+1} reverse slam m/s`} value={p.checkValveSlamVelMs??0} change={v=>set({checkValveSlamVelMs:v})}/>}
+   </div>;
+  })}
+  <button type="button" className={buttonClass} disabled={spec.nodes.length<2} onClick={()=>patch({pipes:[...spec.pipes,{id:nextDraftId("P",spec.pipes.map(p=>p.id)),startNode:0,endNode:spec.nodes.length-1,innerDiameterMm:250,wallThicknessMm:10,darcyFriction:0,initialFlowM3s:0,waveSpeedOverrideMs:1000}]})}>Add surge pipe</button>
+ </fieldset>;
+}

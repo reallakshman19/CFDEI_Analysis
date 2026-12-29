@@ -11,8 +11,10 @@ import {
   type PipingNodeSpec,
   type PipingSegmentSpec,
   type PipingSupportClass,
+  type UxmlDiagnostic,
 } from "@g3d/core-contracts";
 import { computePipeSection } from "./pipeSchedules";
+import { checkedJsonParse, MAX_UXML_BYTES } from "./uxmlModel";
 
 interface RawEitDoc {
   options?: { title?: string; version?: number };
@@ -22,18 +24,11 @@ interface RawEitDoc {
 }
 
 function parseJsonArr(val: unknown): Array<Record<string, unknown>> {
-  if (Array.isArray(val)) return val as Array<Record<string, unknown>>;
-  if (typeof val === "string" && val.trim().startsWith("[")) {
-    try {
-      const p = JSON.parse(val);
-      return Array.isArray(p) ? (p as Array<Record<string, unknown>>) : [];
-    } catch {
-      return [];
-    }
-  }
-  return [];
+  if (val === undefined || val === null || val === "") return [];
+  const parsed = typeof val === "string" ? checkedJsonParse(val) : val;
+  if (!Array.isArray(parsed) || parsed.some(x => !x || typeof x !== "object" || Array.isArray(x))) throw new Error("Invalid .eit mechanism record array.");
+  return parsed as Array<Record<string, unknown>>;
 }
-
 function optNum(v: unknown): number | undefined {
   if (v === undefined || v === null || v === "") return undefined;
   const n = Number(v);
@@ -50,7 +45,7 @@ function mapEitSbcFitting(raw: string): string {
   if (s.includes("sockolet")) return "Sockolet";
   if (s.includes("threadolet")) return "Threadolet";
   if (s.includes("set-on")) return "Set-on";
-  return "Weldolet";
+  return "";
 }
 
 function mapEitMountClass(sch: string): "160+" | "80-159" | "40-79" | "below40" {
@@ -58,25 +53,29 @@ function mapEitMountClass(sch: string): "160+" | "80-159" | "40-79" | "below40" 
 }
 
 export function parseEitProject(eitText: string, fallbackName = "EI Worked Examples"): EitProjectData {
+  if (new TextEncoder().encode(eitText).byteLength > MAX_UXML_BYTES) throw new Error(".eit exceeds 16 MiB size limit.");
   let raw: RawEitDoc;
   try {
-    raw = JSON.parse(eitText) as RawEitDoc;
+    raw = checkedJsonParse(eitText) as RawEitDoc;
   } catch (err) {
     throw new Error(`Invalid .eit JSON format: ${err instanceof Error ? err.message : String(err)}`);
   }
-  if (!Array.isArray(raw.lines) || !Array.isArray(raw.pipes) || !Array.isArray(raw.streams)) {
+  if (!raw || !Array.isArray(raw.lines) || !Array.isArray(raw.pipes) || !Array.isArray(raw.streams)) {
     throw new Error("Missing .eit lines, pipes, or streams collections.");
   }
 
+  for (const collection of [raw.lines, raw.pipes, raw.streams]) if (collection.some(x=>!x||typeof x!=="object"||Array.isArray(x))) throw new Error("Invalid .eit record collection.");
+  const diagnostics: UxmlDiagnostic[] = [{severity:"warning",code:"EIT_SCHEMATIC_RACK",message:"Worked-example lines are separate schematic screening runs, not source CAD geometry or physical restraints."}];
+  const seenRids = new Set<string>();
   const pipeMap = new Map<number, Record<string, unknown>>();
   for (const p of raw.pipes) {
     const pi = optNum(p.pi);
-    if (pi !== undefined) pipeMap.set(pi, p);
+    if (pi !== undefined) { if (pipeMap.has(pi)) throw new Error(`Duplicate .eit pipe identity ${pi}.`); pipeMap.set(pi, p); }
   }
   const streamMap = new Map<number, Record<string, unknown>>();
   for (const s of raw.streams) {
     const si = optNum(s.si);
-    if (si !== undefined) streamMap.set(si, s);
+    if (si !== undefined) { if (streamMap.has(si)) throw new Error(`Duplicate .eit stream identity ${si}.`); streamMap.set(si, s); }
   }
 
   const lines: EitLineBenchmarkCase[] = [];
@@ -86,12 +85,18 @@ export function parseEitProject(eitText: string, fallbackName = "EI Worked Examp
   let rackZ = 0;
 
   for (const r of raw.lines) {
-    const rid = String(r.rid ?? lines.length + 1);
+    if (r.rid === undefined || r.rid === null || r.rid === "") { diagnostics.push({severity:"warning",code:"EIT_MISSING_LINE_ID",message:"A source line lacking identity was not projected."}); continue; }
+    const rid = String(r.rid);
+    if (seenRids.has(rid)) throw new Error(`Duplicate .eit line identity ${rid}.`);
+    seenRids.add(rid);
     const pnid = String(r.pnid ?? "Figure D-1");
     const label = String(r.lref ?? `Line ${rid}`);
     const desc = String(r.ldesc ?? "");
-    const pipe = pipeMap.get(optNum(r.pi) ?? -1) ?? raw.pipes[0] ?? {};
-    const stream = streamMap.get(optNum(r.si) ?? -1) ?? raw.streams[0] ?? {};
+    const pipe = pipeMap.get(optNum(r.pi) ?? -1);
+    const stream = streamMap.get(optNum(r.si) ?? -1);
+    if (!pipe || !stream) { diagnostics.push({severity:"warning",code:"EIT_UNRESOLVED_PIPE_OR_STREAM",recordId:rid,message:"Line references an unavailable pipe or stream; no unrelated properties substituted."}); continue; }
+    const missing = [...(["od","wt"] as const).filter(k=>optNum(pipe[k])===undefined).map(k=>`pipe.${k}`),...(["mfr","rho","p","c","dv"] as const).filter(k=>optNum(stream[k])===undefined).map(k=>`stream.${k}`)];
+    if (missing.length) diagnostics.push({severity:"warning",code:"EIT_PROVISIONAL_FIELDS",recordId:rid,message:`Source fields missing (${missing.join(", ")}); current screening fallbacks require confirmation.`});
 
     const pipeNb = String(pipe.nb ?? "6''").replace(/''/g, '"');
     const pipeSch = String(pipe.sch ?? "STD");
@@ -124,6 +129,8 @@ export function parseEitProject(eitText: string, fallbackName = "EI Worked Examp
     const modules = String(r.modules ?? "").split(",").map((s) => s.trim()).filter(Boolean);
 
     const spanM = optNum(fitArr[0]?.span) ?? 8.0;
+    if (spanM <= 0) { diagnostics.push({severity:"warning",code:"EIT_INVALID_SPAN",recordId:rid,message:"Nonpositive source span; line not projected."}); continue; }
+    if (optNum(fitArr[0]?.span) === undefined) diagnostics.push({severity:"warning",code:"EIT_SCHEMATIC_SPAN",recordId:rid,message:"No source span; provisional 8 m schematic length is not source geometry."});
     let supportClass: PipingSupportClass = "medium";
     try {
       supportClass = supportSpanClass(odMm, spanM);
@@ -141,7 +148,7 @@ export function parseEitProject(eitText: string, fallbackName = "EI Worked Examp
         id_m: Number((sec.idMm * 0.001).toFixed(6)),
         span_m: spanM,
         density_kg_m3: densityKgM3,
-        ...(viscosityPaS > 0 ? { viscosity_pa_s: viscosityPaS } : phase === "gas" ? { viscosity_pa_s: 1.5e-5 } : {}),
+        ...(viscosityPaS > 0 ? { viscosity_pa_s: viscosityPaS } : {}),
         mass_flow_kg_s: massFlowKgS,
         flow_basis: "mass_flow",
       };
@@ -150,13 +157,13 @@ export function parseEitProject(eitText: string, fallbackName = "EI Worked Examp
     const fipBid = optNum(fipArr[0]?.bid);
     const fipLen = optNum(fipArr[0]?.len);
     if (fipBid !== undefined && fipLen !== undefined) {
-      const mainIdM = Number((sec.idMm * 0.001).toFixed(6));
-      const rawBrM = Number((fipBid * 0.001).toFixed(6));
-      const brM = rawBrM > mainIdM && rawBrM - mainIdM < 0.0001 ? mainIdM : rawBrM;
+      const mainIdM = (odMm - 2 * wallMm) * 0.001;
+      const brM = fipBid * 0.001;
+      if (brM > mainIdM) diagnostics.push({severity:"warning",code:"EIT_FIP_BORE_CONFLICT",recordId:rid,message:"Source branch bore exceeds main bore; EI T2.6 held without silently changing source dimensions."});
       emp.fip_t26 = {
         density_kg_m3: densityKgM3,
         velocity_m_s: velocityMs,
-        viscosity_pa_s: Math.max(1e-6, viscosityPaS || 1.5e-5),
+        ...(viscosityPaS > 0 ? { viscosity_pa_s: viscosityPaS } : {}),
         sound_m_s: speedOfSoundMs,
         main_id_m: mainIdM,
         diameter_m: brM,
@@ -183,15 +190,13 @@ export function parseEitProject(eitText: string, fallbackName = "EI Worked Examp
         gamma,
         main_od_mm: odMm,
         main_wall_mm: wallMm,
-        branch_od_mm: Math.min(odMm, 168.3),
-        weldolet: false,
-        duplex: false,
       };
     }
 
     const sbc0 = sbcArr[0];
     if (sbc0 && (sbc0.ftype || sbc0.mod)) {
-      const modParts = String(sbc0.mod ?? "").split("/").map(Number);
+      const modParts = String(sbc0.mod ?? "").split("/").map(x=>x.trim()?Number(x):NaN);
+      const explicitScores = modParts.length >= 2 && modParts.slice(0,2).every(x=>Number.isFinite(x)&&x>=0) && optNum(sbc0.mlof)! >= 0;
       const bdiStr = String(sbc0.bdi ?? "");
       const mDia = /2(?:\.0)?['"]|\bDN\s*50\b/i.test(bdiStr)
         ? "2.0 in (DN 50)"
@@ -201,20 +206,22 @@ export function parseEitProject(eitText: string, fallbackName = "EI Worked Examp
             ? "0.75 in (DN 20)"
             : /0\.5|\bDN\s*15\b/i.test(bdiStr)
               ? "0.5 in (DN 15)"
-              : "1.0 in (DN 25)";
+              : /1(?:\.0)?['"]|\bDN\s*25\b/i.test(bdiStr) ? "1.0 in (DN 25)" : "";
       const locStr = String(sbc0.loc ?? "").toLowerCase();
-      const loc = locStr.includes("mid") ? "Mid Span" : locStr.includes("bend") ? "Bend" : locStr.includes("tee") ? "Tee" : "Valve";
+      const loc = locStr.includes("mid") ? "Mid Span" : locStr.includes("bend") ? "Bend" : locStr.includes("tee") ? "Tee" : locStr.includes("valve") ? "Valve" : "";
+      const lenBand=String(sbc0.len??"").trim().replace(/\s*mm$/, " mm");
+      const exactBand=["< 200 mm","200 to < 400 mm","400 to < 600 mm",">= 600 mm"].includes(lenBand)?lenBand:"";
       emp.sbc = {
-        sbc_mode: "ei_matrix",
-        fitting_type: mapEitSbcFitting(String(sbc0.ftype ?? "weldolet")),
-        branch_length_band: "400 to < 600 mm",
-        valve_count: String(sbc0.valves ?? "1").startsWith("2") ? "2 or more" : String(sbc0.valves ?? "1").startsWith("0") ? "0" : "1",
-        parent_schedule_sbc: String(sbc0.msch ?? "80"),
+        sbc_mode: explicitScores ? "direct_scores" : "ei_matrix",
+        fitting_type: mapEitSbcFitting(String(sbc0.ftype ?? "")),
+        branch_length_band: exactBand,
+        valve_count: String(sbc0.valves ?? "").startsWith("2") ? "2 or more" : String(sbc0.valves ?? "").startsWith("0") ? "0" : String(sbc0.valves ?? "").startsWith("1") ? "1" : "",
+        parent_schedule_sbc: String(sbc0.msch ?? ""),
         sbc_nominal_dia: mDia,
         location_on_parent: loc,
-        main_lof: optNum(sbc0.mlof) ?? 1.0,
-        geometry_score: Number.isFinite(modParts[0]) ? modParts[0] : 0.66,
-        location_score: Number.isFinite(modParts[1]) ? modParts[1] : 1.0,
+        main_lof: optNum(sbc0.mlof) ?? "",
+        geometry_score: Number.isFinite(modParts[0]) ? modParts[0] : "",
+        location_score: Number.isFinite(modParts[1]) ? modParts[1] : "",
       };
     }
 
@@ -228,10 +235,10 @@ export function parseEitProject(eitText: string, fallbackName = "EI Worked Examp
         bore_m: (optNum(thw0.d) ?? 8) * 0.001,
         parent_schedule: mapEitMountClass(pipeSch),
         gussets: "no",
-        young_pa: optNum(thw0.E) ?? 207e9,
-        solid_density: optNum(thw0.matRho) ?? 7850,
+        young_pa: optNum(thw0.E) ?? "",
+        solid_density: optNum(thw0.matRho) ?? "",
         density_kg_m3: densityKgM3,
-        viscosity_pa_s: Math.max(1e-6, viscosityPaS || 1e-5),
+        viscosity_pa_s: viscosityPaS > 0 ? viscosityPaS : "",
         velocity_m_s: optNum(thw0.V) ?? velocityMs,
       };
     }
@@ -245,7 +252,7 @@ export function parseEitProject(eitText: string, fallbackName = "EI Worked Examp
         phase: "liquid",
         pressure_basis: "absolute",
         p_up_abs_pa: traUsp * 1e5,
-        p_down_abs_pa: Math.min(traUsp, traDsp) * 1e5,
+        p_down_abs_pa: traDsp * 1e5,
         p_vapor_pa: traLvp * 1e5,
         valve_fl: 0.72,
       };
@@ -305,7 +312,7 @@ export function parseEitProject(eitText: string, fallbackName = "EI Worked Examp
     rackZ += 2.4;
 
     const startNodeId = `eit_n0_${rid}`;
-    const endX = Number(Math.max(1, spanM).toFixed(3));
+    const endX = spanM;
     const endKind: PipingNodeKind =
       aivUsp !== undefined ? "valve" : fipBid !== undefined ? "dead_leg" : sbc0 ? "sbc" : "elbow";
     const endNodeId = `eit_n_${rid}`;
@@ -313,7 +320,7 @@ export function parseEitProject(eitText: string, fallbackName = "EI Worked Examp
       id: startNodeId,
       label: `L${rid} Start (${pnid})`,
       positionM: [0, 0.8, lineZ],
-      kind: "anchor",
+      kind: "free",
     });
     nodes.push({
       id: endNodeId,
@@ -321,7 +328,6 @@ export function parseEitProject(eitText: string, fallbackName = "EI Worked Examp
       positionM: [endX, 0.8, lineZ],
       kind: endKind,
       weldType: "unreinforced_stub",
-      branchOdMm: odMm >= 219 ? 168.3 : odMm * 0.5,
       ...(fipBid !== undefined && fipLen !== undefined
         ? { deadLeg: { lengthM: fipLen, branchIdMm: fipBid, chamferedEntrance: false, hostSegmentId: hostSegId } }
         : {}),
@@ -335,6 +341,7 @@ export function parseEitProject(eitText: string, fallbackName = "EI Worked Examp
               molecularWeight,
               gamma,
               lowNoiseTrimDb: optNum(aivArr[0]?.lnt) ?? 0,
+              sonicFactor: "nonsonic",
               hostSegmentId: hostSegId,
             },
           }
@@ -349,14 +356,16 @@ export function parseEitProject(eitText: string, fallbackName = "EI Worked Examp
               bracedTwoPlanes: false,
               socketWelded: true,
               hostSegmentId: hostSegId,
-              mode: "ei_matrix",
+              mode: emp.sbc.sbc_mode === "direct_scores" ? "source_scores" : "ei_matrix",
+              sourceGeometryScore: typeof emp.sbc.geometry_score === "number" ? emp.sbc.geometry_score : undefined,
+              sourceLocationScore: typeof emp.sbc.location_score === "number" ? emp.sbc.location_score : undefined,
               fittingType: String(emp.sbc.fitting_type),
               branchLengthBand: String(emp.sbc.branch_length_band),
               valveCount: String(emp.sbc.valve_count),
               parentScheduleSbc: String(emp.sbc.parent_schedule_sbc),
               sbcNominalDia: String(emp.sbc.sbc_nominal_dia),
               locationOnParent: String(emp.sbc.location_on_parent),
-              mainLofOverride: Number(emp.sbc.main_lof ?? 1.0),
+              mainLofOverride: typeof emp.sbc.main_lof === "number" ? emp.sbc.main_lof : undefined,
             },
           }
         : {}),
@@ -370,8 +379,8 @@ export function parseEitProject(eitText: string, fallbackName = "EI Worked Examp
               tipOdMm: optNum(thw0.B) ?? 18,
               boreMm: optNum(thw0.d) ?? 8,
               gussets: false,
-              youngPa: optNum(thw0.E) ?? 207e9,
-              solidDensityKgM3: optNum(thw0.matRho) ?? 7850,
+              youngPa: optNum(thw0.E),
+              solidDensityKgM3: optNum(thw0.matRho),
               designVelocityMs: optNum(thw0.V),
               hostSegmentId: hostSegId,
             },
@@ -390,14 +399,16 @@ export function parseEitProject(eitText: string, fallbackName = "EI Worked Examp
       wallThicknessMm: wallMm,
       fluidPhase: pipingPhase,
       fluidDensityKgM3: densityKgM3,
-      fluidVelocityMs: Number(velocityMs.toFixed(4)),
+      fluidVelocityMs: velocityMs,
       speedOfSoundMs,
       fluidViscosityPaS: viscosityPaS > 0 ? viscosityPaS : undefined,
       operatingPressurePa: pressureBar * 1e5,
       supportClass,
+      ...(missing.length || optNum(fitArr[0]?.span) === undefined || !["gas","liquid","multiphase"].includes(rawPhase) ? {fitInputBasis:"provisional" as const} : {}),
     });
   }
 
+  if (!segments.length) throw new Error("No .eit line has resolvable source pipe/stream identity and span.");
   const title = String(raw.options?.title ?? fallbackName);
   const network: PipingNetworkSpec = {
     id: `eit_${Date.now().toString(36)}`,
@@ -405,6 +416,7 @@ export function parseEitProject(eitText: string, fallbackName = "EI Worked Examp
     description: `Imported EI AVIFF .eit (${lines.length} worked lines across ${pnidIndex.size} P&IDs)`,
     nodes,
     segments,
+    uxmlMeta: {schemaVersion: `EIT-v${Number(raw.options?.version ?? 5)}`, profile:"WORKED_EXAMPLE_SCHEMATIC",modelId:title,purpose:"EIT source screening inputs; schematic projection, not CAD",axes:{version:"eit/1",storedUp:"+Y",storedUnit:"m"},exportLocks:[],diagnostics,componentCount:raw.lines.length,anchorCount:nodes.length,portCount:0,segmentCount:segments.length,supportCount:0,visualElbowCount:0,unresolvedSupportCount:0},
   };
   return { title, version: Number(raw.options?.version ?? 5), network, lines };
 }

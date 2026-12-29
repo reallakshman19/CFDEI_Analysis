@@ -161,7 +161,7 @@ pub fn solve_modal_harmonic(
     if !config.damping_ratio.is_finite() || config.damping_ratio <= 0.0 || config.damping_ratio >= 1.0 {
         return Err("Modal damping ratio zeta must lie in (0, 1).".into());
     }
-    if config.freq_max_hz <= config.freq_min_hz || config.freq_min_hz < 0.0 {
+    if !config.freq_max_hz.is_finite()||!config.freq_min_hz.is_finite()||config.freq_max_hz <= config.freq_min_hz || config.freq_min_hz < 0.0 {
         return Err("Harmonic sweep requires 0 <= freq_min_hz < freq_max_hz.".into());
     }
 
@@ -189,6 +189,14 @@ pub fn solve_modal_harmonic(
         },
     )?;
 
+    if !modal_out.converged { return Err("Modal harmonic basis did not converge; response authority held.".into()); }
+    if config.probe_node_index.is_some_and(|i|i>=node_count){return Err("Harmonic probe node out of bounds.".into());}
+    match &config.excitation {
+        HarmonicExcitation::BaseAcceleration{amplitude_m_s2,..} if !amplitude_m_s2.is_finite()||*amplitude_m_s2<0.0=>return Err("Base acceleration amplitude must be finite and nonnegative.".into()),
+        HarmonicExcitation::BaseVelocity{amplitude_m_s,..} if !amplitude_m_s.is_finite()||*amplitude_m_s<0.0=>return Err("Base velocity amplitude must be finite and nonnegative.".into()),
+        HarmonicExcitation::NodalForce{force_amplitude_n,..} if force_amplitude_n.iter().any(|v|!v.is_finite())=>return Err("Nodal force amplitude must be finite.".into()),
+        _=>(),
+    }
     let m_count = modal_out.modes.len();
     let ec = ElasticConstants::from_material(&config.material)?;
 

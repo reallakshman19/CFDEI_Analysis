@@ -19,6 +19,7 @@ import { PipingNodeAttachments } from "./PipingNodeAttachments";
 import { buildEiScreeningCsv, buildEiScreeningReportHtml, triggerTextDownload } from "../eiReportExporter";
 
 const BAND_BADGE: Record<LofBand, string> = {
+  unassessed: "bg-slate-800 text-slate-200 border-slate-500",
   low: "bg-emerald-950 text-emerald-300 border-emerald-700/70",
   medium: "bg-amber-950 text-amber-300 border-amber-700/70",
   high: "bg-rose-950 text-rose-200 border-rose-600",
@@ -65,7 +66,7 @@ export function PipingInspectorPanel(props: PipingInspectorPanelProps) {
           {network.uxmlMeta && (
             <div className="space-y-1.5 rounded border border-cyan-800/70 bg-cyan-950/30 p-2 font-mono text-[10px] text-cyan-200">
               <div className="flex items-center justify-between font-semibold">
-                <span>UXML: {network.uxmlMeta.schemaVersion}</span>
+                <span>Source: {network.uxmlMeta.schemaVersion}{network.uxmlMeta.sourceProjection ? ` (original ${network.uxmlMeta.sourceProjection.schemaVersion}; ${network.uxmlMeta.sourceProjection.componentCount} source components)` : ""}</span>
                 <span>{network.uxmlMeta.axes.storedUp} {network.uxmlMeta.axes.storedUnit}</span>
               </div>
               <div className="text-slate-300">
@@ -100,18 +101,24 @@ export function PipingInspectorPanel(props: PipingInspectorPanelProps) {
             <div className="flex items-center justify-between border-b border-slate-800 pb-1.5">
               <input value={seg.label} onChange={(e) => props.onUpdateSegment({ ...seg, label: e.target.value })}
                 className="mr-2 w-full rounded border border-slate-700 bg-slate-950 px-1.5 py-0.5 text-xs font-semibold text-white" />
-              <span className={`shrink-0 rounded border px-1.5 py-0.5 font-mono text-[10px] ${BAND_BADGE[r.fitBand]}`}>FIT {r.fitLof.toFixed(2)}</span>
+              <span className={`shrink-0 rounded border px-1.5 py-0.5 font-mono text-[10px] ${BAND_BADGE[r.fitBand]}`}>FIT {r.fitLof?.toFixed(2) ?? "NOT ASSESSED"}</span>
             </div>
 
             <div className="space-y-0.5 rounded bg-slate-950/80 p-2 font-mono text-[10px] text-slate-300">
               <div>OD {seg.outerDiameterMm} mm × t {seg.wallThicknessMm} mm · D/t {r.dOverT}</div>
               <div>Length: {r.lengthM} m · ID: {r.innerDiameterMm} mm · Ma: {r.machNumber}</div>
-              <div>ρv²: {r.kineticEnergyPa.toLocaleString()} Pa · Fv: {r.fvParameter.toLocaleString()} Pa{seg.fluidPhase === "gas" ? ` · FVF ${seg.fluidViscosityPaS ? Math.sqrt(seg.fluidViscosityPaS / 1e-3).toFixed(3) : "1.000"}` : ""}</div>
-              {r.notes.filter((n) => n.includes("Belfroid")).map((n, i) => (
+              <div>ρv²: {r.kineticEnergyPa.toLocaleString()} Pa · Fv: {r.fvParameter.toLocaleString()} Pa{seg.fluidPhase === "gas" ? ` · FVF ${seg.fluidViscosityPaS ? Math.sqrt(seg.fluidViscosityPaS / 1e-3).toFixed(3) : "missing"}` : ""}</div>
+              {seg.componentClass && seg.componentClass !== "PIPE" && (
+                <div className="text-cyan-300">
+                  Component: {seg.componentClass}{seg.componentGraphic?.subtype ? ` (${seg.componentGraphic.subtype})` : ""}{seg.componentGraphic?.endPrep ? ` · ${seg.componentGraphic.endPrep}` : ""}
+                </div>
+              )}
+              {r.notes.map((n, i) => (
                 <div key={i} className="text-amber-300">{n}</div>
               ))}
             </div>
 
+            <div className="rounded border border-slate-700 p-2 text-[10px]">FIT inputs: {seg.fitInputBasis ?? "entered"}. {r.fitStatus === "held" ? "Correct missing or invalid inputs first." : r.fitStatus === "provisional" ? "Review section, process values and support class before confirming." : "Calculated from entered values; not engineering approval."}{seg.fitInputBasis && <label className="mt-1 flex items-center gap-1"><input type="checkbox" aria-label="FIT inputs reviewed" checked={seg.fitInputBasis === "reviewed"} onChange={(e) => props.onUpdateSegment({ ...seg, fitInputBasis: e.target.checked ? "reviewed" : "provisional" })} />FIT inputs reviewed</label>}</div>
             <div className="grid grid-cols-2 gap-1.5 border-t border-slate-800 pt-2 text-[11px]">
               <label className="space-y-0.5"><span className="text-[10px] text-slate-400">ASME NPS</span>
                 <select value={seg.npsLabel.replace(/[^0-9.]/g, "")} onChange={(e) => {
@@ -210,17 +217,17 @@ export function PipingInspectorPanel(props: PipingInspectorPanelProps) {
             </div>
 
             <div className="space-y-0.5 rounded bg-slate-950/80 p-2 font-mono text-[10px] text-slate-300">
-              <div>AIV P_WL: {r.aivPwlDb.toFixed(2)} dB (Limit: {r.aivLimitDb.toFixed(1)} dB, LOF {r.aivLof.toFixed(2)})</div>
+              <div>AIV route estimate: {r.aivStatus === "diagnostic" ? `${r.aivPwlDb.toFixed(2)} dB; Eisinger limit ${r.aivLimitDb.toFixed(1)} dB; diagnostic score ${r.aivLof.toFixed(2)}` : r.aivStatus === "held" ? "NOT ASSESSED" : "Not applicable"}</div>{r.aivSourceStatus && <div>Source PWL: {r.aivSourcePwlDb?.toFixed(2) ?? "NOT ASSESSED"} dB ({r.aivSourceStatus}). {r.aivSourceNote}</div>}
               {(() => {
                 const host = incidentSegs.find((s) => s.id === node.acousticSource?.hostSegmentId) ?? incidentSegs[0];
                 if (!host) return null;
                 const eLim = computeEisingerAllowablePwlDb(host.outerDiameterMm / host.wallThicknessMm);
                 return <div className="text-slate-400">Eisinger Limit: {eLim.toFixed(1)} dB (D2/t2={(host.outerDiameterMm / host.wallThicknessMm).toFixed(1)})</div>;
               })()}
-              {r.cavitationSigma !== undefined && <div>Cavitation σ: {r.cavitationSigma.toFixed(2)} (LOF {r.cavitationLof.toFixed(2)})</div>}
-              {r.deadLegFreqHz !== undefined && <div>Dead Leg: f1={r.deadLegFreqHz} Hz · St={r.deadLegStrouhal} · T2.6={r.deadLegT26Lof?.toFixed(2) ?? "—"} (LOF {r.deadLegLof.toFixed(2)})</div>}
-              {r.sbcNaturalFreqHz !== undefined && <div>SBC: fn≈{r.sbcNaturalFreqHz} Hz (LOF {r.sbcLof.toFixed(2)})</div>}
-              {r.twLof !== undefined && <div>Thermowell: fn={r.twMountedHz ?? "—"} Hz · fs/fn={r.twFreqRatio ?? "—"} (LOF {r.twLof.toFixed(2)})</div>}
+              {r.cavitationStatus && <div>Cavitation: {r.cavitationStatus === "held" ? "NOT ASSESSED" : `${r.cavitationRegime ?? ""}; sigma ${r.cavitationSigma?.toFixed(2) ?? "—"}; diagnostic score ${r.cavitationLof?.toFixed(2) ?? "—"}`}</div>}
+              {node.deadLeg && <div className="space-y-1"><div>EI 2008 T2.6: {r.deadLegT26Status === "assessed" ? r.deadLegT26Lof?.toFixed(2) : "NOT ASSESSED"} {r.deadLegT26Ratio !== undefined ? `(fe/fa ${r.deadLegT26Ratio.toFixed(3)})` : ""}</div><div>Quarter-wave diagnostic: f1={r.deadLegFreqHz ?? "—"} Hz; St={r.deadLegStrouhal ?? "—"}; score {r.deadLegQwLof?.toFixed(2) ?? "—"}</div>{r.deadLegT26Reason && <div className="text-amber-300">{r.deadLegT26Reason}</div>}<div>HFAE envelope: {r.deadLegLof.toFixed(2)} (screening only)</div></div>}
+              {r.sbcStatus && <div>SBC: {r.sbcStatus === "held" ? "NOT ASSESSED" : `${r.sbcStatus === "assessed" ? node.sbc?.mode === "source_scores" ? "Reported score reproduction" : "EI Type-1" : "Cantilever diagnostic"} ${r.sbcLof?.toFixed(2) ?? "—"}`}; fn {r.sbcNaturalFreqHz ?? "—"} Hz</div>}
+              {node.thermowell && <div>Thermowell EI T4.2: {r.twStatus === "assessed" ? `LOF ${r.twLof?.toFixed(2)}` : "NOT ASSESSED"}; fn {r.twMountedHz ?? "—"} Hz; fs/fn {r.twFreqRatio ?? "—"}</div>}
             </div>
 
             <div className="grid grid-cols-3 gap-1 text-[10px]">
@@ -239,7 +246,7 @@ export function PipingInspectorPanel(props: PipingInspectorPanelProps) {
               <label className="space-y-0.5"><span className="text-[10px] text-slate-400">Node Kind</span>
                 <select value={node.kind} onChange={(e) => props.onUpdateNode({ ...node, kind: e.target.value as PipingNodeKind })}
                   className="w-full rounded border border-slate-700 bg-slate-950 px-1.5 py-0.5">
-                  {(["anchor", "guide", "elbow", "tee", "reducer", "valve", "psv", "dead_leg", "sbc", "free"] as const).map((k) => <option key={k} value={k}>{k}</option>)}
+                  {(["anchor", "guide", "elbow", "tee", "reducer", "valve", "psv", "flange", "dead_leg", "sbc", "free"] as const).map((k) => <option key={k} value={k}>{k}</option>)}
                 </select>
               </label>
               <label className="space-y-0.5"><span className="text-[10px] text-slate-400">Weld Detail</span>

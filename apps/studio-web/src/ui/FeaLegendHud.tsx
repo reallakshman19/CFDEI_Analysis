@@ -19,7 +19,7 @@ export interface FeaLegendHudProps {
 }
 
 function formatFieldValue(field: FeaScalarFieldKind, val: number): string {
-  if (field === "von_mises" || field === "tresca" || field === "max_principal" || field === "stress_error") {
+  if (field === "von_mises" || field === "tresca" || field === "shell_membrane_vm" || field === "shell_bending_vm" || field === "max_principal" || field === "stress_error") {
     return `${(val / 1e6).toFixed(2)} MPa`;
   }
   if (field === "displacement") return `${(val * 1000).toFixed(3)} mm`;
@@ -39,8 +39,10 @@ export function FeaLegendHud({
     controls.field === "von_mises" ? result.maxVonMisesPa
     : controls.field === "displacement" ? result.maxDisplacementM
     : controls.field === "max_principal" ? (result.maxPrincipalPa ?? result.maxVonMisesPa)
-    : controls.field === "tresca" ? result.maxVonMisesPa
-    : controls.field === "stress_error" ? (result.equilibriumAudit?.maxStressDiscontinuityPa ?? result.maxVonMisesPa * 0.1)
+    : controls.field === "shell_membrane_vm" ? result.nodalShellMembraneVmPaF32?.reduce((a,b)=>Math.max(a,b),0)??0
+    : controls.field === "shell_bending_vm" ? result.nodalShellBendingVmPaF32?.reduce((a,b)=>Math.max(a,b),0)??0
+    : controls.field === "tresca" ? result.nodalTrescaPaF32?.reduce((a,b)=>Math.max(a,b),0)??0
+    : controls.field === "stress_error" ? (result.equilibriumAudit?.maxStressDiscontinuityPa ?? 0)
     : controls.field === "safety_factor" ? Math.min(10, Math.max(result.minSafetyFactor * 2, 4))
     : 1;
 
@@ -63,11 +65,11 @@ export function FeaLegendHud({
         className="rounded border border-slate-700 bg-slate-900 px-2 py-1 text-xs text-slate-100"
       >
         <option value="von_mises">Von Mises Stress (MPa)</option>
-        <option value="max_principal">Max Principal σ1 (MPa)</option>
-        <option value="tresca">Tresca Stress (MPa)</option>
+        <option value="max_principal" disabled={!result.nodalPrincipalsPaF32}>Max Principal σ1 (MPa)</option>
+        <option value="tresca" disabled={!result.nodalTrescaPaF32}>Tresca Stress (MPa)</option><option value="shell_membrane_vm" disabled={!result.nodalShellMembraneVmPaF32}>Shell membrane VM (MPa)</option><option value="shell_bending_vm" disabled={!result.nodalShellBendingVmPaF32}>Shell bending VM (MPa)</option>
         <option value="displacement">Total Displacement (mm)</option>
         <option value="safety_factor">Safety Factor (Yield)</option>
-        <option value="stress_error">Stress Discontinuity Error (MPa)</option>
+        <option value="stress_error" disabled={!result.nodalStressErrorPaF32}>Stress Discontinuity Error (MPa)</option>
         <option value="element_quality">Element Quality (Jacobian)</option>
       </select>
 

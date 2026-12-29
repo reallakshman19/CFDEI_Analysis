@@ -6,7 +6,7 @@ import {
   type FeaSolverPort,
   type FeaStudySpec,
   type Generic3dDocument,
-  type ModalResultPayload,
+  type ModalResultPayload,type ModalHarmonicSettings,type ModalHarmonicResultPayload,
   type StressLinearizationPayload,
   type ThermalResultPayload,
   type Vec3,
@@ -137,6 +137,10 @@ export class FeaSolverClient implements FeaSolverPort {
     return this.dispatch<ModalResultPayload>("solveModal", { doc, study, mesh: cloned }, transferables, onProgress, cancel);
   }
 
+  solveHarmonic(doc:Generic3dDocument,study:FeaStudySpec,mesh:VolumeMeshPayload,settings:ModalHarmonicSettings):Promise<ModalHarmonicResultPayload>{
+    const {cloned,transferables}=cloneVolumeMeshForWorker(mesh);
+    return this.dispatch("solveHarmonic",{doc,study,mesh:cloned,settings},transferables);
+  }
   solveThermal(
     doc: Generic3dDocument, study: FeaStudySpec, mesh: VolumeMeshPayload,
     onProgress?: (event: WorkerProgress) => void, cancel?: WorkerCancelToken

@@ -9,6 +9,8 @@ import {
 } from "./logParsers.mjs";
 
 const BASHRC_CANDIDATES = [
+  "/usr/lib/openfoam/openfoam2512/etc/bashrc",
+  "/usr/lib/openfoam/openfoam2506/etc/bashrc",
   "/usr/lib/openfoam/openfoam2412/etc/bashrc",
   "/usr/lib/openfoam/openfoam2406/etc/bashrc",
   "/usr/lib/openfoam/openfoam2312/etc/bashrc",
@@ -197,6 +199,8 @@ export function runMockOpenFoamPipeline(job, emit) {
   return { cancel };
 }
 
+// OpenFOAM bashrc treats positional arguments as configuration settings. Source it in a zero-argument function.
+export const OPENFOAM_EXEC_SCRIPT = 'foamrc="$1"; shift; foam_setup(){ source "$foamrc" >/dev/null 2>&1; }; foam_setup && exec "$@"';
 export function runRealOpenFoamPipeline(job, bashrcPath, emit) {
   let activeChild = null;
   let cancelled = false;
@@ -207,7 +211,7 @@ export function runRealOpenFoamPipeline(job, bashrcPath, emit) {
     cancelled = true;
     if (forcePollTimer) clearInterval(forcePollTimer);
     if (activeChild) {
-      try { activeChild.kill("SIGTERM"); } catch { /* ignore */ }
+      try { process.kill(-activeChild.pid,"SIGTERM"); } catch { /* ignore */ }
     }
     job.stage = "cancelled";
     emit({ type: "done", stage: "cancelled", hasSlice: Boolean(job.slicePath) });
@@ -215,15 +219,15 @@ export function runRealOpenFoamPipeline(job, bashrcPath, emit) {
 
   const runShell = (cmd, onLine) =>
     new Promise((resolve, reject) => {
-      const fullCmd = `source "${bashrcPath}" >/dev/null 2>&1 && ${cmd}`;
-      const child = spawn("bash", ["-lc", fullCmd], { cwd: job.caseDir, stdio: ["ignore", "pipe", "pipe"] });
+      const child=spawn("bash",["-c",OPENFOAM_EXEC_SCRIPT,"foam",bashrcPath,...cmd.split(/ +/)],{cwd:job.caseDir,stdio:["ignore","pipe","pipe"],detached:true});
+      const timer=setTimeout(()=>{try{process.kill(-child.pid,"SIGKILL")}catch{}},900000);
       activeChild = child;
       let captured = "";
       let lineBuf = "";
 
       const handleChunk = (chunk) => {
         const text = chunk.toString("utf-8");
-        captured += text;
+        if(captured.length<16*1024*1024)captured+=text;
         lineBuf += text;
         const parts = lineBuf.split(/\r?\n/);
         lineBuf = parts.pop() ?? "";
@@ -232,8 +236,9 @@ export function runRealOpenFoamPipeline(job, bashrcPath, emit) {
 
       child.stdout.on("data", handleChunk);
       child.stderr.on("data", handleChunk);
-      child.on("error", (e) => reject(e));
+      child.on("error", (e) => {clearTimeout(timer);reject(e);});
       child.on("close", (code) => {
+        clearTimeout(timer);
         activeChild = null;
         if (lineBuf.trim()) onLine?.(lineBuf);
         if (cancelled) return resolve(captured);
@@ -249,13 +254,12 @@ export function runRealOpenFoamPipeline(job, bashrcPath, emit) {
     await runShell("blockMesh", (line) => emit({ type: "log", line }));
     if (cancelled) return;
 
-    setStage("snappyHexMesh", "Running snappyHexMesh -overwrite");
-    await runShell("snappyHexMesh -overwrite", (line) => emit({ type: "log", line }));
+    if(existsSync(join(job.caseDir,"system/snappyHexMeshDict"))){setStage("snappyHexMesh", "Running snappyHexMesh -overwrite");await runShell("snappyHexMesh -overwrite",(line)=>emit({type:"log",line}));}
     if (cancelled) return;
 
     setStage("checkMesh", "Auditing mesh quality with checkMesh");
     const cmLog = await runShell("checkMesh", (line) => emit({ type: "log", line }));
-    emit({ type: "checkMesh", audit: parseCheckMeshStdout(cmLog) });
+    const meshAudit=parseCheckMeshStdout(cmLog);emit({type:"checkMesh",audit:meshAudit});if(!meshAudit.passed)throw Error("Mesh quality gate failed; solve held.");
     if (cancelled) return;
 
     const useMpi = job.numProcs > 1;
@@ -296,7 +300,7 @@ export function runRealOpenFoamPipeline(job, bashrcPath, emit) {
     }, 1200);
 
     const solveCmd = useMpi
-      ? `mpirun --allow-run-as-root -np ${job.numProcs} ${job.solver} -parallel`
+      ? `mpirun -np ${job.numProcs} ${job.solver} -parallel`
       : job.solver;
     await runShell(solveCmd, (line) => {
       resParser.pushLine(line);

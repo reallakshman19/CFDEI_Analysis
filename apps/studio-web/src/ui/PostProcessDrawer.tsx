@@ -103,7 +103,7 @@ export function PostProcessDrawer(props: PostProcessDrawerProps) {
               <div className="font-semibold text-emerald-300">Equilibrium Audit</div>
               <div>Force Err: {(props.staticResult.equilibriumAudit.forceBalanceRelError * 100).toExponential(2)}%</div>
               <div>Moment Err: {(props.staticResult.equilibriumAudit.momentBalanceRelError * 100).toExponential(2)}%</div>
-              <div>Max Jump: {(props.staticResult.equilibriumAudit.maxStressDiscontinuityPa / 1e6).toFixed(2)} MPa</div>
+              <div>Applied F (N): {props.staticResult.equilibriumAudit.totalAppliedForceN.map(v=>v.toFixed(2)).join(", ")}</div><div>Reaction F (N): {props.staticResult.equilibriumAudit.totalReactionForceN.map(v=>v.toFixed(2)).join(", ")}</div><div>Applied M (Nm): {props.staticResult.equilibriumAudit.totalAppliedMomentNm.map(v=>v.toFixed(2)).join(", ")}</div><div>Reaction M (Nm): {props.staticResult.equilibriumAudit.totalReactionMomentNm.map(v=>v.toFixed(2)).join(", ")}</div><div>Max Jump: {props.staticResult.equilibriumAudit.maxStressDiscontinuityPa===undefined?"Not assessed":`${(props.staticResult.equilibriumAudit.maxStressDiscontinuityPa / 1e6).toFixed(2)} MPa`}</div>
             </div>
           )}
           <button

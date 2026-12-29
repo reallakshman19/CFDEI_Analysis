@@ -73,7 +73,7 @@ describe("Item 3 (P3.1) — Vertical 1 Industrial Solver Depth", () => {
             ratedRpm: 1480, inertiaKgM2: 1.2, tripTimeS: 0.05, hasCheckValve: false, useSuter4Quadrant: true,
           },
         },
-        { id: "Tank", positionM: [300, 80, 0], kind: "reservoir", reservoirPressurePa: 2e5 },
+        { id: "Tank", positionM: [Math.sqrt(300**2-80**2), 80, 0], kind: "reservoir", reservoirPressurePa: 2e5 },
       ],
       pipes: [{ id: "Main", startNode: 0, endNode: 1, innerDiameterMm: 250, wallThicknessMm: 10, lengthOverrideM: 300, darcyFriction: 0.015, initialFlowM3s: 0.12, waveSpeedOverrideMs: 1100 }],
     });

@@ -65,6 +65,7 @@ export interface UseEmpiricalPersistenceHandle {
   convertFitUnits: (to: "SI" | "US") => void;
   runBatch: () => void;
   loadBenchmarkCase: (benchmarkId: string) => void;
+  loadExternalCase: (method: Exclude<EmpiricalMethodId, "benchmarks">, inputs: EmpiricalFieldMap) => void;
   resetAll: () => void;
   importJsonText: (jsonText: string) => void;
   exportHtmlReport: () => void;
@@ -165,6 +166,9 @@ export function useEmpiricalPersistence(
     }));
   }, [applyAndPersist, engine]);
 
+  const loadExternalCase = useCallback((method: Exclude<EmpiricalMethodId, "benchmarks">, inputs: EmpiricalFieldMap) => {
+    applyAndPersist(prev => ({...prev, activeMethod:method, inputsByMethod:{...prev.inputsByMethod,[method]:{...inputs}},updatedIso:new Date().toISOString()}));
+  }, [applyAndPersist]);
   const loadBenchmarkCase = useCallback(
     (benchmarkId: string) => {
       const match = benchmarks.find((b) => b.id === benchmarkId);
@@ -220,6 +224,7 @@ export function useEmpiricalPersistence(
     convertFitUnits,
     runBatch,
     loadBenchmarkCase,
+    loadExternalCase,
     resetAll,
     importJsonText,
     exportHtmlReport,

@@ -29,15 +29,12 @@ export function resolveStudyMaterial(
   doc: Generic3dDocument,
   study: FeaStudySpec
 ): { materialName: string; props: EngineeringMaterialProps } {
-  for (const nodeId of study.targetNodeIds) {
-    const node = doc.nodes[nodeId];
-    if (!node || !("materialId" in node)) continue;
-    const mat = doc.materials[node.materialId];
-    if (mat?.engineering) return { materialName: mat.name, props: mat.engineering };
-  }
-  const fallback = Object.values(doc.materials).find((m) => m.engineering);
-  if (fallback?.engineering) return { materialName: fallback.name, props: fallback.engineering };
-  throw new Error("No engineering material properties (E, nu, yield) found on target solids.");
+  if(!study.targetNodeIds.length)throw new Error("Specify target solids and engineering material before solving.");
+  const materialIds=new Set<string>();
+  for(const nodeId of study.targetNodeIds){const node=doc.nodes[nodeId];if(!node||!("materialId" in node)||!doc.materials[node.materialId]?.engineering)throw new Error(`Target ${nodeId} has no assigned engineering material.`);materialIds.add(node.materialId);}
+  if(materialIds.size!==1)throw new Error("Mixed-material targets are not supported by this single-material solver; split the study.");
+  const material=doc.materials[[...materialIds][0]];
+  return {materialName:material.name,props:material.engineering!};
 }
 
 export function auditStudyPreFlight(
@@ -60,6 +57,7 @@ export function auditStudyPreFlight(
       message: `Minimum scaled Jacobian is ${mesh.qualityStats.minScaledJacobian.toFixed(3)} (< 0.10). Local peak stresses may be inaccurate.`,
     });
   }
+  if(mesh.elementType==="tet4")warnings.push({severity:"warning",code:"TET4_BENDING_SENSITIVITY",message:"Linear Tet4 can be excessively stiff in slender bending. Compare mesh refinement and Tet10 before accepting bending displacement/stress."});
   if (study.constraints.length === 0) {
     warnings.push({
       severity: "error",

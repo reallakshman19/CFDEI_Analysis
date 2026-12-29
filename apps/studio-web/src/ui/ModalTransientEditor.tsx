@@ -1,0 +1,20 @@
+import {useState} from "react";
+import type {FluidDynamicsPort,ModalTransientSpec,ModalTransientResult} from "@g3d/core-contracts";
+const initial={frequencyHz:5,dampingRatio:.05,modalMassKg:2,forceN:10,dtS:.0025,durationS:1,participation:1,dispScale:1,stressScalePa:1e6};
+type Input=typeof initial;
+export function ModalTransientEditor({engine}:{engine?:FluidDynamicsPort}){
+ const [x,S]=useState<Input>(initial),[kind,K]=useState<"step"|"pulse">("step"),[r,R]=useState<{input:Input;spec:ModalTransientSpec;result:ModalTransientResult}|null>(null),[err,E]=useState("");
+ const calc=()=>{try{if(!engine)throw Error("Reduced-order solver unavailable.");if(!Number.isFinite(x.durationS)||x.durationS<=0||!Number.isFinite(x.dtS)||x.dtS<=0)throw Error("Positive duration and dt required.");const samples=Math.floor(x.durationS/x.dtS)+1;if(samples<2||samples>20001)throw Error("Use 2–20001 history samples.");const spec:ModalTransientSpec={modes:[{frequencyHz:x.frequencyHz,dampingRatio:x.dampingRatio,modalMassKg:x.modalMassKg,forceParticipation:x.participation,dispScale:x.dispScale,stressScalePa:x.stressScalePa}],dtS:x.dtS,forceHistoryN:Array.from({length:samples},(_,i)=>kind==="step"||i*x.dtS<=x.durationS/5?x.forceN:0)};R({input:{...x},spec,result:engine.solveModalTransient(spec)});E("");}catch(e){R(null);E(String(e));}};
+ const field=(key:keyof Input,title:string)=><label key={key} className="space-y-1"><span>{title}</span><input aria-label={title} className="w-full rounded bg-slate-950 px-2 py-1 font-mono" type="number" step="any" value={x[key]} onChange={e=>{S({...x,[key]:Number(e.target.value)});R(null);E("");}}/></label>;
+ const output=r?.result,ratio=1/(x.dtS*x.frequencyHz);
+ const download=()=>{if(!r)return;const blob=new Blob([JSON.stringify({method:"uncoupled modal Newmark average acceleration; explicit model parameters",input:r.input,kind,spec:r.spec,result:r.result},null,2)],{type:"application/json"});const a=document.createElement("a"),url=URL.createObjectURL(blob);a.href=url;a.download="modal-transient-receipt.json";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
+ return <section className="space-y-2 md:col-span-12">
+ <h3 className="font-semibold text-sky-300">Reduced-order modal transient — Newmark average acceleration (not 3D FEA)</h3>
+ <p>One explicit generalized mode, signed force step/pulse, zero initial displacement and velocity. Set mass, force participation and probe scales from a verified mode; no inferred fatigue or code pass.</p>
+ <div className="grid grid-cols-2 md:grid-cols-3 gap-2">{field("frequencyHz","Frequency (Hz)")}{field("dampingRatio","Damping ratio")}{field("modalMassKg","Generalized mass (kg)")}{field("forceN","Signed force (N)")}{field("dtS","Time step (s)")}{field("durationS","Duration (s)")}{field("participation","Force participation")}{field("dispScale","Displacement scale")}{field("stressScalePa","Stress scale (Pa/m)")}</div>
+ <label>Force shape <select aria-label="Force shape" value={kind} onChange={e=>{K(e.target.value as typeof kind);R(null);}}><option value="step">Step</option><option value="pulse">Pulse (20% duration)</option></select></label>
+ <div className="flex gap-2"><button onClick={calc} className="rounded bg-sky-700 p-2">Run modal transient</button><button onClick={download} disabled={!r} className="rounded bg-slate-700 p-2">Export transient receipt</button></div>
+ {err&&<p role="alert" className="text-rose-300">NOT ASSESSED: {err}</p>}
+ {output&&<div className="space-y-1 rounded border border-slate-700 p-2"><p>Samples: {output.history.length}; samples per period: {ratio.toFixed(1)}. {ratio<20?"Temporal resolution warning: refine time step.":""}</p><p>Peak |u|: {(output.peakDisplacementM*1000).toFixed(6)} mm; signed last u: {(output.history.at(-1)!.displacementM*1000).toFixed(6)} mm.</p><p>DAF: {output.dynamicAmplificationFactor===null?"undefined — static probe response cancels":output.dynamicAmplificationFactor.toFixed(6)}; peak stress amplitude: {(output.peakStressPa/1e6).toFixed(6)} MPa.</p></div>}
+ </section>;
+}

@@ -42,6 +42,7 @@ export interface AivFivBottomDockProps {
 }
 
 const BAND_COLOR: Record<LofBand, string> = {
+  unassessed: "#94a3b8",
   low: "#10b981",
   medium: "#f59e0b",
   high: "#ef4444",
@@ -172,12 +173,22 @@ export function AivFivBottomDock(props: AivFivBottomDockProps) {
             const a = byId.get(s.startNodeId);
             const b = byId.get(s.endNodeId);
             if (!a || !b) return null;
-            const band = props.report.segmentResults[s.id]?.fitBand ?? "low";
+            const band = props.report.segmentResults[s.id]?.fitBand ?? "unassessed";
             const sel = props.selected?.id === s.id;
+            const x1 = sx(a.xy[0]), y1 = sy(a.xy[1]), x2 = sx(b.xy[0]), y2 = sy(b.xy[1]);
+            const mx = (x1 + x2) / 2, my = (y1 + y2) / 2;
+            const dx = x2 - x1, dy = y2 - y1, segL = Math.hypot(dx, dy) || 1;
+            const tx = dx / segL, ty = dy / segL, nx = -ty, ny = tx;
             return (
               <g key={s.id} onClick={() => props.onSelect("segment", s.id)} className="cursor-pointer">
-                <line x1={sx(a.xy[0])} y1={sy(a.xy[1])} x2={sx(b.xy[0])} y2={sy(b.xy[1])} stroke={sel ? "#38bdf8" : BAND_COLOR[band]} strokeWidth={sel ? 6 : 4} strokeLinecap="round" />
-                <text x={(sx(a.xy[0]) + sx(b.xy[0])) / 2} y={(sy(a.xy[1]) + sy(b.xy[1])) / 2 - 5} textAnchor="middle" fill="#94a3b8" fontSize="9" fontFamily="monospace">
+                <line x1={x1} y1={y1} x2={x2} y2={y2} stroke={sel ? "#38bdf8" : BAND_COLOR[band]} strokeWidth={sel ? 6 : 4} strokeLinecap="round" />
+                {s.componentClass === "VALVE" && (
+                  <polygon points={`${mx - tx * 6 + nx * 4},${my - ty * 6 + ny * 4} ${mx - tx * 6 - nx * 4},${my - ty * 6 - ny * 4} ${mx + tx * 6 + nx * 4},${my + ty * 6 + ny * 4} ${mx + tx * 6 - nx * 4},${my + ty * 6 - ny * 4}`} fill="#21d4c4" stroke="#0f172a" strokeWidth="1" />
+                )}
+                {s.componentClass === "FLANGE" && (
+                  <line x1={mx - nx * 6} y1={my - ny * 6} x2={mx + nx * 6} y2={my + ny * 6} stroke="#cbd5e1" strokeWidth="2.5" />
+                )}
+                <text x={mx} y={my - 5} textAnchor="middle" fill="#94a3b8" fontSize="9" fontFamily="monospace">
                   {s.npsLabel}
                 </text>
               </g>
@@ -186,11 +197,17 @@ export function AivFivBottomDock(props: AivFivBottomDockProps) {
           {pts.map(({ n, xy }) => {
             const band = props.report.nodeResults[n.id]?.governingBand ?? "low";
             const sel = props.selected?.id === n.id;
+            const cx = sx(xy[0]), cy = sy(xy[1]);
+            const supFam = n.supports?.[0]?.family || (n.kind === "anchor" ? "ANCHOR" : n.kind === "guide" ? "GUIDE" : "");
             return (
               <g key={n.id} onClick={() => props.onSelect("node", n.id)} className="cursor-pointer">
-                {n.acousticSource && <circle cx={sx(xy[0])} cy={sy(xy[1])} r="11" fill="none" stroke="#fb7185" strokeDasharray="3 2" strokeWidth="1.2" />}
-                <circle cx={sx(xy[0])} cy={sy(xy[1])} r={sel ? 7 : 5} fill={sel ? "#38bdf8" : BAND_COLOR[band]} stroke="#0f172a" strokeWidth="1.5" />
-                <text x={sx(xy[0])} y={sy(xy[1]) + 14} textAnchor="middle" fill="#cbd5e1" fontSize="8.5" fontFamily="monospace">
+                {n.acousticSource && <circle cx={cx} cy={cy} r="11" fill="none" stroke="#fb7185" strokeDasharray="3 2" strokeWidth="1.2" />}
+                {supFam ? (
+                  <polygon points={`${cx},${cy - 6} ${cx - 5},${cy + 4} ${cx + 5},${cy + 4}`} fill={supFam === "REST" ? "#f8c34a" : supFam === "GUIDE" ? "#18d5c0" : "#f2a93b"} stroke="#0f172a" strokeWidth="1.2" />
+                ) : (
+                  <circle cx={cx} cy={cy} r={sel ? 7 : 5} fill={sel ? "#38bdf8" : BAND_COLOR[band]} stroke="#0f172a" strokeWidth="1.5" />
+                )}
+                <text x={cx} y={cy + 14} textAnchor="middle" fill="#cbd5e1" fontSize="8.5" fontFamily="monospace">
                   {n.label.slice(0, 14)}
                 </text>
               </g>
@@ -321,7 +338,7 @@ export function AivFivBottomDock(props: AivFivBottomDockProps) {
                   <span className="text-[10px] text-slate-400">End Fitting &amp; Tag</span>
                   <div className="flex gap-1">
                     <select value={endKind} onChange={(e) => setEndKind(e.target.value as PipingNodeKind)} className="w-1/2 rounded border border-slate-700 bg-slate-950 px-1 py-1 text-[11px]">
-                      {(["tee", "elbow", "reducer", "valve", "psv", "dead_leg", "sbc", "anchor", "guide"] as const).map((k) => <option key={k} value={k}>{k}</option>)}
+                      {(["tee", "elbow", "reducer", "valve", "psv", "flange", "dead_leg", "sbc", "anchor", "guide"] as const).map((k) => <option key={k} value={k}>{k}</option>)}
                     </select>
                     <input placeholder="Tag" value={endLabel} onChange={(e) => setEndLabel(e.target.value)} className="w-1/2 rounded border border-slate-700 bg-slate-950 px-1.5 py-1 text-[11px]" />
                   </div>
@@ -366,7 +383,7 @@ export function AivFivBottomDock(props: AivFivBottomDockProps) {
                 <thead className="sticky top-0 bg-slate-900 text-[10px] uppercase text-slate-400">
                   <tr>
                     <th className="px-2 py-1">Source</th><th className="px-2 py-1">Target Junction</th><th className="px-2 py-1 text-right">Hops / L (m)</th>
-                    <th className="px-2 py-1 text-right">L/D</th><th className="px-2 py-1 text-right">Arr. P_WL</th><th className="px-2 py-1 text-right">Limit dB</th><th className="px-2 py-1 text-right">AIV LOF</th>
+                    <th className="px-2 py-1 text-right">L/D</th><th className="px-2 py-1 text-right">Arr. P_WL</th><th className="px-2 py-1 text-right">Limit dB</th><th className="px-2 py-1 text-right">Route score (diagnostic)</th>
                   </tr>
                 </thead>
                 <tbody>

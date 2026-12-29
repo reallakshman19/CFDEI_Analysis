@@ -1,4 +1,5 @@
 import type { Vec3 } from "./math3d";
+import type {ModalHarmonicSettings,ModalHarmonicResultPayload} from "./dynamicsContracts";
 import type { ModalModeSummary } from "./basePayloads";
 import type { FeaMeshSettings, FeaStudySpec, Generic3dDocument } from "./sceneModel";
 import type { WorkerCancelToken, WorkerProgress } from "./workerRpc";
@@ -60,8 +61,8 @@ export interface EquilibriumAuditSummary {
   totalAppliedMomentNm: Vec3;
   totalReactionMomentNm: Vec3;
   momentBalanceRelError: number;
-  maxStressDiscontinuityPa: number;
-  meanStressDiscontinuityRatio: number;
+  maxStressDiscontinuityPa?: number;
+  meanStressDiscontinuityRatio?: number;
 }
 
 export interface FeaResultPayload {
@@ -75,6 +76,9 @@ export interface FeaResultPayload {
   nodalPrincipalsPaF32?: Float32Array;
   nodalVonMisesPaF32: Float32Array;
   nodalTrescaPaF32?: Float32Array;
+  nodalShellMembraneVmPaF32?: Float32Array;
+  nodalShellBendingVmPaF32?: Float32Array;
+  formulation?: "tet4"|"tet10"|"mitc4_6dof";
   nodalSafetyFactorF32: Float32Array;
   nodalStressErrorPaF32?: Float32Array;
   maxDisplacementM: number;
@@ -127,6 +131,8 @@ export interface StressLinearizationPayload {
 export type { ModalModeSummary };
 
 export interface ModalResultPayload {
+    formulation?:"tet4"|"tet10"|"mitc4_6dof";
+    translationDofCount?:number;
   dofCount: number;
   totalMassKg: number;
   iterations: number;
@@ -171,6 +177,7 @@ export interface FeaSolverPort {
     onProgress?: (event: WorkerProgress) => void,
     cancel?: WorkerCancelToken
   ): Promise<ModalResultPayload>;
+  solveHarmonic?(doc:Generic3dDocument,study:FeaStudySpec,mesh:VolumeMeshPayload,settings:ModalHarmonicSettings):Promise<ModalHarmonicResultPayload>;
   solveThermal?(
     doc: Generic3dDocument,
     study: FeaStudySpec,

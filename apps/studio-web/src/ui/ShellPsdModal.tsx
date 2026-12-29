@@ -36,15 +36,11 @@ export function ShellPsdModal({ open, shellPsdEngine, onClose }: ShellPsdModalPr
     sigma14tMpa: 79.0,
   });
 
-  const aivOut = useMemo(
-    () => (shellPsdEngine ? shellPsdEngine.evaluateAivJunctionPsd(aivIn) : null),
-    [shellPsdEngine, aivIn]
-  );
+  const aivCheck=useMemo(()=>{try{return {value:shellPsdEngine?.evaluateAivJunctionPsd(aivIn)??null,error:null};}catch(e){return {value:null,error:String(e)};}},[shellPsdEngine,aivIn]);
+  const aivOut=aivCheck.value;
 
-  const hsOut = useMemo(
-    () => (shellPsdEngine ? shellPsdEngine.extrapolateHotspotStress(hsIn) : null),
-    [shellPsdEngine, hsIn]
-  );
+  const hsCheck=useMemo(()=>{try{return {value:shellPsdEngine?.extrapolateHotspotStress(hsIn)??null,error:null};}catch(e){return {value:null,error:String(e)};}},[shellPsdEngine,hsIn]);
+  const hsOut=hsCheck.value;
 
   if (!open) return null;
 
@@ -54,7 +50,7 @@ export function ShellPsdModal({ open, shellPsdEngine, onClose }: ShellPsdModalPr
       <div className="flex max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden rounded-lg border border-slate-700 bg-slate-900 shadow-2xl">
         <div className="flex items-center justify-between border-b border-slate-800 px-4 py-2.5 text-xs">
           <div className="flex items-center gap-3">
-            <span className="font-semibold text-white">M4: AIV Thin-Shell MITC4 &amp; Modal PSD Fatigue</span>
+            <span className="font-semibold text-white">AIV analytical shell/PSD fatigue screening (not MITC4 FEA)</span>
             <div className="flex rounded border border-slate-700 bg-slate-950 p-0.5 text-[11px]">
               <button type="button" onClick={() => setTab("psd")} className={`rounded px-2.5 py-0.5 ${tab === "psd" ? "bg-rose-600 text-white" : "text-slate-400"}`}>
                 Modal PSD &amp; Dirlik
@@ -70,7 +66,7 @@ export function ShellPsdModal({ open, shellPsdEngine, onClose }: ShellPsdModalPr
           <button type="button" onClick={onClose} className="rounded bg-slate-800 px-2.5 py-1 text-slate-300 hover:bg-slate-700">Close</button>
         </div>
 
-        <div className="grid grid-cols-1 gap-4 overflow-y-auto p-4 text-xs md:grid-cols-12">
+        <div className="px-4 py-2 text-amber-300 text-xs">Analytical thin-cylinder modes, assumed modal stress coupling and shaped PSD; no qualified local-junction fatigue or code claim. {tab==="hotspot"?hsCheck.error:aivCheck.error}</div><div className="grid grid-cols-1 gap-4 overflow-y-auto p-4 text-xs md:grid-cols-12">
           {tab !== "hotspot" ? (
             <>
               <div className="space-y-2 md:col-span-5">
@@ -88,6 +84,8 @@ export function ShellPsdModal({ open, shellPsdEngine, onClose }: ShellPsdModalPr
                     <input type="number" step={1} value={aivIn.soundPowerPwlDb} onChange={(e) => setAivIn({ ...aivIn, soundPowerPwlDb: Number(e.target.value) })} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono" /></label>
                   <label className="space-y-0.5"><span className="text-slate-400">Damping ζ</span>
                     <input type="number" step={0.005} value={aivIn.dampingRatio} onChange={(e) => setAivIn({ ...aivIn, dampingRatio: Number(e.target.value) })} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono" /></label>
+<label className="space-y-0.5"><span className="text-slate-400">Gas density (kg/m3)</span><input aria-label="Gas density (kg/m3)" type="number" step="any" value={aivIn.gasDensityKgM3} onChange={e=>setAivIn({...aivIn,gasDensityKgM3:Number(e.target.value)})} className="w-full rounded bg-slate-950 px-2 py-1 font-mono"/></label>
+<label className="space-y-0.5"><span className="text-slate-400">Sound speed (m/s)</span><input aria-label="Sound speed (m/s)" type="number" step="any" value={aivIn.speedOfSoundMs} onChange={e=>setAivIn({...aivIn,speedOfSoundMs:Number(e.target.value)})} className="w-full rounded bg-slate-950 px-2 py-1 font-mono"/></label>
                   <label className="space-y-0.5"><span className="text-slate-400">Weld SCF</span>
                     <input type="number" step={0.1} value={aivIn.scf} onChange={(e) => setAivIn({ ...aivIn, scf: Number(e.target.value) })} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono" /></label>
                   <label className="space-y-0.5"><span className="text-slate-400">BS 7608 Class</span>
@@ -101,7 +99,7 @@ export function ShellPsdModal({ open, shellPsdEngine, onClose }: ShellPsdModalPr
                 {aivOut && (
                   <div className="rounded border border-slate-800 bg-slate-950/75 p-2 font-mono text-[10px] text-slate-300">
                     <div>D/t = {aivOut.shellModes.dOverT} · Ring Freq = {aivOut.shellModes.ringFrequencyHz} Hz</div>
-                    <div>Internal Wall Acoustic p_rms = {aivOut.acousticRmsPressurePa.toLocaleString()} Pa</div>
+                    <div>Internal Wall Acoustic p_rms = {aivOut.acousticRmsPressurePa.toLocaleString()} Pa</div><div>Pressure PSD integral: {aivOut.acousticPsdVariancePa2?.toExponential(5)} Pa²; target {aivOut.acousticTargetVariancePa2?.toExponential(5)} Pa²</div>
                     <div>Modes in 500–2500 Hz AIV Band: <span className="text-rose-300">{aivOut.shellModes.aivBandModeCount}</span></div>
                   </div>
                 )}
@@ -113,7 +111,7 @@ export function ShellPsdModal({ open, shellPsdEngine, onClose }: ShellPsdModalPr
                     <div className="flex items-center justify-between">
                       <span className="font-semibold text-slate-200">Broadband Stress PSD &amp; Dirlik Rainflow Fatigue</span>
                       <span className={`rounded px-2 py-0.5 font-mono text-[11px] font-bold ${aivOut.psdFatigue.passesDirlik ? "bg-emerald-950 text-emerald-300" : "bg-rose-950 text-rose-300"}`}>
-                        {aivOut.psdFatigue.passesDirlik ? "PASS DIRLIK" : "FAIL AIV FATIGUE"}
+                        {aivOut.psdFatigue.passesDirlik ? "SCREEN ≤ 1 — NOT QUALIFIED" : "SCREEN > 1 — INVESTIGATE"}
                       </span>
                     </div>
                     <StressPsdChart spectrum={aivOut.psdFatigue.spectrum} />

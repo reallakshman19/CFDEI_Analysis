@@ -10,9 +10,9 @@ import { describe, expect, it } from "vitest";
 describe("Vertical 2 (V2.3) — J2 Elastoplastic Hardening & ASME VIII Div. 2 Part 5 Limit-Load", () => {
   it("computes exact Lamé initial yield and Hill plastic collapse pressures for thick cylinders", () => {
     // r_i = 0.1, r_o = 0.2 (k=2), sy = 250 MPa
-    // p_y = (250/sqrt(3))*(1 - 1/4) = 108.253 MPa; p_lim = (2/sqrt(3))*250*ln(2) = 200.094 MPa
+    // p_y = (250/sqrt(3))*(1 - 1/4) = 250/Math.sqrt(((-1-5/3)**2+(5/3-.2)**2+(.2+1)**2)/2) MPa; p_lim = (2/sqrt(3))*250*ln(2) = 200.094 MPa
     const ref = computeLameHillReferenceTs(0.1, 0.2, 250e6);
-    expect(ref.lameInitialYieldMpa).toBeCloseTo(108.253, 2);
+    expect(ref.lameInitialYieldMpa).toBeCloseTo(250/Math.sqrt(((-1-5/3)**2+(5/3-.2)**2+(.2+1)**2)/2), 2);
     expect(ref.hillPlasticCollapseMpa).toBeCloseTo(200.094, 2);
     expect(ref.hillPlasticCollapseMpa / ref.lameInitialYieldMpa).toBeGreaterThan(1.8);
   });

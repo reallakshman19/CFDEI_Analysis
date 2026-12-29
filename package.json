@@ -24,7 +24,8 @@
     "typecheck:test": "tsc -p tsconfig.test.json --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
-    "check:dist": "node scripts/check_dist_gates.mjs"
+    "check:dist": "node scripts/check_dist_gates.mjs",
+    "check:daemon": "node scripts/verify_daemon_policy.mjs && node scripts/verify_daemon_http.mjs"
   },
   "devDependencies": {
     "@types/node": "^22.10.2",

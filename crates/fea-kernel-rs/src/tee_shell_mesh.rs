@@ -65,6 +65,7 @@ pub struct TeeShellMesh {
 /// of a 90-degree header-to-branch pipe tee with exact IIW 0.4t/1.0t weld-toe sampling rings
 /// and optional per-element reinforcing pad thickness.
 pub fn generate_conformal_pipe_tee_mesh(cfg: &TeeShellMeshConfig) -> Result<TeeShellMesh, String> {
+    crate::advanced_input_validation::tee(cfg)?;
     let t_h = cfg.header_wall_mm * 0.001;
     let t_b = cfg.branch_wall_mm * 0.001;
     let r_h = 0.5 * (cfg.header_od_mm * 0.001 - t_h);
@@ -80,8 +81,11 @@ pub fn generate_conformal_pipe_tee_mesh(cfg: &TeeShellMeshConfig) -> Result<TeeS
             r_h * 1000.0
         ));
     }
-    let l_h = cfg.header_length_m.max(r_b * 5.0);
-    let l_b = cfg.branch_length_m.max(r_b * 2.0);
+    if cfg.header_length_m < r_b * 5.0 || cfg.branch_length_m < r_b * 2.0 {
+        return Err("Header/branch length is below supported O-grid geometry bounds.".into());
+    }
+    let l_h = cfg.header_length_m;
+    let l_b = cfg.branch_length_m;
 
     let n_circ_raw = cfg.n_circ.unwrap_or(24).clamp(16, 64);
     let n_circ = ((n_circ_raw + 7) / 8) * 8; // Enforce multiple of 8 so O-grid corners sit at 45/135/225/315 deg

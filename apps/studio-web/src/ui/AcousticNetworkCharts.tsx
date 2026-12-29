@@ -56,7 +56,7 @@ export function BranchedPulsationSpectrumSvg({
       <path d={pulsPath} fill="none" stroke="#38bdf8" strokeWidth="2" />
       <text x={padL} y={h - 6} fill="#94a3b8" fontSize="8.5" fontFamily="monospace">{fMin.toFixed(0)} Hz</text>
       <text x={w * 0.5} y={h - 6} textAnchor="middle" fill="#94a3b8" fontSize="8.5" fontFamily="monospace">
-        Branched Network Max Pulsation (% Line P) vs API 618 Limit
+        Pulsation (% line P) / approx. screen
       </text>
       <text x={w - padR} y={h - 6} textAnchor="end" fill="#94a3b8" fontSize="8.5" fontFamily="monospace">{fMax.toFixed(0)} Hz</text>
     </svg>
@@ -97,7 +97,7 @@ export function ReachShakingForcesBarSvg({ reaches }: { reaches: AcousticReachPe
   const maxF = Math.max(10, ...reaches.map((r) => r.peakForceN));
   return (
     <div className="space-y-1 rounded border border-slate-800 bg-slate-950/80 p-2 font-mono text-[10px]">
-      <div className="font-semibold text-amber-300">Peak 3D Unbalanced Acoustic Shaking Forces by Pipe Reach</div>
+      <div className="font-semibold text-amber-300">Peak axial pressure-difference diagnostic per reach</div>
       {reaches.map((r) => (
         <div key={r.pipeId} className="flex items-center gap-2">
           <span className="w-20 truncate text-slate-300">{r.pipeId}</span>

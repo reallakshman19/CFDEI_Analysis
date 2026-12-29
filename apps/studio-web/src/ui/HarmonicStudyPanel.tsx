@@ -1,0 +1,19 @@
+import {useState} from "react";
+import type {ModalHarmonicSettings,ModalHarmonicResultPayload,Generic3dDocument,FeaStudySpec,VolumeMeshPayload,Vec3} from "@g3d/core-contracts";
+import type {SimulationActions} from "./SimulateInspector";
+type Props={doc:Generic3dDocument;study:FeaStudySpec;mesh:VolumeMeshPayload;solve:NonNullable<SimulationActions["solveHarmonic"]>};
+export function HarmonicStudyPanel({doc,study,mesh,solve}:Props){
+ const [direction,D]=useState("Y"),[kind,K]=useState<"base_acceleration"|"base_velocity">("base_acceleration"),[amp,A]=useState(1),[damp,Z]=useState(.02),[lo,L]=useState(1),[hi,H]=useState(160),[n,N]=useState(80),[m,M]=useState(12),[busy,B]=useState(false),[err,E]=useState(""),[result,R]=useState<{settings:ModalHarmonicSettings;result:ModalHarmonicResultPayload}|null>(null);
+ const run=async()=>{const axis=({X:[1,0,0],Y:[0,1,0],Z:[0,0,1]}[direction]??[0,1,0]) as Vec3;
+ const settings:ModalHarmonicSettings={excitation:kind==="base_acceleration"?{kind,direction:axis,amplitudeMs2:amp}:{kind,direction:axis,amplitudeMs:amp},dampingRatio:damp,freqMinHz:lo,freqMaxHz:hi,numFreqSteps:n,numModes:m};
+ B(true);E("");R(null);try{R({settings,result:await solve(doc,study,mesh,settings)});}catch(e){E(String(e));}finally{B(false);}};
+ const field=(label:string,v:number,set:(v:number)=>void)=><label className="block">{label}<input type="number" step="any" aria-label={label} value={v} disabled={busy} onChange={e=>{set(Number(e.target.value));R(null);}} className="w-full rounded bg-slate-950 px-2 py-1"/></label>;
+ const exportResult=()=>{if(!result)return;const a=document.createElement("a"),url=URL.createObjectURL(new Blob([JSON.stringify({method:"Solid FE normal-mode superposition; harmonic base excitation",study,geometry:doc.nodes,materials:doc.materials,settings:result.settings,result:{...result.result,peakDispF32:Array.from(result.result.peakDispF32),peakVonMisesF32:Array.from(result.result.peakVonMisesF32)}},null,2)],{type:"application/json"}));a.href=url;a.download="solid-harmonic-receipt.json";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
+ if(mesh.elementType==="quad4")return <p className="px-3 text-xs text-amber-300">MITC4 shell harmonic response not implemented; no solid substitution.</p>;
+ return <details className="m-3 rounded border border-sky-800 p-2 text-xs"><summary>Solid FE harmonic frequency response</summary><p>Actual current modal mesh; normal-mode superposition, zero-to-peak base excitation. Compare converged modes and mesh before interpreting local stress.</p><div className="grid grid-cols-2 gap-1">
+ <label>Excitation<select aria-label="Harmonic excitation" value={kind} disabled={busy} onChange={e=>{K(e.target.value as typeof kind);R(null);}}><option value="base_acceleration">Base acceleration</option><option value="base_velocity">Base velocity</option></select></label>
+ <label>Direction<select aria-label="Harmonic direction" value={direction} disabled={busy} onChange={e=>{D(e.target.value);R(null);}}>{["X","Y","Z"].map(v=><option key={v}>{v}</option>)}</select></label>
+ {field(kind==="base_acceleration"?"Acceleration amplitude (m/s²)":"Velocity amplitude (m/s)",amp,A)}{field("Harmonic damping ratio",damp,Z)}{field("Sweep minimum Hz",lo,L)}{field("Sweep maximum Hz",hi,H)}{field("Sweep intervals",n,N)}{field("Retained modes",m,M)}</div>
+ <button disabled={busy} onClick={()=>void run()} className="mt-1 rounded bg-sky-700 p-1">{busy?"Solving harmonic…":"Run solid harmonic"}</button>{err&&<p role="alert">NOT ASSESSED: {err}</p>}
+ {result&&<div><p>Peak frequency: {result.result.peakFrequencyHz.toFixed(5)} Hz; displacement amplitude {(1000*result.result.peakDispM).toFixed(6)} mm; peak VM {(result.result.peakVonMisesPa/1e6).toFixed(4)} MPa.</p><button onClick={exportResult} className="rounded bg-slate-700 p-1">Export harmonic receipt</button></div>}</details>;
+}

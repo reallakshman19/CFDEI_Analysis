@@ -7,6 +7,7 @@ import type {
   SurgeTimeSample,
   Vec3,
 } from "@g3d/core-contracts";
+import { validateSurgeInput } from "./surgeInputValidation";
 import { stepAirValveNodeTs, stepReliefValveNodeTs, stepSuterPumpNodeTs } from "./surgeHydraulicHelpers";
 import { runSurgeNetworkWasmBridge } from "./surgeNetworkWasmAdapter";
 
@@ -14,11 +15,12 @@ const G_ACCEL = 9.80665;
 
 /** Exact TypeScript mirror of Rust `solve_branched_surge_network` (Courant-1 MOC + DVCM + Pump + Surge Vessel). */
 export function solveBranchedSurgeNetworkTs(spec: SurgeNetworkSpec): SurgeNetworkResult {
+  validateSurgeInput(spec);
   const nNodes = spec.nodes.length;
   const nPipes = spec.pipes.length;
   if (nNodes < 2 || nPipes === 0) throw new Error("Surge network requires >= 2 nodes and >= 1 pipe.");
 
-  const rho = Math.max(1, spec.fluidDensityKgM3);
+  const rho = spec.fluidDensityKgM3;
   const rhoG = rho * G_ACCEL;
   const hVapGauge = (spec.vaporPressurePa - 101_325) / rhoG;
 
@@ -28,36 +30,39 @@ export function solveBranchedSurgeNetworkTs(spec: SurgeNetworkSpec): SurgeNetwor
     const pb = spec.nodes[p.endNode].positionM;
     const dv: Vec3 = [pb[0] - pa[0], pb[1] - pa[1], pb[2] - pa[2]];
     const gLen = Math.hypot(dv[0], dv[1], dv[2]);
-    const len = Math.max(1.0, p.lengthOverrideM ?? gLen);
+    const len = (p.lengthOverrideM ?? gLen);
     const dir: Vec3 = gLen > 1e-6 ? [dv[0] / gLen, dv[1] / gLen, dv[2] / gLen] : [1, 0, 0];
-    const dM = Math.max(0.01, p.innerDiameterMm * 0.001);
-    const tM = Math.max(0.001, p.wallThicknessMm * 0.001);
+    const dM = (p.innerDiameterMm * 0.001);
+    const tM = (p.wallThicknessMm * 0.001);
     const area = 0.25 * Math.PI * dM * dM;
     const aNom = p.waveSpeedOverrideMs ?? Math.sqrt(
-      spec.fluidBulkModulusPa / (rho * (1 + (spec.fluidBulkModulusPa / Math.max(1e6, spec.pipeYoungsModulusPa)) * (dM / tM) * 0.91))
+      spec.fluidBulkModulusPa / (rho * (1 + (spec.fluidBulkModulusPa / spec.pipeYoungsModulusPa) * (dM / tM) * 0.91))
     );
     minTravelT = Math.min(minTravelT, len / aNom);
     return { p, len, dir, dM, area, aNom };
   });
 
-  const minReaches = Math.max(2, Math.min(30, Math.round(spec.minReachesShortestPipe)));
-  const dt = Math.max(1e-4, minTravelT / minReaches);
-  const nSteps = Math.max(10, Math.min(2500, Math.ceil(Math.max(dt * 4, spec.simulationTimeS) / dt)));
+  const minReaches = spec.minReachesShortestPipe;
+  const dt = minTravelT / minReaches;
+  const nSteps = Math.ceil(spec.simulationTimeS/dt);
 
+  if(!Number.isFinite(dt)||dt<=0||nSteps<1||nSteps>4000||nNodes*nSteps>500000)throw Error("Surge time/grid exceeds bounded history budget; adjust time or spatial resolution.");
   const pipes = raw.map(({ p, len, dir, dM, area, aNom }) => {
-    const nReach = Math.max(2, Math.min(160, Math.round(len / (aNom * dt))));
+    const nReach = Math.round(len/(aNom*dt));
+    if(nReach<2||nReach>2000)throw Error(`Surge pipe ${p.id} exceeds physical synchronized reach budget.`);
     const dx = len / nReach;
     const aAdj = dx / dt;
     return {
-      id: p.id, start: p.startNode, end: p.endNode, dir, area, aWave: aAdj, nReach,
+      id: p.id, start: p.startNode, end: p.endNode, dir, area, aWave: aAdj, aNom,nReach,
       bImp: aAdj / (G_ACCEL * area),
-      rFric: (Math.max(0, p.darcyFriction) * dx) / (2 * G_ACCEL * dM * area * area),
+      rFric: (p.darcyFriction * dx) / (2 * G_ACCEL * dM * area * area),
       q0: p.initialFlowM3s,
       hasCv: Boolean(p.hasCheckValve),
       cvSlamQ: -(p.checkValveSlamVelMs ?? 0) * area,
     };
   });
 
+  if(pipes.reduce((total,p)=>total+p.nReach,0)*nSteps>50000000)throw Error("Surge space-time budget exceeded; adjust physical grid or duration.");
   const nodeInc: Array<Array<{ pi: number; isEnd: boolean }>> = Array.from({ length: nNodes }, () => []);
   pipes.forEach((pm, pi) => {
     nodeInc[pm.start].push({ pi, isEnd: false });
@@ -143,12 +148,12 @@ export function solveBranchedSurgeNetworkTs(spec: SurgeNetworkSpec): SurgeNetwor
     maxVaporCavityLiters: 0, peakUnbalancedForceN: 0, peakForceVecN: [0, 0, 0], cavitated: false,
   }));
   const reachEnv: SurgeReachEnvelope[] = pipes.map((pm) => ({
-    pipeId: pm.id, waveSpeedMs: pm.aWave, numReaches: pm.nReach,
+    pipeId: pm.id, waveSpeedMs: pm.aWave, nominalWaveSpeedMs:pm.aNom,waveSpeedAdjustmentPct:100*(pm.aWave/pm.aNom-1),numReaches: pm.nReach,
     maxPressurePa: -Infinity, minPressurePa: Infinity, peakAxialThrustN: 0, checkValveSlammed: false,
   }));
 
   const history: SurgeTimeSample[] = [];
-  const strideOut = Math.max(1, Math.floor(nSteps / 220));
+  const strideOut = 1;
   let globMaxP = -Infinity, globMinP = Infinity, globMaxCavL = 0, globPeakThrust = 0;
   let anyCav = false;
 
@@ -224,7 +229,7 @@ export function solveBranchedSurgeNetworkTs(spec: SurgeNetworkSpec): SurgeNetwor
       history.push({
         timeS: tNow, maxNetworkPressurePa: stepMaxP, minNetworkPressurePa: stepMinP,
         totalVaporCavityLiters: stepCavL, maxBendThrustN: stepMaxThrust,
-        pumpSpeedRatio: pumpRatio, surgeVesselGasVolM3: svVol, nodePressuresPa: nodePNow,
+        pumpSpeedRatio: pumpRatio, surgeVesselGasVolM3: svVol, nodePressuresPa: nodePNow,nodePressureTractionN:nodeFVec,
       });
     }
     if (step === nSteps) break;

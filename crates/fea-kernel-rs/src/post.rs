@@ -293,6 +293,32 @@ fn tet_barycentric(p: [f64; 3], coords: &[f64], v: [usize; 4]) -> Option<[f64; 4
     Some([l0, l1, l2, l3])
 }
 
+// Isoparametric Tet10 inverse: the physical point must be inside the curved
+// element, not merely inside its four-corner linear approximation.
+fn tet10_barycentric(pos:[f64;3], coords:&[f64], elem:&[u32], mut l:[f64;4]) -> Option<[f64;4]> {
+    let edges=[(0,1),(1,2),(2,0),(0,3),(2,3),(1,3)];
+    let dl=[[-1.0,-1.0,-1.0],[1.0,0.0,0.0],[0.0,1.0,0.0],[0.0,0.0,1.0]];
+    let p=|i:usize| [coords[elem[i] as usize*3],coords[elem[i] as usize*3+1],coords[elem[i] as usize*3+2]];
+    let scale=(1..10).map(|i|norm3([p(i)[0]-p(0)[0],p(i)[1]-p(0)[1],p(i)[2]-p(0)[2]])).fold(0.0_f64,f64::max);
+    if scale<=0.0{return None;}
+    for _ in 0..25{
+        let mut w=[0.0;10];let mut dw=[[0.0;3];10];
+        for i in 0..4{w[i]=l[i]*(2.0*l[i]-1.0);for k in 0..3{dw[i][k]=(4.0*l[i]-1.0)*dl[i][k];}}
+        for (j,(a,b)) in edges.iter().copied().enumerate(){
+            w[4+j]=4.0*l[a]*l[b];for k in 0..3{dw[4+j][k]=4.0*(dl[a][k]*l[b]+l[a]*dl[b][k]);}
+        }
+        let mut x=[0.0;3];let mut jac=[[0.0;3];3];
+        for i in 0..10{let q=p(i);for d in 0..3{x[d]+=w[i]*q[d];for k in 0..3{jac[k][d]+=dw[i][k]*q[d];}}}
+        let r=[pos[0]-x[0],pos[1]-x[1],pos[2]-x[2]];
+        if norm3(r)<scale*1e-9+1e-12{return Some(l);}
+        let det=dot3(jac[0],cross3(jac[1],jac[2]));if det.abs()<scale.powi(3)*1e-12{return None;}
+        let d=[dot3(r,cross3(jac[1],jac[2]))/det,dot3(jac[0],cross3(r,jac[2]))/det,dot3(jac[0],cross3(jac[1],r))/det];
+        for k in 0..3{l[k+1]+=d[k];}l[0]=1.0-l[1]-l[2]-l[3];
+        if l.iter().any(|v|!v.is_finite()||v.abs()>10.0){return None;}
+    }
+    None
+}
+
 pub fn linearize_stress_along_line(
     coords: &[f64],
     elem_conn: &[u32],
@@ -302,7 +328,13 @@ pub fn linearize_stress_along_line(
     point_b: [f64; 3],
     num_samples: usize,
 ) -> Result<StressLinearizationResult, String> {
-    let n_pts = num_samples.max(5);
+    if !(5..=2001).contains(&num_samples) { return Err("SCL sample count must be 5–2001.".into()); }
+    if coords.is_empty() || coords.len() % 3 != 0 || coords.iter().any(|x| !x.is_finite())
+        || nodal_stress_tensor_f32.len() != coords.len() * 2 || nodal_stress_tensor_f32.iter().any(|x| !x.is_finite())
+        || elem_conn.iter().any(|&i| i as usize >= coords.len()/3) {
+        return Err("Invalid SCL mesh or recovered stress field.".into());
+    }
+    let n_pts = num_samples;
     let delta = [
         point_b[0] - point_a[0],
         point_b[1] - point_a[1],
@@ -317,6 +349,7 @@ pub fn linearize_stress_along_line(
         ElementType::Tet4 => 4,
         ElementType::Tet10 => 10,
     };
+    if elem_conn.is_empty() || elem_conn.len() % stride != 0 { return Err("Invalid SCL connectivity.".into()); }
     let elem_count = elem_conn.len() / stride;
 
     let mut aabbs: Vec<([f64; 3], [f64; 3])> = Vec::with_capacity(elem_count);
@@ -328,6 +361,14 @@ pub fn linearize_stress_along_line(
             for k in 0..3 {
                 mn[k] = mn[k].min(coords[i3 + k]);
                 mx[k] = mx[k].max(coords[i3 + k]);
+            }
+        }
+        if stride==10{
+            for (j,(a,b)) in [(0,1),(1,2),(2,0),(0,3),(2,3),(1,3)].iter().copied().enumerate(){
+                for k in 0..3{
+                    let q=2.0*coords[elem[4+j] as usize*3+k]-0.5*(coords[elem[a] as usize*3+k]+coords[elem[b] as usize*3+k]);
+                    mn[k]=mn[k].min(q);mx[k]=mx[k].max(q);
+                }
             }
         }
         aabbs.push((mn, mx));
@@ -360,7 +401,7 @@ pub fn linearize_stress_along_line(
                 elem[2] as usize,
                 elem[3] as usize,
             ];
-            if let Some(l) = tet_barycentric(pos, coords, corners) {
+            if let Some(l) = tet_barycentric(pos, coords, corners).and_then(|l| if stride==10 {tet10_barycentric(pos,coords,elem,l)} else {Some(l)}) {
                 if l[0] >= -eps && l[1] >= -eps && l[2] >= -eps && l[3] >= -eps {
                     let mut tensor = [0.0f64; 6];
                     match elem_type {
@@ -401,7 +442,7 @@ pub fn linearize_stress_along_line(
 
         let (inside_solid, t_val) = match hit_tensor {
             Some(t) => (true, t),
-            None => (false, [0.0; 6]),
+            None => return Err(format!("SCL sample {} of {} lies outside the solid; integration withheld.", i + 1, n_pts)),
         };
         let principals = principal_stresses(t_val);
         samples.push(PathSamplePoint {

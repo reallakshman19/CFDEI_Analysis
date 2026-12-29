@@ -97,6 +97,8 @@ pub struct ContactZoneSummary {
     pub open_liftoff_nodes: usize,
     pub total_normal_force_n: f64,
     pub total_friction_force_n: f64,
+    pub friction_resultant_n: [f64; 3],
+    pub gross_nodal_friction_force_n: f64,
     pub max_contact_pressure_mpa: f64,
     pub min_contact_pressure_mpa: f64,
     pub max_penetration_mm: f64,
@@ -179,6 +181,10 @@ pub fn solve_contact_bolt_mpc(
     if elem_conn.is_empty() || elem_conn.len() % stride != 0 {
         return Err("elem_conn length mismatch.".into());
     }
+    if node_coords.iter().any(|x| !x.is_finite()) || elem_conn.iter().any(|&i| i as usize >= node_count) {
+        return Err("Invalid contact mesh coordinates or connectivity.".into());
+    }
+    crate::advanced_input_validation::contact(config, node_count)?;
     let elem_count = elem_conn.len() / stride;
 
     let frames = build_node_frames(node_coords, &config.constraints)?;
@@ -780,7 +786,8 @@ pub fn solve_contact_bolt_mpc(
 
     // Execute Stage 1 (Bolt Pretension) if bolts exist, then lock bolt nut free-length and run Stage 2 (Operating)
     if !config.bolts.is_empty() {
-        run_stage(true, &mut u_loc, &mut zones, &mut mpc_lams, &bolt_delta_lock)?;
+        let (preload_converged, _) = run_stage(true, &mut u_loc, &mut zones, &mut mpc_lams, &bolt_delta_lock)?;
+        if !preload_converged { return Err("Bolt preload stage did not converge; nut length cannot be locked.".into()); }
         let mut u_pre_glob = vec![0.0f64; solid_dofs];
         for n in 0..node_count {
             let g3 = n * 3;
@@ -864,6 +871,7 @@ pub fn solve_contact_bolt_mpc(
         let k_gask = zcfg.gasket_stiffness_n_m3.unwrap_or(0.0);
         let (mut closed, mut stick, mut slide, mut open_cnt) = (0usize, 0usize, 0usize, 0usize);
         let (mut tot_fn, mut tot_ft, mut max_p, mut min_p) = (0.0_f64, 0.0_f64, 0.0_f64, f64::INFINITY);
+        let mut resultant = [0.0; 3];
         let (mut max_pen, mut max_gap, mut max_slip) = (0.0f64, 0.0f64, 0.0f64);
 
         for (k, &ni) in zcfg.node_indices.iter().enumerate() {
@@ -885,6 +893,7 @@ pub fn solve_contact_bolt_mpc(
                 max_slip = max_slip.max(gt_mag * 1000.0);
                 let ft_k = zs.lam_t[k][0].hypot(zs.lam_t[k][1]);
                 tot_ft += ft_k;
+                for j in 0..3 { resultant[j] += zs.lam_t[k][0] * zs.t1[j] + zs.lam_t[k][1] * zs.t2[j]; }
                 if zcfg.friction_mu > 1e-9 {
                     if ft_k >= 0.99 * zcfg.friction_mu * fn_k { slide += 1; } else { stick += 1; }
                 } else {
@@ -904,7 +913,9 @@ pub fn solve_contact_bolt_mpc(
             sliding_nodes: slide,
             open_liftoff_nodes: open_cnt,
             total_normal_force_n: tot_fn,
-            total_friction_force_n: tot_ft,
+            total_friction_force_n: norm3(resultant),
+            friction_resultant_n: resultant,
+            gross_nodal_friction_force_n: tot_ft,
             max_contact_pressure_mpa: max_p,
             min_contact_pressure_mpa: if min_p.is_finite() { min_p } else { 0.0 },
             max_penetration_mm: max_pen,
@@ -1058,7 +1069,8 @@ pub struct BoltedFlangeSubmodelResult {
 pub fn run_bolted_flange_contact_submodel(
     cfg: &BoltedFlangeSubmodelConfig,
 ) -> Result<BoltedFlangeSubmodelResult, String> {
-    let n_bolts = cfg.num_bolts.clamp(4, 36);
+    crate::advanced_input_validation::flange(cfg)?;
+    let n_bolts = cfg.num_bolts;
     if cfg.outer_radius_m <= cfg.bolt_circle_radius_m || cfg.bolt_circle_radius_m <= cfg.inner_radius_m {
         return Err("Flange requires outer_radius_m > bolt_circle_radius_m > inner_radius_m.".into());
     }
@@ -1280,7 +1292,11 @@ pub struct PipeShoeContactResult {
     pub converged: bool,
     pub state_label: String, // "STICK" | "SLIDING" | "LIFT_OFF"
     pub normal_reaction_kn: f64,
+    /// Reaction magnitude in the entered pipe lateral X direction.
     pub friction_reaction_kn: f64,
+    pub friction_resultant_magnitude_kn:f64,
+    pub friction_resultant_kn:[f64;3],
+    pub gross_nodal_friction_kn:f64,
     pub coulomb_breakaway_kn: f64,
     pub max_lateral_disp_mm: f64,
     pub max_liftoff_gap_mm: f64,
@@ -1293,9 +1309,10 @@ pub struct PipeShoeContactResult {
 pub fn run_pipe_shoe_liftoff_submodel(
     cfg: &PipeShoeContactConfig,
 ) -> Result<PipeShoeContactResult, String> {
-    let l = cfg.shoe_length_m.max(0.05);
-    let w = cfg.shoe_width_m.max(0.05);
-    let h = cfg.shoe_height_m.max(0.02);
+    crate::advanced_input_validation::shoe(cfg)?;
+    let l = cfg.shoe_length_m;
+    let w = cfg.shoe_width_m;
+    let h = cfg.shoe_height_m;
 
     // 2x1x1 Tet10 brick representing the steel shoe baseplate + web
     let (nx, ny, nz) = (2usize, 1usize, 1usize);
@@ -1372,7 +1389,7 @@ pub fn run_pipe_shoe_liftoff_submodel(
     }
 
     let top_area = l * w;
-    let k_found = (cfg.pipe_lateral_stiffness_n_m.max(1e3)) / top_area;
+    let k_found = (cfg.pipe_lateral_stiffness_n_m) / top_area;
     let b_areas = vec![top_area / (bottom_nodes.len().max(1) as f64); bottom_nodes.len()];
 
     let out = solve_contact_bolt_mpc(
@@ -1435,7 +1452,10 @@ pub fn run_pipe_shoe_liftoff_submodel(
         converged: out.converged,
         state_label,
         normal_reaction_kn: cz.total_normal_force_n / 1000.0,
-        friction_reaction_kn: cz.total_friction_force_n / 1000.0,
+        friction_reaction_kn: cz.friction_resultant_n[0].abs() / 1000.0,
+        friction_resultant_magnitude_kn:cz.total_friction_force_n/1000.0,
+        friction_resultant_kn:cz.friction_resultant_n.map(|v|v/1000.0),
+        gross_nodal_friction_kn:cz.gross_nodal_friction_force_n/1000.0,
         coulomb_breakaway_kn: (cfg.friction_mu.max(0.0) * cz.total_normal_force_n) / 1000.0,
         max_lateral_disp_mm: max_ux * 1000.0,
         max_liftoff_gap_mm: cz.max_liftoff_gap_mm,

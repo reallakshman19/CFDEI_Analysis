@@ -45,12 +45,12 @@ export interface WaterHammerMocSpec {
   fluidBulkModulusPa: number;
   waveSpeedOverrideMs?: number;
   darcyFriction: number;
-  reservoirPressurePa: number;
+  reservoirPressurePa: number; // gauge Pa; atmosphere 101325 Pa absolute
   initialVelocityMs: number;
   valveClosureTimeS: number;
   simulationTimeS: number;
   numReaches: number;
-  vaporPressurePa?: number;
+  vaporPressurePa?: number; // absolute Pa
 }
 
 export interface WaterHammerTimePoint {
@@ -70,6 +70,10 @@ export interface WaterHammerMocResult {
   peakThrustN: number;
   cavitationOccurred: boolean;
   dtS: number;
+  pressureDatum:string;
+  vaporFloorGaugePa:number;
+  requestedDurationS:number;
+  actualDurationS:number;
   history: WaterHammerTimePoint[];
 }
 
@@ -101,7 +105,7 @@ export interface ModalTransientResult {
   peakVelocityMs: number;
   peakStressPa: number;
   staticEquivDisplacementM: number;
-  dynamicAmplificationFactor: number;
+  dynamicAmplificationFactor: number|null;
   history: ModalTransientPoint[];
 }
 
@@ -134,6 +138,7 @@ export interface PipeSpanModalResult {
 export interface FluidDynamicsPort {
   solveAcousticTmm(spec: AcousticTmmSpec): AcousticTmmResult;
   solveWaterHammerMoc(spec: WaterHammerMocSpec): WaterHammerMocResult;
+  solveWaterHammerMocWasm?(spec:WaterHammerMocSpec):Promise<WaterHammerMocResult>;
   solveModalTransient(spec: ModalTransientSpec): ModalTransientResult;
   evaluatePipeSpanModal(spec: PipeSpanModalSpec): PipeSpanModalResult;
 }

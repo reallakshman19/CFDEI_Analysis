@@ -22,7 +22,7 @@ export type BranchWeldType =
   | "full_encirclement_saddle";
 
 export type FluidPhase = "gas" | "liquid" | "two_phase";
-export type LofBand = "low" | "medium" | "high";
+export type LofBand = "low" | "medium" | "high" | "unassessed";
 export type EiFailureMechanism = "FIT" | "AIV" | "CAV" | "HFAE" | "SBC" | "TW";
 
 export interface AcousticSourceSpec {
@@ -40,6 +40,8 @@ export interface AcousticSourceSpec {
   gamma?: number;
   /** Valve low-noise trim attenuation (dB) subtracted from Carucci-Mueller source PWL */
   lowNoiseTrimDb?: number;
+  /** Explicit EI source factor; absent legacy value is provisional. */
+  sonicFactor?: "nonsonic" | "sonic" | "upper_estimate";
   /** Optional valve pressure recovery factor FL for liquid cavitation (default 0.7) */
   flFactor?: number;
   /** Fluid vapor pressure Pv (Pa) for liquid cavitation screening */
@@ -64,7 +66,9 @@ export interface SbcAttachmentSpec {
   /** Explicit host segment ID on mainline run */
   hostSegmentId?: string;
   /** Screening mode: simplified physical cantilever or EI Table 3 / GS 09 matrix */
-  mode?: "cantilever" | "ei_matrix";
+  mode?: "cantilever" | "ei_matrix" | "source_scores";
+  sourceGeometryScore?: number;
+  sourceLocationScore?: number;
   fittingType?: string;
   branchLengthBand?: string;
   valveCount?: string;
@@ -100,15 +104,81 @@ export interface PipingThermowellSpec {
   hostSegmentId?: string;
 }
 
+export interface PipingSourceSupport {
+  sourceId: string;
+  sourceKind: string;
+  sourceHostSegmentId: string;
+  sourceStationMm: number;
+  sourceStoredUp?: string;
+  sourceRestraint: Record<string, unknown>;
+}
+
+export type PipingComponentClass =
+  | "PIPE"
+  | "FLANGE"
+  | "VALVE"
+  | "REDUCER"
+  | "OLET"
+  | "TEE"
+  | "ELBOW"
+  | "RIGID";
+
+export interface PipingSupportRecordSpec {
+  id: string;
+  tag?: string;
+  family: string;
+  axis?: string;
+  sign?: string;
+  gapMm?: number;
+  springResolved?: boolean;
+  hostSegmentId?: string;
+  sourceAttrs?: Record<string, unknown>;
+}
+
+export interface PipingComponentGraphicSpec {
+  subtype?: string;
+  endPrep?: string;
+  flangeOdMm?: number;
+  flangeThicknessMm?: number;
+  flangeHubBaseOdMm?: number;
+  flangeHubEndOdMm?: number;
+  flangeBoltCount?: number;
+  flangeBoltCircleMm?: number;
+  flangeBoltHoleMm?: number;
+  flangeMatingFace?: "EP1" | "EP2" | "CENTER";
+  flangeVisualKind?: string;
+  cpPointM?: Vec3;
+  valveOverallHeightMm?: number;
+  valveHandwheelDiaMm?: number;
+  flowDirection?: "FORWARD" | "REVERSE";
+  operatorDir?: Vec3;
+  smallOdMm?: number;
+  startBoreMm?: number;
+  endBoreMm?: number;
+  isEccentric?: boolean;
+  offsetXMm?: number;
+  offsetYMm?: number;
+  bendRadiusMm?: number;
+  rawType?: string;
+  sourcePortRole?:string;
+  headerOdMm?:number;headerWallMm?:number;branchOdMm?:number;branchWallMm?:number;
+}
+
 export interface PipingNodeSpec {
   id: string;
   label: string;
   positionM: Vec3;
   kind: PipingNodeKind;
+  /** Original restraint rows, not equivalent to the screening node kind. */
+  sourceSupports?: PipingSourceSupport[];
   supportClass?: PipingSupportClass;
   weldType?: BranchWeldType;
   /** Branch OD (mm) at tees/stub-ins for d/D AIV severity factor */
   branchOdMm?: number;
+  /** Normalized GraphicMappingProtocol.v1 support/restraint records attached at this node */
+  supports?: PipingSupportRecordSpec[];
+  /** Explicit CAD component metadata for node-resident valves/flanges */
+  componentGraphic?: PipingComponentGraphicSpec;
   acousticSource?: AcousticSourceSpec;
   sbc?: SbcAttachmentSpec;
   deadLeg?: DeadLegSpec;
@@ -132,6 +202,13 @@ export interface PipingSegmentSpec {
   fluidViscosityPaS?: number;
   operatingPressurePa: number;
   supportClass: PipingSupportClass;
+  /** Geometry-only exchanges retain provisional process/support inputs until reviewed. */
+  fitInputBasis?: "provisional" | "reviewed";
+  /** Optional CAD component class for flange/valve/reducer segments (defaults to PIPE) */
+  componentClass?: PipingComponentClass;
+  /** Explicit CAD component graphic dimensions & subtype metadata */
+  componentGraphic?: PipingComponentGraphicSpec;
+  sourceRigidOffset?:{hostComponentId:string;hostSegmentId:string;stationMm:number;rootAnchorId:string;offsetMm:number};
 }
 
 export interface PipingNetworkSpec {
@@ -151,7 +228,8 @@ export interface SegmentScreeningResult {
   kineticEnergyPa: number; // rho * v^2
   machNumber: number;
   fvParameter: number;
-  fitLof: number;
+  fitLof: number | null;
+  fitStatus: "assessed" | "provisional" | "held";
   fitBand: LofBand;
   notes: string[];
 }
@@ -162,18 +240,29 @@ export interface NodeScreeningResult {
   aivPwlDb: number;
   aivLimitDb: number;
   aivLof: number;
+  aivStatus?: "diagnostic" | "held" | "not_applicable";
+  aivSourceStatus?: "assessed" | "provisional" | "no_excitation" | "held";
+  aivSourceNote?: string;
+  aivSourcePwlDb?: number | null;
   cavitationSigma?: number;
-  cavitationLof: number;
+  cavitationLof: number | null;
+  cavitationStatus?: "diagnostic" | "held";
+  cavitationRegime?: string;
   deadLegFreqHz?: number;
   deadLegStrouhal?: number;
   deadLegLof: number;
   deadLegT26Lof?: number;
   deadLegT26Ratio?: number;
+  deadLegT26Status?: "assessed" | "held";
+  deadLegT26Reason?: string;
+  deadLegQwLof?: number;
   sbcNaturalFreqHz?: number;
-  sbcLof: number;
+  sbcLof: number | null;
+  sbcStatus?: "assessed"|"diagnostic"|"held";
   twMountedHz?: number;
   twFreqRatio?: number;
-  twLof?: number;
+  twLof?: number | null;
+  twStatus?: "assessed"|"held";
   governingMechanism: EiFailureMechanism;
   governingLof: number;
   governingBand: LofBand;
@@ -189,6 +278,8 @@ export interface PipingScreeningReport {
   governingMechanism: EiFailureMechanism;
   highRiskCount: number;
   mediumRiskCount: number;
+  fitUnassessedCount: number;
+  fitProvisionalCount: number;
   segmentResults: Record<string, SegmentScreeningResult>;
   nodeResults: Record<string, NodeScreeningResult>;
   summaryFindings: string[];

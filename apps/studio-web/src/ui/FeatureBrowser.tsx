@@ -156,6 +156,8 @@ export function FeatureBrowser({
       {activeModal && (
         <section className="space-y-1">
           <div className="font-semibold text-sky-300">Natural Modes ({activeModal.modes.length})</div>
+          <div>{activeModal.formulation??"FE"} · {activeModal.dofCount.toLocaleString()} solver DOFs · {activeModal.iterations} iterations · {activeModal.converged?"Converged":"NOT CONVERGED — held"}; mode shapes are normalized.</div>
+          <div>Cumulative directional effective mass X/Y/Z: {[0,1,2].map(i=>(100*activeModal.modes.reduce((v,m)=>v+m.effectiveMassRatio[i],0)).toFixed(1)+"%").join(" / ")}</div>
           <div className="max-h-36 space-y-1 overflow-y-auto">
             {activeModal.modes.map((m, idx) => (
               <button
@@ -167,7 +169,7 @@ export function FeatureBrowser({
                 }`}
               >
                 <span>Mode {m.modeIndex}</span>
-                <span>{m.frequencyHz.toFixed(2)} Hz</span>
+                <span>{m.frequencyHz.toFixed(2)} Hz{m.residualNorm!==undefined?` · residual ${m.residualNorm.toExponential(1)}`:""}</span>
               </button>
             ))}
           </div>

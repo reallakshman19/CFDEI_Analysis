@@ -31,6 +31,7 @@ export interface TeeSubmodelProjectState {
   sourcePipingNodeId?: string;
   sourceLabel?: string;
   propagatedPwlDb?: number;
+  transferWarnings?:string[];
 }
 
 /**

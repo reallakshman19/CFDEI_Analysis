@@ -10,6 +10,7 @@ import type {
 } from "@g3d/core-contracts";
 import { solveBranchedAcousticNetworkTs, synthesizeCompressorHarmonicsTs } from "./acousticNetworkTs";
 import { runApi618SpeedSweepWasmBridge, solveApi618SpeedSweepTs } from "./api618SpeedSweep";
+import { validateAcousticInput } from "./acousticValidation";
 import { ensureRustFeaWasm } from "./wasmSolverWorker";
 
 export { solveBranchedAcousticNetworkTs, synthesizeCompressorHarmonicsTs };
@@ -22,6 +23,7 @@ export class AcousticNetworkClient implements AcousticNetworkPort {
     return solveBranchedAcousticNetworkTs(spec);
   }
   async solveNetworkWasm(spec: AcousticNetworkSpec): Promise<AcousticNetworkResult> {
+    validateAcousticInput(spec);
     const wasm = await ensureRustFeaWasm();
     const raw = wasm.run_branched_acoustic_network_wasm({
       fluid_density_kg_m3: spec.fluidDensityKgM3,
@@ -62,6 +64,8 @@ export class AcousticNetworkClient implements AcousticNetworkPort {
         frequencyHz: s.frequency_hz as number, maxPulsationPpPa: s.max_pulsation_pp_pa as number,
         maxPulsationPct: s.max_pulsation_pct as number, api618LimitPct: s.api618_limit_pct as number,
         maxShakingForceN: s.max_shaking_force_n as number, nodePpPa: s.node_pp_pa as number[],
+        nodePressureRePa: s.node_pressure_re_pa as number[], nodePressureImPa: s.node_pressure_im_pa as number[],
+        continuityRelError: s.continuity_rel_error as number, sourcePowerW: s.source_power_w as number, absorbedPowerW: s.absorbed_power_w as number,
       })),
     };
   }

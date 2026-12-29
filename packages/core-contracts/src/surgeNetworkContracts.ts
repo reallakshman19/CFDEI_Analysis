@@ -96,6 +96,7 @@ export interface SurgeTimeSample {
   pumpSpeedRatio: number;
   surgeVesselGasVolM3: number;
   nodePressuresPa: number[];
+  nodePressureTractionN: Vec3[]; // signed pressure-only diagnostic, not total fitting forces
 }
 
 export interface SurgeNodeEnvelope {
@@ -111,6 +112,8 @@ export interface SurgeNodeEnvelope {
 export interface SurgeReachEnvelope {
   pipeId: string;
   waveSpeedMs: number;
+  nominalWaveSpeedMs:number;
+  waveSpeedAdjustmentPct:number;
   numReaches: number;
   maxPressurePa: number;
   minPressurePa: number;

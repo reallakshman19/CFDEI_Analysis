@@ -100,14 +100,17 @@ export function classifySbcActionTier(lof: number | null): string {
 }
 
 export function evaluateType1SbcMatrixKernel(inp: Type1SbcMatrixKernelInput): Type1SbcMatrixKernelResult {
-  const fittingScore = SBC_FITTING_SCORES[inp.fittingType] ?? 0.9;
-  const branchLengthScore = SBC_BRANCH_LENGTH_SCORES[inp.branchLengthBand] ?? 0.7;
-  const valveCountScore = SBC_VALVE_COUNT_SCORES[inp.valveCount] ?? 0.5;
-  const parentScheduleScore = SBC_PARENT_SCHEDULE_SCORES[inp.parentScheduleSbc] ?? 0.7;
-  const minDiaScore = SBC_MIN_DIA_SCORES[inp.sbcNominalDia] ?? 0.7;
-  const baseLoc = SBC_LOCATION_SCORES[inp.locationOnParent] ?? 0.7;
+  const required: Array<[string,Record<string,number>,string]> = [["fitting",SBC_FITTING_SCORES,inp.fittingType],["length band",SBC_BRANCH_LENGTH_SCORES,inp.branchLengthBand],["valve count",SBC_VALVE_COUNT_SCORES,inp.valveCount],["parent schedule",SBC_PARENT_SCHEDULE_SCORES,inp.parentScheduleSbc],["nominal diameter",SBC_MIN_DIA_SCORES,inp.sbcNominalDia],["location",SBC_LOCATION_SCORES,inp.locationOnParent]];
+  for(const [name,table,key] of required) if(!Object.hasOwn(table,key)) throw new Error(`SBC matrix requires a recognized ${name}; no assumed score.`);
+  if(typeof inp.mainLof !== "number" || !Number.isFinite(inp.mainLof)||inp.mainLof<0) throw new Error("SBC matrix requires a declared nonnegative main-line LOF.");
+  const fittingScore = SBC_FITTING_SCORES[inp.fittingType];
+  const branchLengthScore = SBC_BRANCH_LENGTH_SCORES[inp.branchLengthBand];
+  const valveCountScore = SBC_VALVE_COUNT_SCORES[inp.valveCount];
+  const parentScheduleScore = SBC_PARENT_SCHEDULE_SCORES[inp.parentScheduleSbc];
+  const minDiaScore = SBC_MIN_DIA_SCORES[inp.sbcNominalDia];
+  const baseLoc = SBC_LOCATION_SCORES[inp.locationOnParent];
   const locationScoreA = inp.locationOnParent === "Partial Support" && inp.gs09PartialSupport ? 0.4 : baseLoc;
-  const mainLof = inp.mainLof !== undefined && Number.isFinite(inp.mainLof) ? inp.mainLof : 1.0;
+  const mainLof = inp.mainLof;
 
   const lofGeom = (fittingScore + branchLengthScore + valveCountScore + parentScheduleScore + minDiaScore) / 5;
   const lofLoc = mainLof >= 1 ? 1.0 : (locationScoreA + parentScheduleScore) / 2;

@@ -1,4 +1,4 @@
-import { chmodSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { lstatSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, normalize, relative, resolve, sep } from "node:path";
 
 /**
@@ -13,6 +13,7 @@ export function extractTarSafely(tarBuffer, destDir) {
   const decoder = new TextDecoder("utf-8");
   const extractedPaths = [];
   let offset = 0;
+  let entries=0;const seen=new Set();
 
   while (offset + 512 <= buf.byteLength) {
     const header = buf.subarray(offset, offset + 512);
@@ -23,15 +24,17 @@ export function extractTarSafely(tarBuffer, destDir) {
     }
     if (allZero) break;
 
+    if(++entries>2048)throw Error("Archive entry limit exceeded.");
+    const checksum=header.reduce((sum,v,i)=>sum+(i>=148&&i<156?32:v),0);const expected=Number.parseInt(decoder.decode(header.subarray(148,156)).replace(/\0.*$/,"").trim(),8);if(checksum!==expected)throw Error("Invalid ustar checksum.");
     const rawName = decoder.decode(header.subarray(0, 100)).replace(/\0.*$/, "").trim();
     const rawPrefix = decoder.decode(header.subarray(345, 500)).replace(/\0.*$/, "").trim();
     const fullRel = rawPrefix ? `${rawPrefix}/${rawName}` : rawName;
-    const modeOct = decoder.decode(header.subarray(100, 108)).replace(/\0.*$/, "").trim();
+
     const sizeOct = decoder.decode(header.subarray(124, 136)).replace(/\0.*$/, "").trim();
     const typeFlag = String.fromCharCode(header[156] || 48);
 
     const fileSize = sizeOct ? Number.parseInt(sizeOct, 8) : 0;
-    const fileMode = modeOct ? Number.parseInt(modeOct, 8) : 0o644;
+
     offset += 512;
 
     if (!Number.isFinite(fileSize) || fileSize < 0 || offset + fileSize > buf.byteLength) {
@@ -50,6 +53,7 @@ export function extractTarSafely(tarBuffer, destDir) {
     }
 
     const normRel = normalize(fullRel).replace(/^(\.[\\/])+/, "");
+    if(seen.has(normRel))throw Error("Duplicate archive entry.");seen.add(normRel);
     const absTarget = resolve(absDest, normRel);
     if (absTarget !== absDest && !absTarget.startsWith(absDest + sep)) {
       throw new Error(`Tar path escaped sandbox directory: "${fullRel}".`);
@@ -60,10 +64,7 @@ export function extractTarSafely(tarBuffer, destDir) {
     } else if (typeFlag === "0" || typeFlag === "\0") {
       mkdirSync(dirname(absTarget), { recursive: true });
       const content = buf.subarray(offset, offset + fileSize);
-      writeFileSync(absTarget, content);
-      if ((fileMode & 0o111) !== 0) {
-        try { chmodSync(absTarget, 0o755); } catch { /* ignore on non-POSIX */ }
-      }
+      writeFileSync(absTarget, content,{flag:"wx",mode:0o644});
       extractedPaths.push(normRel.replaceAll("\\", "/"));
     } else {
       throw new Error(`Unsupported or unsafe tar entry type "${typeFlag}" for "${fullRel}".`);
@@ -91,18 +92,20 @@ function writeOctal(buf, off, val, width) {
 /** Packs a directory tree on disk back into a valid POSIX ustar .tar Uint8Array for ParaView download. */
 export function packDirectoryToTar(rootDir, archivePrefix = "solved_case") {
   const absRoot = resolve(rootDir);
-  const blocks = [];
+  const blocks = [];let bytes=0;
 
   const walk = (dir) => {
     for (const entry of readdirSync(dir)) {
       const full = join(dir, entry);
-      const st = statSync(full);
+      const st = lstatSync(full);
+      if(st.isSymbolicLink())throw Error("Archive refuses symbolic links.");
       if (st.isDirectory()) {
         if (entry.startsWith("processor")) continue; // Skip MPI decomposed folders if reconstructed
         walk(full);
       } else if (st.isFile()) {
         const rel = relative(absRoot, full).replaceAll("\\", "/");
-        const tarName = `${archivePrefix}/${rel}`.slice(0, 100);
+        const tarName = `${archivePrefix}/${rel}`;if(new TextEncoder().encode(tarName).length>100)throw Error("Archive path exceeds ustar name limit.");
+        bytes+=st.size;if(bytes>128*1024*1024)throw Error("Solved archive exceeds 128 MB.");
         const data = readFileSync(full);
         const hdr = new Uint8Array(512);
         writeAscii(hdr, 0, tarName, 100);

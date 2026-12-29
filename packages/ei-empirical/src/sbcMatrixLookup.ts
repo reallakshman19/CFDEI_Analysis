@@ -45,6 +45,6 @@ export function evaluateType1SbcMatrix(v: EmpiricalFieldMap): Type1SbcMatrixResu
     sbcNominalDia: selectField(v, "sbc_nominal_dia", Object.keys(SBC_MIN_DIA_SCORES) as [string, ...string[]]),
     locationOnParent: selectField(v, "location_on_parent", Object.keys(SBC_LOCATION_SCORES) as [string, ...string[]]),
     gs09PartialSupport: boolField(v, "gs09_partial_support", false),
-    mainLof: optField(v, "main_lof", 0) ?? 1.0,
+    mainLof: optField(v, "main_lof", 0),
   });
 }

@@ -27,7 +27,7 @@ export function buildLbmSolidMask(
       mask[idx(x, ny - 1, z)] = 1;
     }
   }
-  if (nz > 3) {
+  if (nz > 3 && preset!=="periodic_channel") {
     for (let y = 0; y < ny; y += 1) {
       for (let x = 0; x < nx; x += 1) {
         mask[idx(x, y, 0)] = 1;
@@ -41,6 +41,7 @@ export function buildLbmSolidMask(
   const cy = Math.floor(ny * 0.5);
   const rCyl = Math.max(2, Math.floor(ny * 0.16));
 
+  if(preset==="periodic_channel")return {mask,solidVoxelCount:0,projectedAreaVoxels:1};
   if (preset === "active_cad" && customMesh && customMesh.indices.length >= 3) {
     const pos = customMesh.positions;
     const tris = customMesh.indices;

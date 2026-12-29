@@ -155,6 +155,7 @@ pub struct SurgeTimeSample {
     pub surge_vessel_gas_vol_m3: f64,
     /// Gauge pressure (Pa) at every network node at this timestamp
     pub node_pressures_pa: Vec<f64>,
+    pub node_pressure_traction_n: Vec<[f64;3]>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -172,6 +173,8 @@ pub struct SurgeNodeEnvelope {
 pub struct SurgeReachEnvelope {
     pub pipe_id: String,
     pub wave_speed_m_s: f64,
+    pub nominal_wave_speed_m_s: f64,
+    pub wave_speed_adjustment_pct: f64,
     pub num_reaches: usize,
     pub max_pressure_pa: f64,
     pub min_pressure_pa: f64,
@@ -227,6 +230,7 @@ pub fn eval_suter_4quadrant(alpha: f64, v: f64) -> (f64, f64) {
 /// Courant-1 synchronized Method of Characteristics (MOC), Discrete Vapor Cavity Model (DVCM),
 /// centrifugal pump inertia coastdown, check-valve slam, and polytropic gas-charged surge vessels.
 pub fn solve_branched_surge_network(cfg: &SurgeNetworkConfig) -> Result<SurgeNetworkResult, String> {
+    crate::surge_input_validation::validate_surge_input(cfg)?;
     let n_nodes = cfg.nodes.len();
     let n_pipes = cfg.pipes.len();
     if n_nodes < 2 || n_pipes == 0 {
@@ -249,6 +253,7 @@ pub fn solve_branched_surge_network(cfg: &SurgeNetworkConfig) -> Result<SurgeNet
         d_m: f64,
         area: f64,
         a_wave: f64,
+        nominal_wave:f64,
         n_reach: usize,
         b_imp: f64,
         r_fric: f64,
@@ -266,10 +271,10 @@ pub fn solve_branched_surge_network(cfg: &SurgeNetworkConfig) -> Result<SurgeNet
         let pb = cfg.nodes[p.end_node].position_m;
         let dv = [pb[0] - pa[0], pb[1] - pa[1], pb[2] - pa[2]];
         let g_len = norm3(dv);
-        let len = p.length_override_m.unwrap_or(g_len).max(1.0);
+        let len = p.length_override_m.unwrap_or(g_len);
         let dir = if g_len > 1e-6 { [dv[0] / g_len, dv[1] / g_len, dv[2] / g_len] } else { [1.0, 0.0, 0.0] };
-        let d_m = (p.inner_diameter_mm * 0.001).max(0.01);
-        let t_m = (p.wall_thickness_mm * 0.001).max(0.001);
+        let d_m = p.inner_diameter_mm * 0.001;
+        let t_m = p.wall_thickness_mm * 0.001;
         let area = 0.25 * PI * d_m * d_m;
         let a_nom = p.wave_speed_override_m_s.unwrap_or_else(|| {
             let denom = 1.0 + (cfg.fluid_bulk_modulus_pa / cfg.pipe_youngs_modulus_pa) * (d_m / t_m) * 0.91;
@@ -279,18 +284,20 @@ pub fn solve_branched_surge_network(cfg: &SurgeNetworkConfig) -> Result<SurgeNet
         raw_pipes.push((p, len, dir, d_m, area, a_nom));
     }
 
-    let min_reaches = cfg.min_reaches_shortest_pipe.clamp(2, 40);
-    let dt = (min_travel_t / (min_reaches as f64)).max(1e-4);
-    let n_steps = ((cfg.simulation_time_s.max(dt * 4.0) / dt).ceil() as usize).clamp(10, 4000);
+    let min_reaches = cfg.min_reaches_shortest_pipe;
+    let dt = min_travel_t / min_reaches as f64;
+    let n_steps = (cfg.simulation_time_s / dt).ceil() as usize;
+    if !dt.is_finite()||dt<=0.0||n_steps==0||n_steps>4000||n_nodes.saturating_mul(n_steps)>500000{return Err("Surge time/grid exceeds bounded history budget; adjust time or spatial resolution.".into());}
 
     let mut pipes: Vec<PipeMeta> = Vec::with_capacity(n_pipes);
     for (p, len, dir, d_m, area, a_nom) in raw_pipes {
-        let n_reach = ((len / (a_nom * dt)).round() as usize).clamp(2, 200);
+        let n_reach = (len / (a_nom * dt)).round() as usize;
+        if !(2..=2000).contains(&n_reach){return Err(format!("Surge pipe {} exceeds physical synchronized reach budget.",p.id));}
         let dx = len / (n_reach as f64);
         let a_adj = dx / dt; // Exact Courant = 1.0 synchronization
         let b_imp = a_adj / (G_ACCEL * area);
-        let r_fric = (p.darcy_friction.max(0.0) * dx) / (2.0 * G_ACCEL * d_m * area * area);
-        let slam_v = p.check_valve_slam_vel_m_s.unwrap_or(0.0).max(0.0);
+        let r_fric = (p.darcy_friction * dx) / (2.0 * G_ACCEL * d_m * area * area);
+        let slam_v = p.check_valve_slam_vel_m_s.unwrap_or(0.0);
         pipes.push(PipeMeta {
             start: p.start_node,
             end: p.end_node,
@@ -299,6 +306,7 @@ pub fn solve_branched_surge_network(cfg: &SurgeNetworkConfig) -> Result<SurgeNet
             d_m,
             area,
             a_wave: a_adj,
+            nominal_wave:a_nom,
             n_reach,
             b_imp,
             r_fric,
@@ -307,6 +315,7 @@ pub fn solve_branched_surge_network(cfg: &SurgeNetworkConfig) -> Result<SurgeNet
         });
     }
 
+    if pipes.iter().map(|p|p.n_reach).sum::<usize>().saturating_mul(n_steps)>50_000_000{return Err("Surge space-time budget exceeded; adjust physical grid or duration.".into());}
     // Build incident pipe lists per node: (pipe_idx, is_pipe_end) where is_pipe_end==true means C+ arrives at node
     let mut node_inc: Vec<Vec<(usize, bool)>> = vec![Vec::new(); n_nodes];
     for (pi, pm) in pipes.iter().enumerate() {
@@ -438,6 +447,8 @@ pub fn solve_branched_surge_network(cfg: &SurgeNetworkConfig) -> Result<SurgeNet
         .map(|(pi, p)| SurgeReachEnvelope {
             pipe_id: p.id.clone(),
             wave_speed_m_s: pipes[pi].a_wave,
+            nominal_wave_speed_m_s:pipes[pi].nominal_wave,
+            wave_speed_adjustment_pct:100.*(pipes[pi].a_wave/pipes[pi].nominal_wave-1.),
             num_reaches: pipes[pi].n_reach,
             max_pressure_pa: f64::NEG_INFINITY,
             min_pressure_pa: f64::INFINITY,
@@ -447,7 +458,7 @@ pub fn solve_branched_surge_network(cfg: &SurgeNetworkConfig) -> Result<SurgeNet
         .collect();
 
     let mut history = Vec::with_capacity(260);
-    let stride_out = (n_steps / 250).max(1);
+    let stride_out = 1; // full uniform-time diagnostic, bounded above
     let (mut glob_max_p, mut glob_min_p, mut glob_max_cav_l, mut glob_peak_thrust) =
         (f64::NEG_INFINITY, f64::INFINITY, 0.0f64, 0.0f64);
     let mut any_cav = false;
@@ -546,6 +557,7 @@ pub fn solve_branched_surge_network(cfg: &SurgeNetworkConfig) -> Result<SurgeNet
                 pump_speed_ratio: pump_ratio,
                 surge_vessel_gas_vol_m3: sv_vol,
                 node_pressures_pa: node_p_now,
+                node_pressure_traction_n:node_f_vec,
             });
         }
 

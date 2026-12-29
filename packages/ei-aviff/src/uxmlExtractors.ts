@@ -2,13 +2,17 @@ import type {
   AcousticSourceSpec,
   DeadLegSpec,
   FluidPhase,
+  PipingComponentClass,
+  PipingComponentGraphicSpec,
   PipingNodeKind,
   PipingNodeSpec,
   PipingSegmentSpec,
   PipingSupportClass,
+  PipingSupportRecordSpec,
   PipingThermowellSpec,
   SbcAttachmentSpec,
   UxmlDiagnostic,
+  UxmlDocumentMeta,
   UxmlParseResult,
   Vec3,
 } from "@g3d/core-contracts";
@@ -123,16 +127,132 @@ export function hydrateNodeAttachmentsFromAttrs(targetNode: PipingNodeSpec, attr
   const dl = tryRead<DeadLegSpec>("DEAD-LEG-JSON");
   const sbc = tryRead<SbcAttachmentSpec>("SBC-JSON");
   const tw = tryRead<PipingThermowellSpec>("THERMOWELL-JSON");
+  const sups = tryRead<PipingSupportRecordSpec[]>("SUPPORTS-JSON");
+  const cg = tryRead<PipingComponentGraphicSpec>("COMPONENT-GRAPHIC-JSON");
   if (aiv) targetNode.acousticSource = aiv;
   if (dl) targetNode.deadLeg = dl;
   if (sbc) targetNode.sbc = sbc;
   if (tw) targetNode.thermowell = tw;
+  if (Array.isArray(sups) && sups.length > 0) targetNode.supports = sups;
+  if (cg) targetNode.componentGraphic = cg;
+}
+
+export function extractUxmlComponentGraphic(
+  comp: RawRecord,
+  unitScaleToM: number,
+  storedUp: string
+): { componentClass: PipingComponentClass; componentGraphic?: PipingComponentGraphicSpec } {
+  const attrs = rec(comp.rawAttributes);
+  const explicitJson = attrs["COMPONENT-GRAPHIC-JSON"];
+  const explicitCls = strVal(attrs["COMPONENT-CLASS"]).toUpperCase();
+  if (typeof explicitJson === "string" && explicitJson.trim()) {
+    try {
+      const parsed = checkedJsonParse(explicitJson) as PipingComponentGraphicSpec;
+      const cls = (["PIPE", "FLANGE", "VALVE", "REDUCER", "OLET", "TEE", "ELBOW", "RIGID"].includes(explicitCls)
+        ? explicitCls
+        : "PIPE") as PipingComponentClass;
+      return { componentClass: cls, componentGraphic: parsed };
+    } catch { /* fallback to UXML metadata */ }
+  }
+
+  const kindUpper = strVal(comp.normalizedType || comp.type).toUpperCase();
+  const componentClass: PipingComponentClass =
+    kindUpper === "FLANGE" || kindUpper === "BLIND_FLANGE" || kindUpper === "GASKET" ? "FLANGE"
+      : kindUpper === "VALVE" ? "VALVE"
+        : kindUpper === "INSTRUMENT" || kindUpper === "STRAINER" ? "RIGID"
+        : kindUpper.includes("REDUCER") ? "REDUCER"
+          : kindUpper === "OLET" ? "OLET"
+            : kindUpper === "TEE" || kindUpper === "CROSS" ? "TEE"
+              : kindUpper === "ELBOW" || kindUpper === "BEND" ? "ELBOW"
+                : "PIPE";
+
+  if (componentClass === "PIPE") return { componentClass };
+
+  const norm = rec(comp.normalized);
+  const geom = rec(rec(comp.derived).engineeringGeometry);
+  const faceRaw = strVal(geom.flangeMatingFace || attrs.flangeMatingFace).toUpperCase();
+  const cpRaw = parsePointMm(attrs.cp ?? geom.cp);
+  const cg: PipingComponentGraphicSpec = {
+    rawType: strVal(comp.type || comp.normalizedType),
+    subtype: strVal(norm.subtype || attrs.SUBTYPE || attrs.subtype || (kindUpper === "BLIND_FLANGE" ? "BLIND" : "")) || undefined,
+    endPrep: strVal(norm.endType || attrs.ENDTYPE || attrs.endType) || undefined,
+    flangeOdMm: numOrNull(geom.flangeOdMm) ?? numOrNull(attrs.flangeOdMm) ?? undefined,
+    flangeThicknessMm: numOrNull(geom.flangeThicknessMm) ?? numOrNull(attrs.flangeThicknessMm) ?? undefined,
+    flangeHubBaseOdMm: numOrNull(geom.flangeHubBaseOdMm) ?? numOrNull(attrs.flangeHubBaseOdMm) ?? undefined,
+    flangeHubEndOdMm: numOrNull(geom.flangeHubEndOdMm) ?? numOrNull(attrs.flangeHubEndOdMm) ?? undefined,
+    flangeBoltCount: numOrNull(geom.flangeBoltCount) ?? numOrNull(attrs.flangeBoltCount) ?? undefined,
+    flangeBoltCircleMm: numOrNull(geom.flangeBoltCircleMm) ?? numOrNull(attrs.flangeBoltCircleMm) ?? undefined,
+    flangeBoltHoleMm: numOrNull(geom.flangeBoltHoleMm) ?? numOrNull(attrs.flangeBoltHoleMm) ?? undefined,
+    flangeMatingFace: faceRaw === "EP1" || faceRaw === "EP2" || faceRaw === "CENTER" ? faceRaw : undefined,
+    cpPointM: cpRaw ? uxmlPointToThreeM(cpRaw, unitScaleToM, storedUp) : undefined,
+    valveOverallHeightMm: numOrNull(geom.valveOverallHeightMm) ?? numOrNull(attrs.valveOverallHeightMm) ?? undefined,
+    valveHandwheelDiaMm: numOrNull(geom.valveHandwheelDiaMm) ?? numOrNull(attrs.valveHandwheelDiaMm) ?? undefined,
+    smallOdMm: numOrNull(geom.reducerSmallOdMm) ?? numOrNull(attrs.reducerSmallOdMm) ?? numOrNull(attrs.smallOdMm) ?? numOrNull(geom.oletOdMm) ?? undefined,
+    bendRadiusMm:numOrNull(geom.bendRadiusMm)??numOrNull(attrs["BEND-RADIUS-MM"])??undefined,
+    isEccentric: kindUpper.includes("ECCENTRIC") || strVal(norm.subtype).toUpperCase().includes("ECC"),
+  };
+  return { componentClass, componentGraphic: cg };
+}
+
+function mapUxmlAxisToThree(rawDir: string, storedUp: string): { axis?: string; sign?: string } {
+  const s = rawDir.trim().toUpperCase();
+  if (!s || s === "LATERAL" || s === "AXIAL" || s === "GLOBAL") return {};
+  const m = s.match(/^([+-]?)\s*([XYZ])$/);
+  if (!m) return {};
+  const inSign = m[1] || "";
+  const ax = m[2];
+  if (storedUp !== "+Z") return { axis: `${inSign}${ax}`, sign: inSign };
+  // Transform UXML Z-up -> Three Y-up: +X->+X, +Y->-Z, +Z->+Y
+  if (ax === "X") return { axis: inSign ? `${inSign}X` : "X", sign: inSign };
+  if (ax === "Z") return { axis: inSign ? `${inSign}Y` : "Y", sign: inSign };
+  const inv = inSign === "+" ? "-" : inSign === "-" ? "+" : "";
+  return { axis: `${inv}Z`, sign: inv };
+}
+
+function mapSingleUxmlRestraint(id: string, r: RawRecord, fallbackKind: string, storedUp: string, attrs?: RawRecord): PipingSupportRecordSpec {
+  const rawKind = strVal(r.kind || fallbackKind || "SINGLE_AXIS_WARNING").toUpperCase();
+  const dirStr = strVal(r.direction).toUpperCase();
+  const isAxisRestraint = rawKind.includes("SINGLE") || rawKind.includes("AXIS");
+  const mappedDir = isAxisRestraint || (/^[+-][XYZ]$/.test(dirStr)) ? mapUxmlAxisToThree(dirStr, storedUp) : {};
+  const rawGap = r.gap ?? (attrs ? attrs.SUPPORT_GAP_MM ?? attrs.SUPPORT_GAP ?? attrs.GAP_MM ?? attrs.GAP : undefined);
+  const gapNum = numOrNull(rawGap);
+  const springRate = numOrNull(r.springRateNPerMm) ?? (attrs ? numOrNull(attrs.SPRING_RATE) : null);
+  return {
+    id,
+    family: rawKind,
+    axis: mappedDir.axis,
+    sign: mappedDir.sign,
+    gapMm: gapNum!==null?Math.max(0,gapNum):undefined,
+    sourceAttrs:{...attrs,sourceRestraint:r},
+    springResolved: springRate !== null && springRate > 0 ? true : undefined,
+  };
+}
+
+export function extractUxmlSupportRecords(sup: RawRecord, comp: RawRecord | undefined, supId: string, storedUp: string): PipingSupportRecordSpec[] {
+  const attrs = rec(comp?.rawAttributes);
+  const explicitJson = attrs["SUPPORTS-JSON"];
+  if (typeof explicitJson === "string" && explicitJson.trim()) {
+    try {
+      const parsed = checkedJsonParse(explicitJson);
+      if (Array.isArray(parsed) && parsed.length > 0) return parsed as PipingSupportRecordSpec[];
+    } catch { /* fallback */ }
+  }
+  const restraint = rec(sup.restraint);
+  const fallbackKind = strVal(sup.supportKind || restraint.kind || "SINGLE_AXIS_WARNING");
+  const out: PipingSupportRecordSpec[] = [mapSingleUxmlRestraint(supId, restraint, fallbackKind, storedUp, attrs)];
+  const extras = Array.isArray(restraint.additionalRestraints) ? restraint.additionalRestraints : [];
+  extras.forEach((rawExtra, idx) => {
+    const extra = rec(rawExtra);
+    out.push(mapSingleUxmlRestraint(`${supId}#${idx + 2}`, extra, strVal(extra.kind || "SINGLE_AXIS_WARNING"), storedUp));
+  });
+  return out;
 }
 
 export function parsePipingSystemXml(root: XmlNode, fileName: string): UxmlParseResult {
   const scaleToM = strVal(root.attrs.units || "m").toLowerCase() === "mm" ? 0.001 : 1;
   const nodes: PipingNodeSpec[] = [];
   const segments: PipingSegmentSpec[] = [];
+  const diagnostics: UxmlDiagnostic[] = [];
 
   for (const line of root.children.filter((c) => c.tag === "Line")) {
     const lineId = strVal(line.attrs.id || `LINE-${nodes.length + 1}`);
@@ -146,25 +266,25 @@ export function parsePipingSystemXml(root: XmlNode, fileName: string): UxmlParse
     for (const elb of line.children.filter((c) => c.tag === "Elbow")) {
       const cor = elb.children.find((c) => c.tag === "CenterOfRotation");
       if (!cor) continue;
+      const x = numOrNull(cor.attrs.x), y = numOrNull(cor.attrs.y), z = numOrNull(cor.attrs.z);
+      if (x === null || y === null || z === null) { diagnostics.push({severity:"warning",code:"INVALID_ELBOW_COORDINATE",message:"Elbow lacks finite source coordinates; no point invented.",recordId:lineId}); continue; }
       pts.push({
         label: strVal(elb.attrs.id || `ELB_${pts.length + 1}`),
         pos: uxmlPointToThreeM(
-          { x: numOrNull(cor.attrs.x) ?? 0, y: numOrNull(cor.attrs.y) ?? 0, z: numOrNull(cor.attrs.z) ?? 0 },
+          { x, y, z },
           scaleToM,
           "+Z"
         ),
         kind: "elbow",
       });
     }
-    if (pts.length === 1) {
-      pts.unshift({ label: `${lineId}_IN`, pos: [pts[0].pos[0] - 2, pts[0].pos[1], pts[0].pos[2]], kind: "anchor" });
-    }
-    if (pts.length === 0) {
-      pts.push({ label: `${lineId}_A`, pos: [0, 0, 0], kind: "anchor" }, { label: `${lineId}_B`, pos: [4, 0, 0], kind: "free" });
-    }
+    if (pts.length < 2) diagnostics.push({ severity: "warning", code: "INSUFFICIENT_SOURCE_GEOMETRY", recordId: lineId, message: "Source has fewer than two valid elbow points; no pipe span or restraint invented." });
+    if (numOrNull(line.attrs.pipe_id_m) === null || numOrNull(line.attrs.wall_thickness_m) === null) diagnostics.push({ severity:"warning",code:"DEFAULT_SECTION_PROPERTIES",recordId:lineId,message:"Missing source pipe section; provisional input requires confirmation."});
+    if (pts.length) diagnostics.push({severity:"warning",code:"VISUAL_CORNER_ONLY",recordId:lineId,message:"Elbow centres projected as screening points; tangent and bend arcs not reconstructed."});
+    diagnostics.push({severity:"warning",code:"DEFAULT_OPERATING_FLUID",recordId:lineId,message:"PipingSystem XML lacks operating fluid properties; provisional defaults require confirmation."});
 
-    const lineNodes = pts.map((p, idx) => {
-      const n: PipingNodeSpec = { id: `n_${nodes.length + 1}`, label: p.label, positionM: p.pos, kind: idx === 0 ? "anchor" : p.kind };
+    const lineNodes = pts.map((p) => {
+      const n: PipingNodeSpec = { id: `n_${nodes.length + 1}`, label: p.label, positionM: p.pos, kind: p.kind };
       nodes.push(n);
       return n;
     });
@@ -184,29 +304,33 @@ export function parsePipingSystemXml(root: XmlNode, fileName: string): UxmlParse
         speedOfSoundMs: 420,
         operatingPressurePa: 3e6,
         supportClass: "medium",
+        fitInputBasis: "provisional",
       });
     }
   }
 
+  if (!nodes.length) throw new Error("PipingSystem XML contains no usable source geometry.");
+  diagnostics.push({severity:"warning",code:"NO_SOURCE_ANCHOR",message:"No physical restraint is specified by the legacy XML."});
   const name = strVal(root.attrs.project || fileName.replace(/\.(uxml|xml)$/i, "") || "PipingSystem XML");
+  const meta: UxmlDocumentMeta = {
+    schemaVersion: "PipingSystem-xml/1",
+    profile: "XML-ELBOW-TOPOLOGY",
+    modelId: name,
+    purpose: "Legacy CFDEI OpenFOAM PipingSystem XML topology",
+    axes: { version: "xml-axes/1", storedUp: "+Z", storedUnit: scaleToM === 1 ? "m" : "mm" },
+    exportLocks: [],
+    diagnostics,
+    componentCount: segments.length,
+    anchorCount: nodes.length,
+    portCount: 0,
+    segmentCount: segments.length,
+    supportCount: 0,
+    visualElbowCount: nodes.filter(n => n.kind === "elbow").length,
+    unresolvedSupportCount: 0,
+  };
   return {
     dialect: "piping-system-xml",
-    network: { id: `uxml_${Date.now().toString(36)}`, name, description: `Imported PipingSystem XML (${nodes.length} nodes)`, nodes, segments },
-    meta: {
-      schemaVersion: "PipingSystem-xml/1",
-      profile: "XML-ELBOW-TOPOLOGY",
-      modelId: name,
-      purpose: "Legacy CFDEI OpenFOAM PipingSystem XML topology",
-      axes: { version: "xml-axes/1", storedUp: "+Z", storedUnit: scaleToM === 1 ? "m" : "mm" },
-      exportLocks: [],
-      diagnostics: [],
-      componentCount: segments.length,
-      anchorCount: nodes.length,
-      portCount: 0,
-      segmentCount: segments.length,
-      supportCount: 0,
-      visualElbowCount: 0,
-      unresolvedSupportCount: 0,
-    },
+    network: { id: `uxml_${Date.now().toString(36)}`, name, description: `Imported PipingSystem XML (${nodes.length} nodes)`, nodes, segments, uxmlMeta: meta },
+    meta,
   };
 }

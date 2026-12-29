@@ -85,7 +85,7 @@ export function useSimulationController(deps: SimControllerDeps) {
       deps.setActiveMesh(out.mesh); deps.syncPins([]);
       if (out.staticResult) {
         const nextDisp: FeaDisplayControls =
-          deps.feaDisplay.field === "element_quality"
+          deps.feaDisplay.field === "element_quality" || (deps.feaDisplay.field === "tresca" && !out.staticResult.nodalTrescaPaF32) || (deps.feaDisplay.field === "max_principal" && !out.staticResult.nodalPrincipalsPaF32) || (deps.feaDisplay.field === "stress_error" && !out.staticResult.nodalStressErrorPaF32) || (deps.feaDisplay.field === "shell_membrane_vm" && !out.staticResult.nodalShellMembraneVmPaF32) || (deps.feaDisplay.field === "shell_bending_vm" && !out.staticResult.nodalShellBendingVmPaF32)
             ? { ...deps.feaDisplay, field: "von_mises", deformScale: deps.feaDisplay.deformScale || 25, showMeshWireframe: false }
             : deps.feaDisplay;
         deps.setFeaDisplay(nextDisp);

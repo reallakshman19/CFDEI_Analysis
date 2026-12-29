@@ -81,10 +81,12 @@ export function computeLameHillReferenceTs(
   outerRadiusM: number,
   yieldStrengthPa: number
 ): { lameInitialYieldMpa: number; hillPlasticCollapseMpa: number } {
-  const k = Math.max(1.01, outerRadiusM / Math.max(1e-4, innerRadiusM));
+  if (![innerRadiusM,outerRadiusM,yieldStrengthPa].every(Number.isFinite)||innerRadiusM<=0||outerRadiusM<=innerRadiusM||yieldStrengthPa<=0) throw Error("Invalid cylinder reference parameters.");
+  const k=outerRadiusM/innerRadiusM, hoop=(k*k+1)/(k*k-1),axial=.3*(hoop-1);
+  const vm=Math.sqrt(((-1-hoop)**2+(hoop-axial)**2+(axial+1)**2)/2);
   const syMpa = yieldStrengthPa / 1e6;
   return {
-    lameInitialYieldMpa: Number(((syMpa / Math.sqrt(3)) * (1 - 1 / (k * k))).toFixed(3)),
+    lameInitialYieldMpa: Number((syMpa/vm).toFixed(3)),
     hillPlasticCollapseMpa: Number(((2 / Math.sqrt(3)) * syMpa * Math.log(k)).toFixed(3)),
   };
 }

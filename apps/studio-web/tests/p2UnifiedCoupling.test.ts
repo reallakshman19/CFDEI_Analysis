@@ -59,21 +59,30 @@ describe("Milestone P2 — Unified Project Model, Closed-Loop Physics Coupling &
     expect(teeHandoff.teeSubmodel.mesh.branchOdMm).toBeCloseTo(168.3, 1);
     expect(teeHandoff.teeSubmodel.acoustic?.p1Pa).toBe(80e5);
     expect(teeHandoff.teeSubmodel.acoustic?.upstreamAttenuationDb).toBeGreaterThan(0);
+    const source=eiNet.nodes.find(n=>n.acousticSource)!.acousticSource!;
+    expect(teeHandoff.teeSubmodel.acoustic?.tempK).toBe(source.tempK);
+    expect(teeHandoff.teeSubmodel.acoustic?.molecularWeight).toBe(source.molecularWeight);
+    expect(teeHandoff.teeSubmodel.acoustic?.gamma).toBe(source.gamma);
+    expect(teeHandoff.teeSubmodel.acoustic?.flFactor).toBe(source.flFactor);
+    const wide={...eiNet,nodes:eiNet.nodes.map(n=>n.id==="n_tee1"?{...n,branchOdMm:500,sbc:{branchOdMm:500,branchWallMm:8,overhangLengthM:.5,cantileverMassKg:10,bracedTwoPlanes:false,socketWelded:false}}:n)};
+    expect(()=>buildTeeSubmodelFromEiNode(wide,eiRep,"n_tee1")).toThrow(/geometry will not be resized/);
+
 
     // Upgrading tee weld to full_encirclement_saddle auto-populates reinforcing pad thickness!
     const paddedNet = {
       ...eiNet,
       nodes: eiNet.nodes.map((n) => (n.id === "n_tee1" ? { ...n, weldType: "full_encirclement_saddle" as const } : n)),
     };
-    const padHandoff = buildTeeSubmodelFromEiNode(paddedNet, evaluatePipingNetwork(paddedNet), "n_tee1");
-    expect(padHandoff.teeSubmodel.mesh.padThicknessMm).toBeCloseTo(9.53, 2);
+    expect(()=>buildTeeSubmodelFromEiNode(paddedNet, evaluatePipingNetwork(paddedNet), "n_tee1")).toThrow(/saddle pad/);
 
     // 2. EI -> V1.3 Nonlinear Pipe Stress
     const stressHandoff = buildPipeStressFromEiNetwork(eiNet, 95, teeHandoff.couplingLinks);
     expect(stressHandoff.pipeStressSpec.nodesM.length).toBe(eiNet.nodes.length);
     expect(stressHandoff.pipeStressSpec.elements.length).toBe(eiNet.segments.length);
-    const baseStressRes = solveNonlinearPipeStressTs(stressHandoff.pipeStressSpec);
-    expect(baseStressRes.susConverged && baseStressRes.opeConverged).toBe(true);
+    expect(stressHandoff.pipeStressSpec.sourceBasis?.reviewed).toBe(false);
+    expect(stressHandoff.pipeStressSpec.elements.map(e=>e.id)).toEqual(eiNet.segments.map(e=>e.id));
+    expect(stressHandoff.pipeStressSpec.supports.every(s=>s.kind==="anchor")).toBe(true);
+    expect(()=>solveNonlinearPipeStressTs(stressHandoff.pipeStressSpec)).toThrow(/transfer HELD/);
 
     // 3. V1.1 Acoustic Network Shaking Forces -> V1.3 B31.3 OCC Loads
     const acSpec = {
@@ -91,10 +100,9 @@ describe("Milestone P2 — Unified Project Model, Closed-Loop Physics Coupling &
       freqMinHz: 5, freqMaxHz: 60, numFreqSteps: 80,
     };
     const acRes = solveBranchedAcousticNetworkTs(acSpec);
-    const acCoupled = applyAcousticForcesToPipeStress(stressHandoff.pipeStressSpec, acSpec, acRes, stressHandoff.couplingLinks);
-    expect(acCoupled.pipeStressSpec.occasionalForces?.length).toBeGreaterThan(0);
-    const acStressRes = solveNonlinearPipeStressTs(acCoupled.pipeStressSpec);
-    expect(acStressRes.occConverged).toBe(true);
+    const original=JSON.stringify(stressHandoff.pipeStressSpec);
+    expect(()=>applyAcousticForcesToPipeStress(stressHandoff.pipeStressSpec, acSpec, acRes, stressHandoff.couplingLinks)).toThrow(/HELD/);
+    expect(JSON.stringify(stressHandoff.pipeStressSpec)).toBe(original);
 
     // 4. V1.2 Surge MOC Bend Thrusts -> V1.3 B31.3 OCC Loads
     const sgSpec = {
@@ -107,9 +115,8 @@ describe("Milestone P2 — Unified Project Model, Closed-Loop Physics Coupling &
       pipes: [{ id: "L1", startNode: 0, endNode: 1, innerDiameterMm: 200, wallThicknessMm: 8, lengthOverrideM: 120, darcyFriction: 0.015, initialFlowM3s: 0.08 }],
     };
     const sgRes = solveBranchedSurgeNetworkTs(sgSpec);
-    const sgCoupled = applySurgeThrustsToPipeStress(stressHandoff.pipeStressSpec, sgSpec, sgRes, acCoupled.couplingLinks);
-    expect(sgCoupled.pipeStressSpec.occasionalForces?.length).toBeGreaterThan(0);
-    expect(sgCoupled.couplingLinks.length).toBe(4);
+    expect(()=>applySurgeThrustsToPipeStress(stressHandoff.pipeStressSpec, sgSpec, sgRes, stressHandoff.couplingLinks)).toThrow(/HELD/);
+    expect(JSON.stringify(stressHandoff.pipeStressSpec)).toBe(original);
   });
 
   it("extracts active 3D CAD mesh for OpenFOAM and renders deformed B31.3 pipe & VTK slice overlays in Three.js", () => {
@@ -129,10 +136,11 @@ describe("Milestone P2 — Unified Project Model, Closed-Loop Physics Coupling &
 
     const eiNet = buildEiDemoNetwork("flare_blowdown_aiv");
     const { pipeStressSpec } = buildPipeStressFromEiNetwork(eiNet, 120);
-    const stressRes = solveNonlinearPipeStressTs(pipeStressSpec);
+    const reviewed={...pipeStressSpec,sourceBasis:{...pipeStressSpec.sourceBasis!,reviewed:true},supports:[{kind:"anchor" as const,nodeIndex:0}],elements:pipeStressSpec.elements.map(e=>({...e,fittingKind:"straight" as const}))};
+    const stressRes=solveNonlinearPipeStressTs(reviewed);
 
     const overlay = new MultiPhysicsOverlayLayer();
-    overlay.setPipeStressResult(pipeStressSpec, stressRes, 25);
+    overlay.setPipeStressResult(reviewed, stressRes, 25);
     expect(overlay.hasPipeStress).toBe(true);
     expect(overlay.computeBounds().isEmpty()).toBe(false);
 

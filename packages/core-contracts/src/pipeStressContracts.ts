@@ -20,6 +20,8 @@ export interface PipeStressElementSpec {
   padThicknessMm?: number;
   branchOdMm?: number;
   branchWallMm?: number;
+  fittingHeaderOdMm?:number;
+  fittingHeaderWallMm?:number;
   pressurePa: number;
   deltaTempC: number;
   fluidDensityKgM3: number;
@@ -40,6 +42,8 @@ export interface OccasionalNodalForceSpec {
 
 export interface NonlinearPipeStressSpec {
   name?: string;
+  sourceBasis?:{networkId:string;segmentIds:string[];warnings:string[];reviewed:boolean;restraints?:Array<{sourceId:string;nodeId:string;kind:string;status:"mapped"|"provisional"|"held";reason:string}>;isolatedNodeIds?:string[]};
+  rigidLinks?:Array<{id:string;masterNode:number;slaveNode:number}>;
   nodesM: Vec3[];
   elements: PipeStressElementSpec[];
   supports: NonlinearPipeSupportSpec[];

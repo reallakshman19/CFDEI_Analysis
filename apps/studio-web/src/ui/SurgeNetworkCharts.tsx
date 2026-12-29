@@ -1,12 +1,12 @@
 import type { SurgeNodeEnvelope, SurgeTimeSample } from "@g3d/core-contracts";
 
-export function SurgeEnvelopeHistorySvg({ history }: { history: SurgeTimeSample[] }) {
+export function SurgeEnvelopeHistorySvg({ history,vaporGaugePa }: { history: SurgeTimeSample[];vaporGaugePa:number }) {
   if (history.length < 2) return null;
   const w = 440, h = 180, padL = 42, padR = 14, padT = 14, padB = 24;
   const pw = w - padL - padR, ph = h - padT - padB;
   const tMax = Math.max(0.1, history[history.length - 1].timeS);
   const pMax = Math.max(5, ...history.map((s) => s.maxNetworkPressurePa / 1e5)) * 1.1;
-  const pMin = Math.min(-1.2, ...history.map((s) => s.minNetworkPressurePa / 1e5));
+  const pMin = Math.min(vaporGaugePa/1e5-.1, ...history.map((s) => s.minNetworkPressurePa / 1e5));
 
   const sx = (t: number) => padL + (t / tMax) * pw;
   const sy = (bar: number) => padT + ph - ((bar - pMin) / Math.max(1e-3, pMax - pMin)) * ph;
@@ -27,7 +27,7 @@ export function SurgeEnvelopeHistorySvg({ history }: { history: SurgeTimeSample[
         );
       })}
       {/* Vapor cavitation floor ~ -1.0 bar gauge */}
-      <line x1={padL} y1={sy(-0.99)} x2={w - padR} y2={sy(-0.99)} stroke="#f43f5e" strokeDasharray="3 3" strokeWidth="1" />
+      <line x1={padL} y1={sy(vaporGaugePa/1e5)} x2={w - padR} y2={sy(vaporGaugePa/1e5)} stroke="#f43f5e" strokeDasharray="3 3" strokeWidth="1" />
       <path d={maxPath} fill="none" stroke="#38bdf8" strokeWidth="2" />
       <path d={minPath} fill="none" stroke="#f59e0b" strokeWidth="1.6" />
       <text x={padL} y={h - 6} fill="#94a3b8" fontSize="8.5" fontFamily="monospace">0 s</text>
@@ -44,11 +44,13 @@ export function VaporCavityAndPumpSvg({ history }: { history: SurgeTimeSample[] 
   const w = 440, h = 122, padL = 42, padR = 14, padT = 14, padB = 22;
   const pw = w - padL - padR, ph = h - padT - padB;
   const tMax = Math.max(0.1, history[history.length - 1].timeS);
-  const maxCav = Math.max(0.5, ...history.map((s) => s.totalVaporCavityLiters)) * 1.15;
+  const actualCav=Math.max(0,...history.map(s=>s.totalVaporCavityLiters));
+  const maxCav=Math.max(.5,actualCav)*1.15;
+  const rpmMin=Math.min(0,...history.map(s=>s.pumpSpeedRatio)),rpmMax=Math.max(1,...history.map(s=>s.pumpSpeedRatio));
 
   const sx = (t: number) => padL + (t / tMax) * pw;
   const syCav = (l: number) => padT + ph - (l / maxCav) * ph;
-  const syRpm = (r: number) => padT + ph - Math.max(0, Math.min(1, r)) * ph;
+  const syRpm = (r: number) => padT+ph-(r-rpmMin)/(rpmMax-rpmMin)*ph;
 
   const cavPath = history.map((s, i) => `${i === 0 ? "M" : "L"}${sx(s.timeS).toFixed(1)},${syCav(s.totalVaporCavityLiters).toFixed(1)}`).join(" ");
   const rpmPath = history.map((s, i) => `${i === 0 ? "M" : "L"}${sx(s.timeS).toFixed(1)},${syRpm(s.pumpSpeedRatio).toFixed(1)}`).join(" ");
@@ -56,10 +58,11 @@ export function VaporCavityAndPumpSvg({ history }: { history: SurgeTimeSample[] 
   return (
     <svg viewBox={`0 0 ${w} ${h}`} className="w-full rounded border border-slate-800 bg-slate-950">
       <line x1={padL} y1={padT + ph} x2={w - padR} y2={padT + ph} stroke="#1e293b" strokeWidth="1" />
+      <line x1={padL} y1={syRpm(0)} x2={w-padR} y2={syRpm(0)} stroke="#10b981" strokeOpacity=".4" strokeDasharray="2 2"/>
       <path d={rpmPath} fill="none" stroke="#10b981" strokeDasharray="4 2" strokeWidth="1.4" />
       <path d={cavPath} fill="none" stroke="#f43f5e" strokeWidth="1.9" />
       <text x={padL} y={10} fill="#fb7185" fontSize="8" fontFamily="monospace">
-        DVCM Vapor Cavity (L, max {maxCav.toFixed(1)} L) · Pump Speed Ratio (green dashed)
+        Cavity peak {actualCav.toFixed(2)} L · Signed pump ratio {rpmMin.toFixed(2)} to {rpmMax.toFixed(2)}
       </text>
       <text x={w - padR} y={h - 6} textAnchor="end" fill="#94a3b8" fontSize="8" fontFamily="monospace">{tMax.toFixed(2)} s</text>
     </svg>
@@ -72,7 +75,7 @@ export function BendThrustBars({ nodes }: { nodes: SurgeNodeEnvelope[] }) {
   const maxF = Math.max(100, ...active.map((n) => n.peakUnbalancedForceN));
   return (
     <div className="space-y-1 rounded border border-slate-800 bg-slate-950/80 p-2 font-mono text-[10px]">
-      <div className="font-semibold text-amber-300">Peak 3D Unbalanced Junction / Bend Thrust Forces</div>
+      <div className="font-semibold text-amber-300">Peak pressure-traction diagnostics (not complete fitting loads)</div>
       {active.map((n) => (
         <div key={n.nodeId} className="flex items-center gap-2">
           <span className="w-20 truncate text-slate-300">{n.nodeId}</span>

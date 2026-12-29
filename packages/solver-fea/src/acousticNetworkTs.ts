@@ -10,6 +10,8 @@ import type {
   Vec3,
 } from "@g3d/core-contracts";
 
+import { validateAcousticInput, terminationDiameterMm } from "./acousticValidation";
+
 interface Cpx { re: number; im: number; }
 const cNew = (re = 0, im = 0): Cpx => ({ re, im });
 const cAbs = (a: Cpx) => Math.hypot(a.re, a.im);
@@ -33,7 +35,7 @@ function solveComplexDenseTs(n: number, aIn: Cpx[], bIn: Cpx[]): Cpx[] {
       if (m > pivMag) { pivMag = m; piv = r; }
     }
     if (pivMag < 1e-24) {
-      a[col * n + col].re += 1e-18;
+      throw new Error("Singular acoustic admittance; use a physically damped/terminated model or separate frequency.");
     } else if (piv !== col) {
       for (let c = col; c < n; c += 1) {
         const tmp = a[col * n + c]; a[col * n + c] = a[piv * n + c]; a[piv * n + c] = tmp;
@@ -125,11 +127,13 @@ export function synthesizeCompressorHarmonicsTs(spec: CompressorCylinderSpec): C
 
 /** Exact TypeScript mirror of global branched/looped acoustic nodal admittance solver Y(w)*P = Q. */
 export function solveBranchedAcousticNetworkTs(spec: AcousticNetworkSpec): AcousticNetworkResult {
+  validateAcousticInput(spec);
   const nNodes = spec.nodes.length;
-  const rho = Math.max(0.1, spec.fluidDensityKgM3);
-  const c = Math.max(20, spec.speedOfSoundMs);
-  const nu = Math.max(0, spec.kinematicViscosityM2s ?? 1.2e-5);
-  const pLine = Math.max(1e4, spec.linePressurePa);
+  if (nNodes > 100) throw new Error("Dense TypeScript preview limited to 100 nodes; use Rust WASM.");
+  const rho = spec.fluidDensityKgM3;
+  const c = spec.speedOfSoundMs;
+  const nu = (spec.kinematicViscosityM2s ?? 1.2e-5);
+  const pLine = spec.linePressurePa;
   const pBar = Math.max(1, pLine / 1e5);
 
   let maxIdMm = 50;
@@ -138,18 +142,18 @@ export function solveBranchedAcousticNetworkTs(spec: AcousticNetworkSpec): Acous
     const pb = spec.nodes[p.endNode].positionM;
     const dv: Vec3 = [pb[0] - pa[0], pb[1] - pa[1], pb[2] - pa[2]];
     const gLen = Math.hypot(dv[0], dv[1], dv[2]);
-    const len = Math.max(1e-3, p.lengthOverrideM ?? gLen);
+    const len = (p.lengthOverrideM ?? gLen);
     const dir: Vec3 = gLen > 1e-6 ? [dv[0] / gLen, dv[1] / gLen, dv[2] / gLen] : [1, 0, 0];
-    const dM = Math.max(0.005, p.innerDiameterMm * 0.001);
+    const dM = p.innerDiameterMm * 0.001;
     const area = 0.25 * Math.PI * dM * dM;
     maxIdMm = Math.max(maxIdMm, p.innerDiameterMm);
     return {
       id: p.id, i: p.startNode, j: p.endNode, len, dir, dM, area,
-      zc: (rho * c) / area, damp: Math.max(1e-4, p.dampingFactor ?? 0.012),
+      zc: (rho * c) / area, damp: (p.dampingFactor ?? 0.012),
     };
   });
 
-  const steps = Math.max(20, Math.min(1000, Math.round(spec.numFreqSteps)));
+  const steps = spec.numFreqSteps;
   const freqs: number[] = [];
   for (let k = 0; k <= steps; k += 1) {
     freqs.push(spec.freqMinHz + (spec.freqMaxHz - spec.freqMinHz) * (k / steps));
@@ -176,7 +180,7 @@ export function solveBranchedAcousticNetworkTs(spec: AcousticNetworkSpec): Acous
   let allPass = true;
 
   for (const f of uFreqs) {
-    const w = 2 * Math.PI * Math.max(0.05, f);
+    const w = 2 * Math.PI * f;
     const kW = w / c;
     const Y: Cpx[] = Array.from({ length: nNodes * nNodes }, () => cNew());
     const Q: Cpx[] = Array.from({ length: nNodes }, () => cNew());
@@ -195,7 +199,7 @@ export function solveBranchedAcousticNetworkTs(spec: AcousticNetworkSpec): Acous
     }
 
     for (const orif of spec.orifices ?? []) {
-      const yO = cDiv(cNew(1), cNew(Math.max(1e-3, orif.resistancePaSM3), w * (orif.inertanceKgM4 ?? 0)));
+      const yO = cDiv(cNew(1), cNew(orif.resistancePaSM3, w * (orif.inertanceKgM4 ?? 0)));
       const { startNode: i, endNode: j } = orif;
       Y[i * nNodes + i] = cAdd(Y[i * nNodes + i], yO);
       Y[j * nNodes + j] = cAdd(Y[j * nNodes + j], yO);
@@ -209,7 +213,7 @@ export function solveBranchedAcousticNetworkTs(spec: AcousticNetworkSpec): Acous
       if (node.bottleVolumeM3 && node.bottleVolumeM3 > 0) {
         Y[ni * nNodes + ni] = cAdd(Y[ni * nNodes + ni], cNew(0, (w * node.bottleVolumeM3) / (rho * c * c)));
       }
-      if (node.deadLeg && node.deadLeg[0] > 1e-3 && node.deadLeg[1] > 5) {
+      if (node.deadLeg && node.deadLeg[0] > 0 && node.deadLeg[1] > 0) {
         const aB = 0.25 * Math.PI * Math.pow(node.deadLeg[1] * 0.001, 2);
         const zcB = (rho * c) / aB;
         const gLb = cNew(0.01 * kW * node.deadLeg[0], kW * node.deadLeg[0]);
@@ -218,7 +222,7 @@ export function solveBranchedAcousticNetworkTs(spec: AcousticNetworkSpec): Acous
       }
       if (node.bcKind === "open") openMask[ni] = true;
       else if (node.bcKind === "anechoic") {
-        const aA = 0.25 * Math.PI * Math.pow((node.anechoicIdMm ?? maxIdMm) * 0.001, 2);
+        const aA = 0.25 * Math.PI * Math.pow(terminationDiameterMm(spec, ni) * 0.001, 2);
         Y[ni * nNodes + ni] = cAdd(Y[ni * nNodes + ni], cNew(aA / (rho * c), 0));
       }
     }
@@ -226,6 +230,7 @@ export function solveBranchedAcousticNetworkTs(spec: AcousticNetworkSpec): Acous
     for (const s of spec.sources) {
       Q[s.nodeIndex] = cAdd(Q[s.nodeIndex], cNew(s.qReM3s, s.qImM3s));
     }
+    const originalY = Y.slice(), originalQ = Q.slice();
     for (let ni = 0; ni < nNodes; ni += 1) {
       if (!openMask[ni]) continue;
       for (let cI = 0; cI < nNodes; cI += 1) { Y[ni * nNodes + cI] = cNew(); Y[cI * nNodes + ni] = cNew(); }
@@ -234,6 +239,16 @@ export function solveBranchedAcousticNetworkTs(spec: AcousticNetworkSpec): Acous
     }
 
     const pNodes = solveComplexDenseTs(nNodes, Y, Q);
+    if (pNodes.some(p => !Number.isFinite(p.re) || !Number.isFinite(p.im))) throw new Error("Non-finite acoustic solution.");
+    let continuityRelError = 0, sourcePowerW = 0, absorbedPowerW = 0;
+    for (let i = 0; i < nNodes; i++) {
+      let yp = cNew(), scale = 0;
+      for (let j = 0; j < nNodes; j++) {const t = cMul(originalY[i*nNodes+j],pNodes[j]); yp = cAdd(yp,t); scale += cAbs(t);}
+      const p = pNodes[i], q = originalQ[i];
+      if (!openMask[i]) continuityRelError = Math.max(continuityRelError,cAbs(cSub(yp,q))/Math.max(scale,cAbs(q),1e-18));
+      sourcePowerW += .5*(p.re*q.re+p.im*q.im); absorbedPowerW += .5*(p.re*yp.re+p.im*yp.im);
+    }
+    if (!Number.isFinite(continuityRelError) || continuityRelError > 1e-7) throw new Error(`Acoustic continuity residual exceeds tolerance at ${f} Hz.`);
     const nodePpPa = pNodes.map((p) => 2 * cAbs(p));
     const maxPp = Math.max(...nodePpPa);
     const maxPct = (maxPp / pLine) * 100;
@@ -264,7 +279,7 @@ export function solveBranchedAcousticNetworkTs(spec: AcousticNetworkSpec): Acous
       }
     }
     if (maxF > peakForce) peakForce = maxF;
-    spectrum.push({ frequencyHz: f, maxPulsationPpPa: maxPp, maxPulsationPct: maxPct, api618LimitPct: apiLim, maxShakingForceN: maxF, nodePpPa });
+    spectrum.push({ frequencyHz: f, maxPulsationPpPa: maxPp, maxPulsationPct: maxPct, api618LimitPct: apiLim, maxShakingForceN: maxF, nodePpPa, nodePressureRePa: pNodes.map(p=>p.re), nodePressureImPa: pNodes.map(p=>p.im), continuityRelError, sourcePowerW, absorbedPowerW });
   }
 
   const acousticModesHz: number[] = [];

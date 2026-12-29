@@ -14,7 +14,14 @@ export interface UxmlAxisContract {
   sourceFormat?: string;
 }
 
+export interface UxmlSourceProjection {
+  schemaVersion: string; profile: string; componentCount: number; anchorCount: number;
+  portCount: number; segmentCount: number; supportCount: number;
+}
+
 export interface UxmlDocumentMeta {
+  /** Original source inventory, distinct from current screening graph export. */
+  sourceProjection?: UxmlSourceProjection;
   schemaVersion: string;
   profile: string;
   modelId: string;

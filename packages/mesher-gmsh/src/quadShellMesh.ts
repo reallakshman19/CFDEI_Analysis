@@ -1,6 +1,7 @@
 import type { ElementQualityStats, PhysicalGroupSet, VolumeMeshPayload } from "@g3d/core-contracts";
 import type { BoundarySkinExtraction } from "./meshQuality";
 import { canonicalTriKey } from "./meshQuality";
+import {orientQuadSkin,quadKey,type QuadFaceWitness} from "./orientQuadSkin";
 
 const QUAD_CORNERS: ReadonlyArray<readonly [number, number, number]> = [
   [3, 0, 1], [0, 1, 2], [1, 2, 3], [2, 3, 0],
@@ -86,7 +87,7 @@ export function extractQuadShellSkin(quadConn: Int32Array): BoundarySkinExtracti
 export function compactQuadMeshAndBuildPayload(
   rawCoordsF64: Float64Array,
   rawQuads: ReadonlyArray<number>,
-  surfaceFaceGroups: ReadonlyArray<{ tag: number; name: string; quads: ReadonlyArray<number> }>,
+  surfaceFaceGroups: ReadonlyArray<{ tag: number; name: string; quads: ReadonlyArray<number>; witness?:QuadFaceWitness }>,
   shellThicknessM: number
 ): VolumeMeshPayload {
   const oldToNew = new Map<number, number>();
@@ -101,8 +102,10 @@ export function compactQuadMeshAndBuildPayload(
     return nextIdx;
   };
 
+  const oriented=orientQuadSkin(rawCoordsF64,rawQuads,surfaceFaceGroups.flatMap(g=>g.witness?[g.witness]:[]));
+  const orientedByKey=new Map<string,number[]>();for(let i=0;i<oriented.length;i+=4){const q=oriented.slice(i,i+4);orientedByKey.set(quadKey(q),q);}
   const elementConn = new Int32Array(rawQuads.length);
-  for (let i = 0; i < rawQuads.length; i += 1) elementConn[i] = remap(rawQuads[i]);
+  for (let i = 0; i < rawQuads.length; i += 1) elementConn[i] = remap(oriented[i]);
 
   const nodeCoordsF64 = Float64Array.from(compactCoords);
   const { boundaryTriIndices, boundaryTriToElement, triKeyToBoundaryIdx } = extractQuadShellSkin(elementConn);
@@ -115,7 +118,7 @@ export function compactQuadMeshAndBuildPayload(
     let nxSum = 0, nySum = 0, nzSum = 0;
 
     for (let i = 0; i < grp.quads.length; i += 4) {
-      const n0 = remap(grp.quads[i]), n1 = remap(grp.quads[i + 1]), n2 = remap(grp.quads[i + 2]), n3 = remap(grp.quads[i + 3]);
+      const oq=orientedByKey.get(quadKey(grp.quads.slice(i,i+4)));if(!oq)throw Error("Shell physical group is not on the oriented mesh."); const [n0,n1,n2,n3]=oq.map(remap);
       nodeSet.add(n0); nodeSet.add(n1); nodeSet.add(n2); nodeSet.add(n3);
       for (const [a, b, c] of [[n0, n1, n2], [n0, n2, n3]] as const) {
         surfaceTrisFlat.push(a, b, c);

@@ -20,17 +20,18 @@ export function resolveBoundaryFaceTagsForHint(
   boundaryFaceTags: ReadonlySet<number>
 ): { cleanName: string; surfaceTags: number[] } {
   const hint = parseFaceHint(rawName ?? `face_${faceId}`);
+  if (hint.point) {
+    const matched = matchBoundaryFaceByGeometry(gmsh, boundaryFaceTags, hint.point, hint.normal);
+    if(matched===null)throw new Error(`Cannot uniquely rebind CAD witness ${hint.cleanName}; pick the face again or refine the surface.`);
+    return { cleanName: hint.cleanName, surfaceTags: [matched] };
+  }
   if (faceHistory && faceHistory.has(faceId)) {
     return {
       cleanName: hint.cleanName,
       surfaceTags: descendantBoundaryTags([faceId], faceHistory, boundaryFaceTags),
     };
   }
-  if (hint.point && !faceHistory) {
-    const matched = matchBoundaryFaceByGeometry(gmsh, boundaryFaceTags, hint.point, hint.normal);
-    return { cleanName: hint.cleanName, surfaceTags: matched !== null ? [matched] : [] };
-  }
-  return {
+return {
     cleanName: hint.cleanName,
     surfaceTags: boundaryFaceTags.has(faceId) ? [faceId] : [],
   };

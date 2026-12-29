@@ -103,8 +103,10 @@ describe("Milestone P4 — ASME II-D Materials, B16.5/PCC-1 Flanges, Global Unit
     const net = buildEiDemoNetwork("flare_blowdown_aiv");
     const eiRep = evaluatePipingNetwork(net);
     const { pipeStressSpec, couplingLinks } = buildPipeStressFromEiNetwork(net, 140);
-    const psRes = solveNonlinearPipeStressTs(pipeStressSpec);
-    doc.engineering = { pipingNetwork: net, pipeStressSpec, couplingLinks, unitSystem: "US_CUSTOMARY" };
+    expect(()=>solveNonlinearPipeStressTs(pipeStressSpec)).toThrow(/transfer HELD/);
+    const reviewed={...pipeStressSpec,sourceBasis:{...pipeStressSpec.sourceBasis!,reviewed:true},supports:[{kind:"anchor" as const,nodeIndex:0}],elements:pipeStressSpec.elements.map(e=>({...e,fittingKind:"straight" as const}))};
+    const psRes = solveNonlinearPipeStressTs(reviewed);
+    doc.engineering = { pipingNetwork: net, pipeStressSpec:reviewed, couplingLinks, unitSystem: "US_CUSTOMARY" };
 
     const input = {
       doc,

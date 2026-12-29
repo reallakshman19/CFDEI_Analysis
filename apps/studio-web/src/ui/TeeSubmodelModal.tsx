@@ -10,6 +10,7 @@ import type {
 } from "@g3d/core-contracts";
 import type { ShellSubmodelRenderData } from "@g3d/viewport-gpu";
 import { useEffect, useMemo, useState } from "react";
+import { exportEngineeringJson, ReceiptInput } from "./EngineeringDraftFields";
 import {
   AivTensorPsdChart,
   IecOneThirdOctaveChart,
@@ -54,6 +55,7 @@ export function TeeSubmodelModal({ open, teePort, savedSeed, onDisplayInViewport
   const [p2Bar, setP2Bar] = useState(4);
   const [massFlowKgS, setMassFlowKgS] = useState(38);
   const [attenDb, setAttenDb] = useState(2.0);
+  const [gasTempK,setGasTempK]=useState(315),[gasMw,setGasMw]=useState(19.5),[gasGamma,setGasGamma]=useState(1.28),[gasFl,setGasFl]=useState(.85),[gasFd,setGasFd]=useState(.45);
   const [dampingRatio, setDampingRatio] = useState(0.015);
   const [weldClass, setWeldClass] = useState<Bs7608WeldClass>("F2");
   const [scf, setScf] = useState(1.2);
@@ -64,18 +66,20 @@ export function TeeSubmodelModal({ open, teePort, savedSeed, onDisplayInViewport
   useEffect(() => {
     if (!savedSeed) return;
     setSpec(savedSeed.mesh);
-    if (savedSeed.internalPressurePa) setPressureBar(Math.max(1, Math.round(savedSeed.internalPressurePa / 1e5)));
+    if (savedSeed.internalPressurePa !== undefined) setPressureBar(savedSeed.internalPressurePa / 1e5);
     if (savedSeed.acoustic) {
-      setP1Bar(Math.round(savedSeed.acoustic.p1Pa / 1e5));
-      setP2Bar(Number((savedSeed.acoustic.p2Pa / 1e5).toFixed(1)));
+      setP1Bar(savedSeed.acoustic.p1Pa / 1e5);
+      setP2Bar(savedSeed.acoustic.p2Pa / 1e5);
       setMassFlowKgS(savedSeed.acoustic.massFlowKgS);
       setAttenDb(savedSeed.acoustic.upstreamAttenuationDb ?? 0);
-    }
+      setGasTempK(savedSeed.acoustic.tempK);setGasMw(savedSeed.acoustic.molecularWeight);setGasGamma(savedSeed.acoustic.gamma??0);setGasFl(savedSeed.acoustic.flFactor??0);setGasFd(savedSeed.acoustic.fdModifier??0);
+    }else{setP1Bar(0);setP2Bar(0);setMassFlowKgS(0);setAttenDb(0);setGasTempK(0);setGasMw(0);setGasGamma(0);setGasFl(0);setGasFd(0);}
   }, [savedSeed]);
 
   const [busy, setBusy] = useState(false);
   const [errorText, setErrorText] = useState<string | null>(null);
   const [staticRes, setStaticRes] = useState<TeeSubmodelStaticResult | null>(null);
+  useEffect(()=>setStaticRes(null),[spec,pressureBar,branchMomentKnm]);
   const [modalRes, setModalRes] = useState<TeeModalBandResult | null>(null);
   const [aivRes, setAivRes] = useState<TeeAiv3dPsdResult | null>(null);
 
@@ -84,22 +88,20 @@ export function TeeSubmodelModal({ open, teePort, savedSeed, onDisplayInViewport
       p1Pa: p1Bar * 1e5,
       p2Pa: p2Bar * 1e5,
       massFlowKgS,
-      tempK: 315,
-      molecularWeight: 19.5,
-      gamma: 1.28,
-      flFactor: 0.85,
-      fdModifier: 0.45,
-      pipeIdMm: Math.max(20, spec.headerOdMm - 2 * spec.headerWallMm),
+      tempK:gasTempK,molecularWeight:gasMw,gamma:gasGamma,flFactor:gasFl,fdModifier:gasFd,
+      pipeIdMm: spec.headerOdMm - 2 * spec.headerWallMm,
       upstreamAttenuationDb: attenDb,
     }),
-    [p1Bar, p2Bar, massFlowKgS, attenDb, spec.headerOdMm, spec.headerWallMm]
+    [p1Bar,p2Bar,massFlowKgS,attenDb,gasTempK,gasMw,gasGamma,gasFl,gasFd,spec.headerOdMm,spec.headerWallMm]
   );
 
+  const acousticReady=[acousticSpec.p1Pa,acousticSpec.p2Pa,acousticSpec.massFlowKgS,acousticSpec.tempK,acousticSpec.molecularWeight,gasGamma,gasFl,gasFd,acousticSpec.pipeIdMm].every(v=>Number.isFinite(v)&&v>0)&&acousticSpec.p1Pa>acousticSpec.p2Pa&&gasGamma>1&&gasFl<=1&&Number.isFinite(attenDb)&&attenDb>=0;
+  useEffect(()=>{setAivRes(null);setModalRes(null);},[spec,acousticSpec,dampingRatio,weldClass,scf,exposureHours,bandMinHz,bandMaxHz]);
   const iecPreview = useMemo(() => {
-    if (!teePort) return null;
+    if (!teePort||!acousticReady) return null;
     try { return teePort.computeIec60534Spectrum(acousticSpec); }
     catch { return null; }
-  }, [teePort, acousticSpec]);
+  }, [teePort, acousticSpec,acousticReady]);
 
   if (!open) return null;
 
@@ -149,6 +151,7 @@ export function TeeSubmodelModal({ open, teePort, savedSeed, onDisplayInViewport
 
   const handleSolveAiv3dPsd = async () => {
     if (!teePort) return;
+    if(!acousticReady){setErrorText("AIV HELD: complete explicit gas, pressure, flow and valve coefficients.");return;}
     setBusy(true); setErrorText(null);
     try {
       const res = await teePort.solveTeeAiv3dPsd({
@@ -200,44 +203,49 @@ export function TeeSubmodelModal({ open, teePort, savedSeed, onDisplayInViewport
             )}
             <div className="text-[11px] font-semibold uppercase tracking-wider text-sky-400">3D Conformal Tee &amp; Pad Geometry</div>
             <div className="grid grid-cols-2 gap-1.5">
+              {([["Header length (m)","headerLengthM"],["Branch length (m)","branchLengthM"],["Circumferential divisions","nCirc"],["Radial rings","nRings"],["Back divisions","nBack"],["End divisions","nEnd"],["Branch divisions","nBranch"]] as const).map(([label,key])=><label key={key}>{label}<input disabled={busy} type="number" step="any" value={spec[key]} onChange={e=>setSpec({...spec,[key]:Number(e.target.value)})} className="w-full bg-slate-950 rounded px-2 py-1"/></label>)}
               <label className="space-y-0.5"><span className="text-slate-400">Header OD (mm)</span>
-                <input type="number" step={10} value={spec.headerOdMm} onChange={(e) => setSpec({ ...spec, headerOdMm: Number(e.target.value) })} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono" /></label>
+                <input disabled={busy} type="number" step={10} value={spec.headerOdMm} onChange={(e) => setSpec({ ...spec, headerOdMm: Number(e.target.value) })} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono" /></label>
               <label className="space-y-0.5"><span className="text-slate-400">Header t (mm)</span>
-                <input type="number" step={0.5} value={spec.headerWallMm} onChange={(e) => setSpec({ ...spec, headerWallMm: Number(e.target.value) })} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono" /></label>
+                <input disabled={busy} type="number" step={0.5} value={spec.headerWallMm} onChange={(e) => setSpec({ ...spec, headerWallMm: Number(e.target.value) })} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono" /></label>
               <label className="space-y-0.5"><span className="text-slate-400">Branch OD (mm)</span>
-                <input type="number" step={5} value={spec.branchOdMm} onChange={(e) => setSpec({ ...spec, branchOdMm: Number(e.target.value) })} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono" /></label>
+                <input disabled={busy} type="number" step={5} value={spec.branchOdMm} onChange={(e) => setSpec({ ...spec, branchOdMm: Number(e.target.value) })} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono" /></label>
               <label className="space-y-0.5"><span className="text-slate-400">Branch t (mm)</span>
-                <input type="number" step={0.5} value={spec.branchWallMm} onChange={(e) => setSpec({ ...spec, branchWallMm: Number(e.target.value) })} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono" /></label>
+                <input disabled={busy} type="number" step={0.5} value={spec.branchWallMm} onChange={(e) => setSpec({ ...spec, branchWallMm: Number(e.target.value) })} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono" /></label>
               <label className="space-y-0.5"><span className="text-slate-400">Pad Thick (mm)</span>
-                <input type="number" step={1} value={spec.padThicknessMm ?? 0} onChange={(e) => setSpec({ ...spec, padThicknessMm: Math.max(0, Number(e.target.value)) })} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono" /></label>
+                <input disabled={busy} type="number" step={1} value={spec.padThicknessMm ?? 0} onChange={(e) => setSpec({ ...spec, padThicknessMm: Number(e.target.value) })} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono" /></label>
               <label className="space-y-0.5"><span className="text-slate-400">Pad Radius (mm)</span>
-                <input type="number" step={5} value={spec.padOuterRadiusMm ?? 165} onChange={(e) => setSpec({ ...spec, padOuterRadiusMm: Number(e.target.value) })} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono" /></label>
+                <input disabled={busy} type="number" step={5} value={spec.padOuterRadiusMm ?? 165} onChange={(e) => setSpec({ ...spec, padOuterRadiusMm: Number(e.target.value) })} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono" /></label>
             </div>
 
             {tab === "aiv3d" ? (
               <div className="space-y-2 border-t border-slate-800 pt-2">
                 <div className="text-[11px] font-semibold uppercase tracking-wider text-rose-400">IEC 60534-8-3 Acoustic &amp; Fatigue Setup</div>
+                {savedSeed?.transferWarnings?.map(w=><p key={w} className="text-amber-200">{w}</p>)}
+                {!acousticReady&&<p role="alert" className="text-amber-200">AIV HELD: source values missing or invalid. Enter explicit screening assumptions.</p>}
                 <div className="grid grid-cols-2 gap-1.5">
+                  {([["Gas temperature K",gasTempK,setGasTempK],["Molecular weight kg/kmol",gasMw,setGasMw],["Specific heat ratio",gasGamma,setGasGamma],["Valve recovery FL",gasFl,setGasFl],["Valve style factor Fd",gasFd,setGasFd]] as const).map(([label,v,set])=><label key={label}>{label}<input aria-label={label} disabled={busy} type="number" step="any" value={v} onChange={e=>set(Number(e.target.value))} className="w-full rounded bg-slate-950 px-2 py-1 font-mono"/></label>)}
                   <label className="space-y-0.5"><span className="text-slate-400">P1 Upstream (bar)</span>
-                    <input type="number" step={2} value={p1Bar} onChange={(e) => setP1Bar(Number(e.target.value))} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono" /></label>
+                    <input disabled={busy} type="number" step={2} value={p1Bar} onChange={(e) => setP1Bar(Number(e.target.value))} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono" /></label>
                   <label className="space-y-0.5"><span className="text-slate-400">P2 Downstr. (bar)</span>
-                    <input type="number" step={0.5} value={p2Bar} onChange={(e) => setP2Bar(Number(e.target.value))} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono" /></label>
+                    <input disabled={busy} type="number" step={0.5} value={p2Bar} onChange={(e) => setP2Bar(Number(e.target.value))} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono" /></label>
                   <label className="space-y-0.5"><span className="text-slate-400">Gas Flow (kg/s)</span>
-                    <input type="number" step={2} value={massFlowKgS} onChange={(e) => setMassFlowKgS(Number(e.target.value))} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono" /></label>
+                    <input disabled={busy} type="number" step={2} value={massFlowKgS} onChange={(e) => setMassFlowKgS(Number(e.target.value))} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono" /></label>
                   <label className="space-y-0.5"><span className="text-slate-400">Attenuation (dB)</span>
-                    <input type="number" step={0.5} value={attenDb} onChange={(e) => setAttenDb(Math.max(0, Number(e.target.value)))} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono" /></label>
+                    <input disabled={busy} type="number" step={0.5} value={attenDb} onChange={(e) => setAttenDb(Number(e.target.value))} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono" /></label>
                   <label className="space-y-0.5"><span className="text-slate-400">Damping ζ</span>
-                    <input type="number" step={0.005} value={dampingRatio} onChange={(e) => setDampingRatio(Number(e.target.value))} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono" /></label>
+                    <input disabled={busy} type="number" step={0.005} value={dampingRatio} onChange={(e) => setDampingRatio(Number(e.target.value))} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono" /></label>
                   <label className="space-y-0.5"><span className="text-slate-400">BS 7608 Class</span>
-                    <select value={weldClass} onChange={(e) => setWeldClass(e.target.value as Bs7608WeldClass)} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono">
+                    <select disabled={busy} value={weldClass} onChange={(e) => setWeldClass(e.target.value as Bs7608WeldClass)} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono">
                       {(["D", "E", "F", "F2", "G", "W"] as const).map((c) => <option key={c} value={c}>Class {c}</option>)}
                     </select></label>
                   <label className="space-y-0.5"><span className="text-slate-400">Weld SCF</span>
-                    <input type="number" step={0.1} value={scf} onChange={(e) => setScf(Number(e.target.value))} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono" /></label>
+                    <input disabled={busy} type="number" step={0.1} value={scf} onChange={(e) => setScf(Number(e.target.value))} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono" /></label>
                   <label className="space-y-0.5"><span className="text-slate-400">Exposure (hrs)</span>
-                    <input type="number" step={1} value={exposureHours} onChange={(e) => setExposureHours(Number(e.target.value))} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono" /></label>
+                    <input disabled={busy} type="number" step={1} value={exposureHours} onChange={(e) => setExposureHours(Number(e.target.value))} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono" /></label>
                 </div>
-                <button type="button" disabled={busy} onClick={() => void handleSolveAiv3dPsd()}
+                <button type="button" onClick={()=>exportEngineeringJson({schema:"tee-aiv-draft-v1",mesh:spec,acoustic:acousticSpec,transferWarnings:savedSeed?.transferWarnings??[],authority:"screening draft"},"tee-aiv-input-draft.json")}>Export AIV input draft</button>
+                <button type="button" disabled={busy||!acousticReady} onClick={() => void handleSolveAiv3dPsd()}
                   className="w-full rounded bg-rose-600 py-2 font-semibold text-white hover:bg-rose-500 disabled:opacity-40">
                   {busy ? "Solving 3D MITC4 Tensor-PSD in Rust WASM..." : "Run 3D AIV Tensor-PSD + Dirlik Fatigue (Rust WASM)"}
                 </button>
@@ -246,14 +254,15 @@ export function TeeSubmodelModal({ open, teePort, savedSeed, onDisplayInViewport
               <div className="space-y-2 border-t border-slate-800 pt-2">
                 <div className="grid grid-cols-2 gap-1.5">
                   <label className="space-y-0.5"><span className="text-slate-400">Pressure (bar)</span>
-                    <input type="number" step={5} value={pressureBar} onChange={(e) => setPressureBar(Number(e.target.value))} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono" /></label>
+                    <input disabled={busy} type="number" step={5} value={pressureBar} onChange={(e) => setPressureBar(Number(e.target.value))} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono" /></label>
                   <label className="space-y-0.5"><span className="text-slate-400">Branch M_x (kN·m)</span>
-                    <input type="number" step={1} value={branchMomentKnm} onChange={(e) => setBranchMomentKnm(Number(e.target.value))} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono" /></label>
+                    <input disabled={busy} type="number" step={1} value={branchMomentKnm} onChange={(e) => setBranchMomentKnm(Number(e.target.value))} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono" /></label>
                   <label className="space-y-0.5"><span className="text-slate-400">Band Min (Hz)</span>
-                    <input type="number" step={50} value={bandMinHz} onChange={(e) => setBandMinHz(Number(e.target.value))} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono" /></label>
+                    <input disabled={busy} type="number" step={50} value={bandMinHz} onChange={(e) => setBandMinHz(Number(e.target.value))} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono" /></label>
                   <label className="space-y-0.5"><span className="text-slate-400">Band Max (Hz)</span>
-                    <input type="number" step={50} value={bandMaxHz} onChange={(e) => setBandMaxHz(Number(e.target.value))} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono" /></label>
+                    <input disabled={busy} type="number" step={50} value={bandMaxHz} onChange={(e) => setBandMaxHz(Number(e.target.value))} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono" /></label>
                 </div>
+                <ReceiptInput label="Open tee static receipt inputs" template={{mesh:spec,pressureBar,branchMomentKnm}} disabled={busy} onOpen={v=>{setSpec(v.mesh);setPressureBar(v.pressureBar);setBranchMomentKnm(v.branchMomentKnm);}} onError={setErrorText}/>
                 <button type="button" disabled={busy} onClick={() => void handleSolveStatic()} className="w-full rounded bg-emerald-600 py-1.5 font-semibold text-white hover:bg-emerald-500 disabled:opacity-40">
                   {busy ? "Solving Static MITC4..." : "Solve 3D MITC4 Pressure + IIW Hot-Spots"}
                 </button>
@@ -310,8 +319,10 @@ export function TeeSubmodelModal({ open, teePort, savedSeed, onDisplayInViewport
                   <>
                     <div className="flex items-center justify-between">
                       <span className="font-semibold text-slate-200">360° Weld-Toe IIW Hot-Spot ({staticRes.dofCount.toLocaleString()} DOFs)</span>
-                      <span className="rounded bg-rose-950 px-2 py-0.5 font-mono text-[11px] font-bold text-rose-300">SCF = {staticRes.governingScf.toFixed(2)}×</span>
+                      <span className="rounded bg-rose-950 px-2 py-0.5 font-mono text-[11px] font-bold text-rose-300">SCF = {staticRes.governingScf===null?"undefined (zero pressure)":staticRes.governingScf.toFixed(2)}×</span>
                     </div>
+                    <p className="text-amber-300">Local stress qualification requires independent geometry/mesh-matched evidence.</p>
+                    <button type="button" onClick={()=>exportEngineeringJson({method:"MITC4 shell static pressure/moment screen",input:{mesh:spec,pressureBar,branchMomentKnm},result:staticRes},"tee-static-receipt.json")}>Export tee static receipt</button>
                     <PolarWeldHotspotSvg points={staticRes.polarHotspots} />
                     <div className="grid grid-cols-2 gap-2 rounded border border-slate-800 bg-slate-950/80 p-2.5 font-mono text-[11px]">
                       <div>Barlow Hoop: <span className="text-slate-300">{staticRes.barlowHoopMpa.toFixed(1)} MPa</span></div>
@@ -321,7 +332,7 @@ export function TeeSubmodelModal({ open, teePort, savedSeed, onDisplayInViewport
                     </div>
                     <label className="flex items-center justify-between gap-3 font-mono text-[10px] text-slate-400">
                       <span>3D Deform Scale ({deformScale}×)</span>
-                      <input type="range" min={0} max={150} value={deformScale} onChange={(e) => {
+                      <input disabled={busy} type="range" min={0} max={150} value={deformScale} onChange={(e) => {
                         const sc = Number(e.target.value);
                         setDeformScale(sc);
                         onDisplayInViewport({

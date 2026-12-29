@@ -188,11 +188,8 @@ function resolveHandoffSegment(
   network: PipingNetworkSpec,
   explicitHostId?: string
 ): PipingSegmentSpec | undefined {
-  if (seg) return seg;
-  if (explicitHostId) {
-    const exact = network.segments.find((s) => s.id === explicitHostId);
-    if (exact) return exact;
-  }
+  if (explicitHostId) return network.segments.find(s=>s.id===explicitHostId&&(!node||s.startNodeId===node.id||s.endNodeId===node.id));
+  if (seg && (!node||seg.startNodeId===node.id||seg.endNodeId===node.id)) return seg;
   if (node) {
     const incident = network.segments.filter((s) => s.startNodeId === node.id || s.endNodeId === node.id);
     return incident.reduce<PipingSegmentSpec | undefined>(
@@ -210,17 +207,17 @@ export function buildEmpiricalHandoffPayload(
   preferMethod?: PreferredEmpiricalHandoff
 ): { method: Exclude<EmpiricalMethodId, "benchmarks">; inputs: EmpiricalFieldMap } {
   if (node?.deadLeg && (!preferMethod || preferMethod === "fip_t26")) {
-    const refSeg = resolveHandoffSegment(node, seg, network, node.deadLeg.hostSegmentId);
-    if (refSeg) {
-      const mainIdM = Math.max(0.02, (refSeg.outerDiameterMm - 2 * refSeg.wallThicknessMm) * 0.001);
-      const rawBrM = node.deadLeg.branchIdMm * 0.001;
-      const brM = rawBrM > mainIdM && rawBrM - mainIdM < 0.0005 ? mainIdM : rawBrM;
+    const incident = network.segments.filter(s => s.startNodeId === node.id || s.endNodeId === node.id);
+    const refSeg = node.deadLeg.hostSegmentId ? incident.find(s=>s.id===node.deadLeg!.hostSegmentId) : incident.length === 1 ? incident[0] : undefined;
+    if (refSeg && refSeg.fitInputBasis !== "provisional") {
+      const mainIdM = (refSeg.outerDiameterMm - 2 * refSeg.wallThicknessMm) * 0.001;
+      const brM = node.deadLeg.branchIdMm * 0.001;
       return {
         method: "fip_t26",
         inputs: {
           density_kg_m3: refSeg.fluidDensityKgM3,
           velocity_m_s: refSeg.fluidVelocityMs,
-          viscosity_pa_s: refSeg.fluidViscosityPaS ?? 1.5e-5,
+          viscosity_pa_s: refSeg.fluidViscosityPaS ?? "",
           sound_m_s: refSeg.speedOfSoundMs,
           main_id_m: mainIdM,
           diameter_m: brM,
@@ -229,14 +226,16 @@ export function buildEmpiricalHandoffPayload(
         },
       };
     }
+    return {method:"fip_t26",inputs:{density_kg_m3:"",velocity_m_s:"",viscosity_pa_s:"",sound_m_s:"",main_id_m:"",diameter_m:node.deadLeg.branchIdMm*0.001,length_m:node.deadLeg.lengthM,end_correction_factor:0.4}};
   }
   if (node?.sbc && (!preferMethod || preferMethod === "sbc")) {
+    if(node.sbc.mode === "source_scores")return {method:"sbc",inputs:{sbc_mode:"direct_scores",geometry_score:node.sbc.sourceGeometryScore??"",location_score:node.sbc.sourceLocationScore??"",main_lof:node.sbc.mainLofOverride??""}};
     const base: EmpiricalFieldMap = {
       od_m: node.sbc.branchOdMm * 0.001,
       id_m: Math.max(0.005, (node.sbc.branchOdMm - 2 * node.sbc.branchWallMm) * 0.001),
       length_m: node.sbc.overhangLengthM,
       tip_mass_kg: node.sbc.cantileverMassKg,
-      main_lof: node.sbc.mainLofOverride ?? 0.85,
+      main_lof: node.sbc.mainLofOverride ?? "",
     };
     if (node.sbc.mode === "ei_matrix" && node.sbc.fittingType) {
       return {
@@ -245,11 +244,11 @@ export function buildEmpiricalHandoffPayload(
           ...base,
           sbc_mode: "ei_matrix",
           fitting_type: node.sbc.fittingType,
-          branch_length_band: node.sbc.branchLengthBand ?? "400 to < 600 mm",
-          valve_count: node.sbc.valveCount ?? "1",
-          parent_schedule_sbc: node.sbc.parentScheduleSbc ?? "80",
-          sbc_nominal_dia: node.sbc.sbcNominalDia ?? "1.0 in (DN 25)",
-          location_on_parent: node.sbc.locationOnParent ?? "Mid Span",
+          branch_length_band: node.sbc.branchLengthBand ?? "",
+          valve_count: node.sbc.valveCount ?? "",
+          parent_schedule_sbc: node.sbc.parentScheduleSbc ?? "",
+          sbc_nominal_dia: node.sbc.sbcNominalDia ?? "",
+          location_on_parent: node.sbc.locationOnParent ?? "",
         },
       };
     }
@@ -275,13 +274,13 @@ export function buildEmpiricalHandoffPayload(
         tip_od_m: tw.tipOdMm * 0.001,
         bore_m: tw.boreMm * 0.001,
         ...(tw.reducedLengthMm ? { reduced_length_m: tw.reducedLengthMm * 0.001 } : {}),
-        parent_schedule: mapScheduleToTwMount(refSeg?.schedule ?? "40"),
+        parent_schedule: refSeg ? mapScheduleToTwMount(refSeg.schedule) : "",
         gussets: tw.gussets ? "yes" : "no",
-        young_pa: tw.youngPa ?? 207e9,
-        solid_density: tw.solidDensityKgM3 ?? 7850,
-        density_kg_m3: refSeg?.fluidDensityKgM3 ?? 23,
-        viscosity_pa_s: Math.max(1e-6, refSeg?.fluidViscosityPaS ?? 1.5e-5),
-        velocity_m_s: tw.designVelocityMs ?? refSeg?.fluidVelocityMs ?? 7.26,
+        young_pa: tw.youngPa ?? "",
+        solid_density: tw.solidDensityKgM3 ?? "",
+        density_kg_m3: refSeg?.fluidDensityKgM3 ?? "",
+        viscosity_pa_s: refSeg?.fluidViscosityPaS ?? "",
+        velocity_m_s: tw.designVelocityMs ?? refSeg?.fluidVelocityMs ?? "",
       },
     };
   }
@@ -293,8 +292,8 @@ export function buildEmpiricalHandoffPayload(
         pressure_basis: "absolute",
         p_up_abs_pa: node.acousticSource.p1Pa,
         p_down_abs_pa: node.acousticSource.p2Pa,
-        p_vapor_pa: node.acousticSource.vaporPressurePa ?? 25000,
-        valve_fl: node.acousticSource.flFactor ?? 0.72,
+        p_vapor_pa: node.acousticSource.vaporPressurePa ?? "",
+        valve_fl: node.acousticSource.flFactor ?? "",
       },
     };
   }
@@ -310,11 +309,11 @@ export function buildEmpiricalHandoffPayload(
         temperature_k: node.acousticSource.tempK,
         molar_mass_kg_kmol: node.acousticSource.molecularWeight,
         gamma: node.acousticSource.gamma ?? 1.3,
-        sonic_factor: "nonsonic",
+        sonic_factor: node.acousticSource.sonicFactor ?? "",
         low_noise_trim_db: node.acousticSource.lowNoiseTrimDb ?? 0,
-        main_od_mm: refSeg?.outerDiameterMm ?? 323.9,
-        main_wall_mm: refSeg?.wallThicknessMm ?? 9.53,
-        branch_od_mm: Math.min(refSeg?.outerDiameterMm ?? 168.3, node.branchOdMm ?? 168.3),
+        main_od_mm: refSeg?.outerDiameterMm ?? "",
+        main_wall_mm: refSeg?.wallThicknessMm ?? "",
+        branch_od_mm: node.branchOdMm ?? "",
         weldolet: node.weldType === "weldolet",
       },
     };
@@ -322,10 +321,10 @@ export function buildEmpiricalHandoffPayload(
   const s = resolveHandoffSegment(node, seg, network);
   const nA = s ? network.nodes.find((n) => n.id === s.startNodeId) : undefined;
   const nB = s ? network.nodes.find((n) => n.id === s.endNodeId) : undefined;
-  const spanM = nA && nB ? Number(Math.max(1, Math.hypot(nB.positionM[0] - nA.positionM[0], nB.positionM[1] - nA.positionM[1], nB.positionM[2] - nA.positionM[2])).toFixed(4)) : 6.0;
+  const spanM = nA && nB ? Math.hypot(nB.positionM[0] - nA.positionM[0], nB.positionM[1] - nA.positionM[1], nB.positionM[2] - nA.positionM[2]) : 6.0;
   const odMm = s?.outerDiameterMm ?? 219.1;
   const wallMm = s?.wallThicknessMm ?? 8.18;
-  const idM = Math.max(0.005, (odMm - 2 * wallMm) * 0.001);
+  const idM = (odMm - 2 * wallMm) * 0.001;
   const areaM2 = Math.PI * 0.25 * idM * idM;
   const rho = s?.fluidDensityKgM3 ?? 18;
   const vel = s?.fluidVelocityMs ?? 20;
@@ -342,7 +341,7 @@ export function buildEmpiricalHandoffPayload(
       velocity_m_s: vel,
       mass_flow_kg_s: Number((rho * vel * areaM2).toFixed(4)),
       flow_basis: "velocity",
-      viscosity_pa_s: s?.fluidViscosityPaS !== undefined ? s.fluidViscosityPaS : s?.fluidPhase === "gas" ? 1.5e-5 : 0,
+      viscosity_pa_s: s?.fluidViscosityPaS !== undefined ? s.fluidViscosityPaS : s?.fluidPhase === "gas" ? "" : 0,
       pressure_barg: Number(((s?.operatingPressurePa ?? 10e5) / 1e5).toFixed(4)),
     },
   };

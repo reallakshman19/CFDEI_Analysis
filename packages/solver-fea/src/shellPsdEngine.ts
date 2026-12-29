@@ -15,6 +15,7 @@ import type {
   ShellPsdPort,
 } from "@g3d/core-contracts";
 
+import {validateCylinderShell,validateModalPsd,validateAivPsd} from "./psdValidation";
 const BS7608_PARAMS: Record<Bs7608WeldClass, readonly [m1: number, log10C1: number, s0Mpa: number]> = {
   B:  [4.0, 15.0056, 100.0],
   C:  [3.5, 13.6263, 78.0],
@@ -51,13 +52,14 @@ export function gammaFnTs(zIn: number): number {
  * using Donnell-Mushtari / Blevins thin-shell frequency formula (simply-supported shear diaphragm ends).
  */
 export function evaluateCylinderShellModesTs(spec: CylinderShellSpec): CylinderShellModalResult {
-  const odM = Math.max(0.02, spec.outerDiameterMm * 0.001);
-  const tM = Math.min(odM * 0.25, Math.max(0.001, spec.wallThicknessMm * 0.001));
+  validateCylinderShell(spec);
+  const odM=spec.outerDiameterMm*.001;
+  const tM = spec.wallThicknessMm*.001;
   const rm = 0.5 * (odM - tM);
-  const L = Math.max(0.1, spec.unsupportedLengthM);
-  const E = Math.max(1e6, spec.youngsModulusPa);
-  const nu = Math.max(0.05, Math.min(0.45, spec.poissonsRatio));
-  const rho = Math.max(100, spec.densityKgM3);
+  const L = spec.unsupportedLengthM;
+  const E = spec.youngsModulusPa;
+  const nu = spec.poissonsRatio;
+  const rho = spec.densityKgM3;
 
   const cLong = Math.sqrt(E / (rho * (1 - nu * nu)));
   const ringFreqHz = cLong / (2 * Math.PI * rm);
@@ -118,12 +120,13 @@ function interpPsd(table: PsdAnchorPoint[], f: number): number {
  * (exact TypeScript mirror of crates/fea-kernel-rs/src/psd.rs).
  */
 export function solveModalPsdFatigueTs(spec: ModalPsdFatigueSpec): ModalPsdFatigueResult {
-  const scf = Math.max(1.0, spec.scf ?? 1.0);
-  const tMm = Math.max(1.0, spec.wallThicknessMm);
+  validateModalPsd(spec);
+  const scf=spec.scf??1;
+  const tMm = spec.wallThicknessMm;
   const thicknessFactor = tMm > 16.0 ? Math.pow(tMm / 16.0, 0.25) : 1.0;
   const stressMult = scf * thicknessFactor;
 
-  const nBase = Math.max(40, Math.min(1200, Math.round(spec.numFreqSteps)));
+  const nBase = Math.max(40, Math.min(2000, Math.round(spec.numFreqSteps)));
   const freqs: number[] = [];
   for (let i = 0; i <= nBase; i += 1) {
     freqs.push(spec.freqMinHz + (spec.freqMaxHz - spec.freqMinHz) * (i / nBase));
@@ -135,7 +138,8 @@ export function solveModalPsdFatigueTs(spec: ModalPsdFatigueSpec): ModalPsdFatig
       if (fp >= spec.freqMinHz && fp <= spec.freqMaxHz) freqs.push(fp);
     }
   }
-  freqs.sort((a, b) => a - b);
+  for(const p of spec.inputPsd)if(p.frequencyHz>=spec.freqMinHz&&p.frequencyHz<=spec.freqMaxHz)freqs.push(p.frequencyHz);
+  freqs.sort((a,b)=>a-b);
   const uniqueFreqs: number[] = [];
   for (const f of freqs) {
     if (uniqueFreqs.length === 0 || Math.abs(f - uniqueFreqs[uniqueFreqs.length - 1]) > 1e-6) {
@@ -154,11 +158,11 @@ export function solveModalPsdFatigueTs(spec: ModalPsdFatigueSpec): ModalPsdFatig
 
     let hRe = 0, hIm = 0;
     for (const m of spec.modes) {
-      const wr = 2 * Math.PI * Math.max(1e-4, m.frequencyHz);
-      const mr = Math.max(1e-12, m.modalMassKg);
+      const wr = 2 * Math.PI * m.frequencyHz;
+      const mr = m.modalMassKg;
       const num = (m.modalStressPa * stressMult) * m.modalParticipation / mr;
       const denRe = wr * wr - wSq;
-      const denIm = 2 * Math.max(1e-4, Math.min(0.99, m.dampingRatio)) * wr * w;
+      const denIm = 2 * m.dampingRatio * wr * w;
       const den = Math.max(1e-30, denRe * denRe + denIm * denIm);
       hRe += (num * denRe) / den;
       hIm -= (num * denIm) / den;
@@ -187,7 +191,7 @@ export function solveModalPsdFatigueTs(spec: ModalPsdFatigueSpec): ModalPsdFatig
 
   const [mSlope, log10C1] = BS7608_PARAMS[spec.weldClass];
   const cSn = Math.pow(10, log10C1);
-  const exposureS = Math.max(1e-4, spec.exposureHours) * 3600;
+  const exposureS = spec.exposureHours * 3600;
 
   const rayleighRate =
     rmsMpa > 1e-9
@@ -216,8 +220,7 @@ export function solveModalPsdFatigueTs(spec: ModalPsdFatigueSpec): ModalPsdFatig
   const dirlikDamage = dirlikRate * exposureS;
   const dirlikLifeHours = dirlikRate > 1e-24 ? 1 / dirlikRate / 3600 : 1e12;
 
-  const stride = Math.max(1, Math.floor(spectrum.length / 220));
-  const compact = spectrum.filter((_, i) => i % stride === 0 || i === spectrum.length - 1);
+  // Keep the integration grid rather than dropping resonance/source breakpoints.
 
   return {
     rmsStressMpa: rmsMpa,
@@ -235,7 +238,7 @@ export function solveModalPsdFatigueTs(spec: ModalPsdFatigueSpec): ModalPsdFatig
     dirlikDamage,
     dirlikLifeHours,
     passesDirlik: dirlikDamage <= 1.0,
-    spectrum: compact,
+    spectrum,
   };
 }
 
@@ -245,6 +248,7 @@ export function solveModalPsdFatigueTs(spec: ModalPsdFatigueSpec): ModalPsdFatig
  * -> couples to thin-cylinder circumferential shell modes -> computes Dirlik & Rayleigh weld fatigue.
  */
 export function evaluateAivJunctionPsdTs(input: AivJunctionPsdInput): AivJunctionPsdOutput {
+  validateAivPsd(input);
   const shellModes = evaluateCylinderShellModesTs({
     outerDiameterMm: input.outerDiameterMm,
     wallThicknessMm: input.wallThicknessMm,
@@ -256,10 +260,10 @@ export function evaluateAivJunctionPsdTs(input: AivJunctionPsdInput): AivJunctio
     maxAxialOrder: 3,
   });
 
-  const idM = Math.max(0.02, (input.outerDiameterMm - 2 * input.wallThicknessMm) * 0.001);
+  const idM = (input.outerDiameterMm-2*input.wallThicknessMm)*.001;
   const flowArea = 0.25 * Math.PI * idM * idM;
-  const acousticPowerW = 1e-12 * Math.pow(10, Math.max(0, input.soundPowerPwlDb) / 10);
-  const intensityWm2 = acousticPowerW / Math.max(1e-5, flowArea);
+  const acousticPowerW = 1e-12 * Math.pow(10, input.soundPowerPwlDb / 10);
+  const intensityWm2 = acousticPowerW / flowArea;
   // Plane/higher-order acoustic wall RMS pressure: p_rms = sqrt(rho * c * I)
   const pRmsPa = Math.sqrt(Math.max(0, input.gasDensityKgM3 * input.speedOfSoundMs * intensityWm2));
 
@@ -274,6 +278,10 @@ export function evaluateAivJunctionPsdTs(input: AivJunctionPsdInput): AivJunctio
     { frequencyHz: 2600, psdValue: basePsd * 0.35 },
   ];
 
+  const integral=inputPsd.slice(1).reduce((v,p,i)=>v+.5*(p.psdValue+inputPsd[i].psdValue)*(p.frequencyHz-inputPsd[i].frequencyHz),0);
+  if(!Number.isFinite(integral)||integral<0)throw Error("Non-finite acoustic source variance.");
+  if(integral>0)for(const p of inputPsd)p.psdValue*=pRmsPa*pRmsPa/integral;
+  const acousticPsdVariancePa2=inputPsd.slice(1).reduce((v,p,i)=>v+.5*(p.psdValue+inputPsd[i].psdValue)*(p.frequencyHz-inputPsd[i].frequencyHz),0);
   // Build shell modal stress factors: thin-wall circumferential ovaling bending stress scales with (D/t)^2
   const dt = shellModes.dOverT;
   const activeModes = shellModes.modes.filter((m) => m.frequencyHz >= 200 && m.frequencyHz <= 2600).slice(0, 18);
@@ -304,22 +312,22 @@ export function evaluateAivJunctionPsdTs(input: AivJunctionPsdInput): AivJunctio
 
   return {
     shellModes,
-    acousticRmsPressurePa: Number(pRmsPa.toFixed(1)),
+    acousticRmsPressurePa:Number(pRmsPa.toFixed(1)), acousticPsdVariancePa2, acousticTargetVariancePa2:pRmsPa*pRmsPa, modelAuthority:"analytical-shell-heuristic-fatigue-screen",
     psdFatigue,
   };
 }
 
 /** IIW / DNV-RP-C203 weld-toe structural hot-spot stress extrapolation. */
 export function extrapolateHotspotStressTs(input: HotspotExtrapInput): HotspotExtrapOutput {
-  const linear = Math.max(0, 1.67 * input.sigma04tMpa - 0.67 * input.sigma10tMpa);
+  if(!Number.isFinite(input.sigma04tMpa)||!Number.isFinite(input.sigma10tMpa)||[input.sigma09tMpa,input.sigma14tMpa].some(v=>v!==undefined&&!Number.isFinite(v)))throw Error("Hot-spot stress components must be finite."); const linear=1.67*input.sigma04tMpa-0.67*input.sigma10tMpa;
   const quad =
     input.sigma09tMpa !== undefined && input.sigma14tMpa !== undefined
-      ? Math.max(0, 2.52 * input.sigma04tMpa - 2.24 * input.sigma09tMpa + 0.72 * input.sigma14tMpa)
+      ? (2.52*input.sigma04tMpa-2.24*input.sigma09tMpa+.72*input.sigma14tMpa)
       : undefined;
   return {
     linearHotspotMpa: Number(linear.toFixed(3)),
     quadraticHotspotMpa: quad !== undefined ? Number(quad.toFixed(3)) : undefined,
-    governingHotspotMpa: Number((quad !== undefined ? Math.max(linear, quad) : linear).toFixed(3)),
+    governingHotspotMpa: Number((quad !== undefined ? (Math.abs(quad)>Math.abs(linear)?quad:linear) : linear).toFixed(3)),
   };
 }
 

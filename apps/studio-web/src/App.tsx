@@ -2,11 +2,11 @@ import {
   APP_NAME,
   buildInternalCfdSpecFromPiping,
   type AcousticNetworkPort, type CfdExporterPort, type ContactMpcPort, type DisplayUnit, type DynamicsCheckPort,
-  type EitProjectData, type EmpiricalCalculatorPort, type FeaResultPayload, type FeaStudySpec, type FluidDynamicsPort,
+  type EitProjectData, type EmpiricalCalculatorPort, type FeaResultPayload, type FluidDynamicsPort,
   type LbmSolverPort, type ModalResultPayload, type OpenFoamCaseSpec, type OpenFoamDaemonPort, type PipeStressPort,
   type PipingNetworkSpec, type PipingScreeningPort, type PlasticityPort, type ShellPsdPort,
   type SolidKernelPort, type StressLinearizationPayload, type SurgeNetworkPort,
-  type TeeSubmodelPort, type ThermalResultPayload, type Vec3, type VolumeMeshPayload,
+  type TeeSubmodelPort, type ThermalResultPayload, type VolumeMeshPayload,
   type VolumetricSlicePayload,
 } from "@g3d/core-contracts";
 import { createPinnedProbeFromHit, type FeaAnimationMode, type PinnedFeaProbe, type PipingPickHit, type ViewportPickHit } from "@g3d/viewport-gpu";
@@ -26,7 +26,9 @@ import { StudioLeftSidebar, StudioRightSidebar } from "./ui/StudioSidePanels";
 import { addModifierCommand, createBooleanCommand, createPrimitiveCommand, createSketchCommand, deleteNodeCommand, importCadFileCommand } from "./ui/useCadActions";
 import { commitEmpiricalState, commitEngineeringPatch, handoffAcousticForcesToPipeStress, handoffEiNetworkToPipeStress, handoffEiNodeToTeeSubmodel, handoffSurgeThrustsToPipeStress, startPanelResize } from "./ui/useEngineeringCoupling";
 import { useSimulationController } from "./ui/useSimulationController";
+import { makeLinearizationAction, useInvalidateFeaResults } from "./ui/linearizationAction";
 import { useStudioHotkeys } from "./ui/useStudioHotkeys";
+import { currentStudy, commitStudy, importNativeStudyProject, restoreNativeStudyProject } from "./ui/nativeStudyProject";
 import { resolveSlicePlaneEquation, type SlicePlaneState } from "./ui/VolumetricSlicePanel";
 import { ViewportCanvas, type ViewportCanvasHandle } from "./viewport/ViewportCanvas";
 
@@ -111,11 +113,8 @@ export function App({
   const [linearization, setLinearization] = useState<StressLinearizationPayload | null>(null);
   const [linBusy, setLinBusy] = useState(false);
   const [linError, setLinError] = useState<string | null>(null);
-  const [study, setStudy] = useState<FeaStudySpec>({
-    id: "study_default", name: "Static Structural 1", analysisType: "linear_static", targetNodeIds: [],
-    meshSettings: { preset: "standard", elementOrder: 2, curvatureRefinement: true }, constraints: [], loads: [],
-    modalSettings: { numModes: 6, shiftOmegaSq: 0 }, thermalSettings: { referenceTempC: 20, boundaries: [] },
-  });
+  const study=currentStudy(doc);
+  const setStudy=commitStudy;
 
   const defaultPipingNet = useMemo(() => buildEiDemoNetwork("flare_blowdown_aiv"), []);
   const pipingNet = doc.engineering?.pipingNetwork ?? defaultPipingNet;
@@ -189,6 +188,7 @@ export function App({
     setActiveMesh, setActiveResult, setActiveModal, setActiveThermal, setActiveModeIndex,
     setAnimationMode, setFeaDisplay, setLinearization, syncPins, setStatus,
   });
+  useInvalidateFeaResults(doc,study,meshCached,()=>{setActiveResult(null);setActiveModal(null);setActiveThermal(null);setLinearization(null);setActiveSlice(null);if(!meshCached)setActiveMesh(null);viewportRef.current?.clearFeaResult();});
   const previewOverlay = useMemo(
     () => (activeMesh && !activeResult && !activeModal && !activeThermal ? buildMeshPreviewOverlay(study.id, activeMesh) : null),
     [activeMesh, activeResult, activeModal, activeThermal, study.id]
@@ -196,7 +196,7 @@ export function App({
 
   const handleLoadDemo = (id: DemoPresetId) => {
     const demo = buildDemoPreset(id);
-    loadDocument(demo.document, 0); setStudy(demo.study); invalidateMeshCache();
+    historyManager.clear(); loadDocument({...demo.document,studies:{[demo.study.id]:demo.study}},0); invalidateMeshCache();
     setActiveMesh(null); setActiveResult(null); setActiveModal(null); setActiveThermal(null);
     setLinearization(null); setActiveSlice(null); setSliceState((s) => ({ ...s, enabled: false }));
     syncPins([]); viewportRef.current?.clearFeaResult();
@@ -206,18 +206,20 @@ export function App({
     setStatus(`Loaded demo: ${demo.title}`);
   };
 
-  const handleRunLinearization = async (pointA: Vec3, pointB: Vec3, numSamples: number) => {
-    if (!activeMesh || !activeResult || !simulationActions?.linearizeStress) return;
-    setLinBusy(true); setLinError(null);
-    try { setLinearization(await simulationActions.linearizeStress(activeMesh, activeResult, pointA, pointB, numSamples)); }
-    catch (err) { setLinError(err instanceof Error ? err.message : String(err)); }
-    finally { setLinBusy(false); }
-  };
+  const handleRunLinearization = makeLinearizationAction(activeMesh,activeResult,simulationActions,setLinBusy,setLinError,setLinearization);
 
   const handleImportFiles = async (files: FileList | null) => {
     if (!files || files.length === 0) return;
     const file = files[0];
     try {
+      const native=await importNativeStudyProject(file);
+      if(native){
+        await restoreNativeStudyProject(native,persistence);invalidateMeshCache();
+        setActiveMesh(null);setActiveResult(null);setActiveModal(null);setActiveThermal(null);setLinearization(null);setActiveSlice(null);syncPins([]);viewportRef.current?.clearFeaResult();
+        setSelectedHit(null);setSelectedNodeIds([]);setWorkspace(native.studies&&Object.keys(native.studies).length?"simulate":"model");
+        if(native.activeCamera)viewportRef.current?.setCamera(native.activeCamera);
+        setStatus("Opened native CAD project and saved study; solve to regenerate results.");return;
+      }
       const pip = await importPipingDropFile(file, pipingEngine, onEnsureEngineeringPorts);
       if (pip) {
         if (pip.eit) setEitProject(pip.eit);
@@ -287,7 +289,7 @@ export function App({
         onExportInp={() => activeMesh && void simulationActions?.exportCalculixInp(doc, study, activeMesh)}
         onExportVtu={() => activeMesh && void simulationActions?.exportParaViewVtu(activeMesh, activeResult ?? undefined)}
         onUndo={() => historyManager.undo()} onRedo={() => historyManager.redo()}
-        onSave={async () => { await persistence.flushPendingDeltas(doc.id, true); const m = await persistence.saveProjectToLocalFile(doc); markSaved(); setStatus(`Saved via ${m}`); }}
+        onSave={async () => { await persistence.flushPendingDeltas(doc.id, true); const m = await persistence.saveProjectToLocalFile(useSceneStore.getState().document); markSaved(); setStatus(`Saved via ${m}`); }}
         onToggleDiagnostics={() => setDiagnosticsOpen((v) => !v)} onOpenLicences={() => setModal("licences", true)}
       />
 
@@ -318,7 +320,7 @@ export function App({
               onSelectModeIndex={(idx) => { setActiveModeIndex(idx); if (activeMesh && activeModal) showModalMode(activeMesh, activeModal, idx); }}
               onSetPipingSel={setPipingSel} onSetPipingNet={setPipingNet} onNewBlankPiping={newBlankPiping}
               onTriggerPcfImport={() => pcfInputRef.current?.click()} onTriggerEitImport={() => eitInputRef.current?.click()} onTriggerUxmlImport={() => uxmlInputRef.current?.click()} onTriggerJsonNetImport={() => jsonNetInputRef.current?.click()}
-              onPushPipingToStress={() => { setStatus(handoffEiNetworkToPipeStress(doc, pipingNet)); setModal("pipeStress", true); }}
+              onPushPipingToStress={() => { try{setStatus(handoffEiNetworkToPipeStress(doc, pipingNet)); setModal("pipeStress", true);}catch(e){setStatus(String(e));} }}
               onFitViewport={() => setTimeout(() => viewportRef.current?.fitToScene(), 50)}
             />
           </aside>
@@ -382,7 +384,7 @@ export function App({
 
           <div onMouseDown={(e) => startResize("right", e.clientX)} className="w-1 cursor-col-resize bg-slate-900 hover:bg-sky-600/60" />
           <aside style={{ width: rightWidthPx }} className="flex shrink-0 flex-col border-l border-slate-800 bg-slate-900/80">
-            <StudioRightSidebar
+            <StudioRightSidebar solveHarmonic={simulationActions?.solveHarmonic}
               workspace={workspace} doc={doc} selectedHit={selectedHit} selectedNodeIds={selectedNodeIds}
               study={study} simRunning={simRunning} simProgress={simProgress} simError={simError} meshCached={meshCached}
               activeMesh={activeMesh} activeResult={activeResult} activeModal={activeModal} activeThermal={activeThermal}
@@ -398,7 +400,7 @@ export function App({
               onClearPins={() => syncPins([])}
               onSetPipingNet={setPipingNet} onSetPipingSel={setPipingSel}
               onInspectEmpirical={(method, inputs) => { void onEnsureEngineeringPorts?.(); setEmpiricalSeed({ method, inputs, nonce: Date.now() }); setWorkspace("empirical"); }}
-              onLaunchTeeSubmodel={(nid) => { if (pipingReport) { setStatus(handoffEiNodeToTeeSubmodel(doc, pipingNet, pipingReport, nid)); setModal("teeSub", true); } }}
+              onLaunchTeeSubmodel={(nid) => { if (pipingReport) { try{setStatus(handoffEiNodeToTeeSubmodel(doc, pipingNet, pipingReport, nid)); setModal("teeSub", true);}catch(e){setStatus(String(e));} } }}
               onLaunchInternalCfd={({ node, seg }) => {
                 const spec = buildInternalCfdSpecFromPiping({ network: pipingNet, node, segment: seg });
                 setCfdSeed(spec);
@@ -429,7 +431,7 @@ export function App({
         cfdExporter={cfdExporter} lbmSolver={lbmSolver} teeSubmodelPort={teeSubmodelPort} plasticityPort={plasticityPort} contactPort={contactPort} acousticNetPort={acousticNetPort} surgeNetPort={surgeNetPort} pipeStressPort={pipeStressPort} openFoamDaemonPort={openFoamDaemonPort}
         onClose={(k) => setModal(k, false)}
         onCommitSketch={(p) => { const id = createSketchCommand(p); setSelectedNodeIds([id]); setSelectedHit({ nodeId: id, faceId: 0 }); setModal("sketch", false); }}
-        onBuild3dSbcModel={(d, st, lbl) => { loadDocument(d, 0); setStudy(st); setModal("sbc", false); setWorkspace("simulate"); if (d.activeCamera) viewportRef.current?.setCamera(d.activeCamera); setStatus(`Generated ${lbl}`); }}
+        onBuild3dSbcModel={(d, st, lbl) => { historyManager.clear(); loadDocument({...d,studies:{[st.id]:st}},0); setModal("sbc", false); setWorkspace("simulate"); if (d.activeCamera) viewportRef.current?.setCamera(d.activeCamera); setStatus(`Generated ${lbl}`); }}
         onDisplayShellSubmodel={(d, fit) => { viewportRef.current?.setShellSubmodel(d); if (fit && d) setTimeout(() => viewportRef.current?.fitToScene(), 30); }}
         onPushAcousticToStress={(s, r) => { setStatus(handoffAcousticForcesToPipeStress(doc, s, r)); setModal("acousticNet", false); setModal("pipeStress", true); }}
         onPushSurgeToStress={(s, r) => { setStatus(handoffSurgeThrustsToPipeStress(doc, s, r)); setModal("surgeNet", false); setModal("pipeStress", true); }}

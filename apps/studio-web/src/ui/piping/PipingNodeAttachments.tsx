@@ -7,8 +7,23 @@ import {
   SBC_VALVE_COUNT_SCORES,
   type PipingNodeSpec,
   type PipingSegmentSpec,
+  type PipingSupportRecordSpec,
 } from "@g3d/core-contracts";
 import { CommittedNumInput } from "./CommittedNumInput";
+
+const SUPPORT_FAMILIES = [
+  "ANCHOR",
+  "REST",
+  "HOLDDOWN",
+  "GUIDE",
+  "LINE_STOP",
+  "LIMIT_STOP",
+  "SPRING_CAN",
+  "SPRING_HANGER",
+] as const;
+
+const VALVE_SUBTYPES = ["GATE", "GLOBE", "BALL", "PLUG", "CHECK", "BUTTERFLY", "CONTROL", "PSV"] as const;
+const FLANGE_SUBTYPES = ["WN", "SO", "PAIR", "BLIND"] as const;
 
 export interface PipingNodeAttachmentsProps {
   node: PipingNodeSpec;
@@ -17,6 +32,15 @@ export interface PipingNodeAttachmentsProps {
 }
 
 export function PipingNodeAttachments({ node, incidentSegments, onUpdateNode }: PipingNodeAttachmentsProps) {
+  const showSupportBox = node.kind === "anchor" || node.kind === "guide" || (node.supports && node.supports.length > 0);
+  const primarySupport: PipingSupportRecordSpec | null = showSupportBox
+    ? node.supports?.[0] ?? {
+        id: `${node.id}_sup`,
+        family: node.kind === "anchor" ? "ANCHOR" : "GUIDE",
+      }
+    : null;
+  const showValveOrFlange = node.kind === "valve" || node.kind === "psv" || node.kind === "flange";
+
   const hostSelector = (curHostId: string | undefined, onChangeId: (id: string | undefined) => void) => {
     if (incidentSegments.length <= 1) return null;
     return (
@@ -24,7 +48,7 @@ export function PipingNodeAttachments({ node, incidentSegments, onUpdateNode }: 
         <span className="text-slate-400">Host Segment</span>
         <select value={curHostId ?? ""} onChange={(e) => onChangeId(e.target.value || undefined)}
           className="flex-1 rounded border border-slate-700 bg-slate-900 px-1 py-0.5 font-mono text-[10px]">
-          <option value="">Auto (Largest OD)</option>
+          <option value="">Auto (select exact host for multi-run attachments)</option>
           {incidentSegments.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
         </select>
       </label>
@@ -33,19 +57,75 @@ export function PipingNodeAttachments({ node, incidentSegments, onUpdateNode }: 
 
   return (
     <>
+      {primarySupport && (
+        <div className="grid grid-cols-2 gap-1.5 rounded border border-slate-800 bg-slate-950/70 p-2 text-[10px]">
+          <label>Support Symbol
+            <select
+              value={primarySupport.family}
+              onChange={(e) => {
+                const fam = e.target.value;
+                const rest = (node.supports ?? []).slice(1);
+                const nextSup: PipingSupportRecordSpec = { ...primarySupport, family: fam };
+                onUpdateNode({ ...node, kind: fam === "ANCHOR" ? "anchor" : "guide", supports: [nextSup, ...rest] });
+              }}
+              className="mt-0.5 w-full rounded border border-slate-700 bg-slate-900 px-1 py-0.5 font-mono"
+            >
+              {SUPPORT_FAMILIES.map((f) => <option key={f} value={f}>{f}</option>)}
+              {!SUPPORT_FAMILIES.includes(primarySupport.family as typeof SUPPORT_FAMILIES[number]) && (
+                <option value={primarySupport.family}>{primarySupport.family}</option>
+              )}
+            </select>
+          </label>
+          <label>Gap (mm)
+            <CommittedNumInput
+              syncKey={`${node.id}:sgap`}
+              value={primarySupport.gapMm ?? 0}
+              min={0}
+              onCommit={(v) => {
+                const rest = (node.supports ?? []).slice(1);
+                const nextSup: PipingSupportRecordSpec = { ...primarySupport, gapMm: v > 0 ? v : undefined };
+                onUpdateNode({ ...node, supports: [nextSup, ...rest] });
+              }}
+              className="mt-0.5 w-full rounded border border-slate-700 bg-slate-900 px-1 py-0.5 font-mono"
+            />
+          </label>
+          {(node.supports?.length ?? 0) > 1 && (
+            <div className="col-span-2 font-mono text-[9px] text-cyan-300">
+              Multi-restraint: {node.supports!.map((s) => `${s.family}${s.gapMm ? `(${s.gapMm}mm)` : ""}`).join(" + ")}
+            </div>
+          )}
+        </div>
+      )}
+
+      {showValveOrFlange && (
+        <div className="grid grid-cols-2 gap-1.5 rounded border border-slate-800 bg-slate-950/70 p-2 text-[10px]">
+          <label className="col-span-2">{node.kind === "flange" ? "Flange Graphic Style" : "Valve Graphic Subtype"}
+            <select
+              value={node.componentGraphic?.subtype ?? (node.kind === "flange" ? "PAIR" : node.kind === "psv" ? "PSV" : "GATE")}
+              onChange={(e) => onUpdateNode({ ...node, componentGraphic: { ...node.componentGraphic, subtype: e.target.value } })}
+              className="mt-0.5 w-full rounded border border-slate-700 bg-slate-900 px-1 py-0.5 font-mono"
+            >
+              {(node.kind === "flange" ? FLANGE_SUBTYPES : VALVE_SUBTYPES).map((st) => (
+                <option key={st} value={st}>{st}</option>
+              ))}
+            </select>
+          </label>
+        </div>
+      )}
       {node.acousticSource && (
         <div className="grid grid-cols-2 gap-1.5 rounded border border-slate-800 bg-slate-950/70 p-2 text-[10px]">
           {hostSelector(node.acousticSource.hostSegmentId, (id) =>
             onUpdateNode({ ...node, acousticSource: { ...node.acousticSource!, hostSegmentId: id } })
           )}
-          <label>P1 (bar) <CommittedNumInput syncKey={`${node.id}:p1`} value={Number((node.acousticSource.p1Pa / 1e5).toFixed(4))} min={0.01} onCommit={(v) => onUpdateNode({ ...node, acousticSource: { ...node.acousticSource!, p1Pa: v * 1e5 } })} className="mt-0.5 w-full rounded border border-slate-700 bg-slate-900 px-1 py-0.5 font-mono" /></label>
-          <label>P2 (bar) <CommittedNumInput syncKey={`${node.id}:p2`} value={Number((node.acousticSource.p2Pa / 1e5).toFixed(4))} min={0.01} onCommit={(v) => onUpdateNode({ ...node, acousticSource: { ...node.acousticSource!, p2Pa: v * 1e5 } })} className="mt-0.5 w-full rounded border border-slate-700 bg-slate-900 px-1 py-0.5 font-mono" /></label>
+          <label>P1 (bar abs) <CommittedNumInput syncKey={`${node.id}:p1`} value={Number((node.acousticSource.p1Pa / 1e5).toFixed(4))} min={0.01} onCommit={(v) => onUpdateNode({ ...node, acousticSource: { ...node.acousticSource!, p1Pa: v * 1e5 } })} className="mt-0.5 w-full rounded border border-slate-700 bg-slate-900 px-1 py-0.5 font-mono" /></label>
+          <label>P2 (bar abs) <CommittedNumInput syncKey={`${node.id}:p2`} value={Number((node.acousticSource.p2Pa / 1e5).toFixed(4))} min={0.01} onCommit={(v) => onUpdateNode({ ...node, acousticSource: { ...node.acousticSource!, p2Pa: v * 1e5 } })} className="mt-0.5 w-full rounded border border-slate-700 bg-slate-900 px-1 py-0.5 font-mono" /></label>
           <label>Flow (kg/s) <CommittedNumInput syncKey={`${node.id}:mf`} value={node.acousticSource.massFlowKgS} min={0} onCommit={(v) => onUpdateNode({ ...node, acousticSource: { ...node.acousticSource!, massFlowKgS: v } })} className="mt-0.5 w-full rounded border border-slate-700 bg-slate-900 px-1 py-0.5 font-mono" /></label>
           <label>Temp (K) <CommittedNumInput syncKey={`${node.id}:tk`} value={node.acousticSource.tempK} min={50} onCommit={(v) => onUpdateNode({ ...node, acousticSource: { ...node.acousticSource!, tempK: v } })} className="mt-0.5 w-full rounded border border-slate-700 bg-slate-900 px-1 py-0.5 font-mono" /></label>
           <label>MW (kg/kmol) <CommittedNumInput syncKey={`${node.id}:mw`} value={node.acousticSource.molecularWeight} min={2} onCommit={(v) => onUpdateNode({ ...node, acousticSource: { ...node.acousticSource!, molecularWeight: v } })} className="mt-0.5 w-full rounded border border-slate-700 bg-slate-900 px-1 py-0.5 font-mono" /></label>
+          <label className="col-span-2">Sonic factor <select value={node.acousticSource.sonicFactor ?? ""} onChange={e=>onUpdateNode({...node,acousticSource:{...node.acousticSource!, sonicFactor:e.target.value ? e.target.value as "nonsonic"|"sonic"|"upper_estimate" : undefined}})} className="ml-1 rounded bg-slate-900"><option value="">Provisional legacy</option><option value="nonsonic">Nonsonic</option><option value="sonic">Sonic (+6 dB)</option><option value="upper_estimate">Upper estimate (+6 dB)</option></select></label>
           <label>Trim LNT (dB) <CommittedNumInput syncKey={`${node.id}:lnt`} value={node.acousticSource.lowNoiseTrimDb ?? 0} min={0} onCommit={(v) => onUpdateNode({ ...node, acousticSource: { ...node.acousticSource!, lowNoiseTrimDb: v } })} className="mt-0.5 w-full rounded border border-slate-700 bg-slate-900 px-1 py-0.5 font-mono" /></label>
-          <label>Valve FL <CommittedNumInput syncKey={`${node.id}:fl`} value={node.acousticSource.flFactor ?? 0.72} min={0.2} onCommit={(v) => onUpdateNode({ ...node, acousticSource: { ...node.acousticSource!, flFactor: Math.min(0.98, v) } })} className="mt-0.5 w-full rounded border border-slate-700 bg-slate-900 px-1 py-0.5 font-mono" /></label>
-          <label>Vapor Pv (bar) <CommittedNumInput syncKey={`${node.id}:pv`} value={Number(((node.acousticSource.vaporPressurePa ?? 25000) / 1e5).toFixed(4))} min={0} onCommit={(v) => onUpdateNode({ ...node, acousticSource: { ...node.acousticSource!, vaporPressurePa: v * 1e5 } })} className="mt-0.5 w-full rounded border border-slate-700 bg-slate-900 px-1 py-0.5 font-mono" /></label>
+          <label>Valve FL <CommittedNumInput syncKey={`${node.id}:fl`} value={node.acousticSource.flFactor ?? 0} min={0} onCommit={(v) => onUpdateNode({ ...node, acousticSource: { ...node.acousticSource!, flFactor: v>0?v:undefined } })} className="mt-0.5 w-full rounded border border-slate-700 bg-slate-900 px-1 py-0.5 font-mono" /></label>
+          <label>Vapor Pv (bar) <CommittedNumInput syncKey={`${node.id}:pv`} value={Number(((node.acousticSource.vaporPressurePa ?? 0) / 1e5).toFixed(4))} min={0} onCommit={(v) => onUpdateNode({ ...node, acousticSource: { ...node.acousticSource!, vaporPressurePa: v * 1e5 } })} className="mt-0.5 w-full rounded border border-slate-700 bg-slate-900 px-1 py-0.5 font-mono" /></label>
         </div>
       )}
 
@@ -57,47 +137,40 @@ export function PipingNodeAttachments({ node, incidentSegments, onUpdateNode }: 
           <label className="col-span-2 flex items-center justify-between gap-2 text-[10px]">
             <span className="text-slate-400">SBC Screening Mode</span>
             <select value={node.sbc.mode ?? "cantilever"} onChange={(e) => {
-              const mode = e.target.value as "cantilever" | "ei_matrix";
+              const mode = e.target.value as "cantilever" | "ei_matrix" | "source_scores";
               onUpdateNode({
                 ...node,
                 sbc: {
                   ...node.sbc!,
                   mode,
-                  fittingType: node.sbc!.fittingType ?? "Weldolet",
-                  branchLengthBand: node.sbc!.branchLengthBand ?? "400 to < 600 mm",
-                  valveCount: node.sbc!.valveCount ?? "1",
-                  parentScheduleSbc: node.sbc!.parentScheduleSbc ?? "80",
-                  sbcNominalDia: node.sbc!.sbcNominalDia ?? "1.0 in (DN 25)",
-                  locationOnParent: node.sbc!.locationOnParent ?? "Mid Span",
-                  mainLofOverride: node.sbc!.mainLofOverride ?? 1.0,
                 },
               });
             }} className="rounded border border-slate-700 bg-slate-900 px-1.5 py-0.5 font-mono">
               <option value="cantilever">Cantilever Beam</option>
-              <option value="ei_matrix">EI Type-1 Matrix</option>
+              <option value="ei_matrix">EI Type-1 Matrix</option><option value="source_scores">Reported source scores</option>
             </select>
           </label>
-          {node.sbc.mode === "ei_matrix" ? (
+          {node.sbc.mode === "source_scores" ? (<><label>Geometry score <CommittedNumInput syncKey={`${node.id}:sg`} value={node.sbc.sourceGeometryScore??0} min={0} onCommit={v=>onUpdateNode({...node,sbc:{...node.sbc!,sourceGeometryScore:v}})} className="w-full rounded bg-slate-900" /></label><label>Location score <CommittedNumInput syncKey={`${node.id}:sl`} value={node.sbc.sourceLocationScore??0} min={0} onCommit={v=>onUpdateNode({...node,sbc:{...node.sbc!,sourceLocationScore:v}})} className="w-full rounded bg-slate-900" /></label><label>Main LOF <CommittedNumInput syncKey={`${node.id}:sm`} value={node.sbc.mainLofOverride??0} min={0} onCommit={v=>onUpdateNode({...node,sbc:{...node.sbc!,mainLofOverride:v}})} className="w-full rounded bg-slate-900" /></label></>) : node.sbc.mode === "ei_matrix" ? (
             <>
-              <label>Fitting <select value={node.sbc.fittingType ?? "Weldolet"} onChange={(e) => onUpdateNode({ ...node, sbc: { ...node.sbc!, fittingType: e.target.value } })} className="mt-0.5 w-full rounded border border-slate-700 bg-slate-900 px-1 py-0.5">
-                {Object.keys(SBC_FITTING_SCORES).map((k) => <option key={k} value={k}>{k}</option>)}
+              <label>Fitting <select value={node.sbc.fittingType ?? ""} onChange={(e) => onUpdateNode({ ...node, sbc: { ...node.sbc!, fittingType: e.target.value } })} className="mt-0.5 w-full rounded border border-slate-700 bg-slate-900 px-1 py-0.5">
+                <option value="">Select</option>{Object.keys(SBC_FITTING_SCORES).map((k) => <option key={k} value={k}>{k}</option>)}
               </select></label>
-              <label>Branch Len <select value={node.sbc.branchLengthBand ?? "400 to < 600 mm"} onChange={(e) => onUpdateNode({ ...node, sbc: { ...node.sbc!, branchLengthBand: e.target.value } })} className="mt-0.5 w-full rounded border border-slate-700 bg-slate-900 px-1 py-0.5">
-                {Object.keys(SBC_BRANCH_LENGTH_SCORES).map((k) => <option key={k} value={k}>{k}</option>)}
+              <label>Branch Len <select value={node.sbc.branchLengthBand ?? ""} onChange={(e) => onUpdateNode({ ...node, sbc: { ...node.sbc!, branchLengthBand: e.target.value } })} className="mt-0.5 w-full rounded border border-slate-700 bg-slate-900 px-1 py-0.5">
+                <option value="">Select</option>{Object.keys(SBC_BRANCH_LENGTH_SCORES).map((k) => <option key={k} value={k}>{k}</option>)}
               </select></label>
-              <label>Valves <select value={node.sbc.valveCount ?? "1"} onChange={(e) => onUpdateNode({ ...node, sbc: { ...node.sbc!, valveCount: e.target.value } })} className="mt-0.5 w-full rounded border border-slate-700 bg-slate-900 px-1 py-0.5">
-                {Object.keys(SBC_VALVE_COUNT_SCORES).map((k) => <option key={k} value={k}>{k}</option>)}
+              <label>Valves <select value={node.sbc.valveCount ?? ""} onChange={(e) => onUpdateNode({ ...node, sbc: { ...node.sbc!, valveCount: e.target.value } })} className="mt-0.5 w-full rounded border border-slate-700 bg-slate-900 px-1 py-0.5">
+                <option value="">Select</option>{Object.keys(SBC_VALVE_COUNT_SCORES).map((k) => <option key={k} value={k}>{k}</option>)}
               </select></label>
-              <label>Parent Sch <select value={node.sbc.parentScheduleSbc ?? "80"} onChange={(e) => onUpdateNode({ ...node, sbc: { ...node.sbc!, parentScheduleSbc: e.target.value } })} className="mt-0.5 w-full rounded border border-slate-700 bg-slate-900 px-1 py-0.5">
-                {Object.keys(SBC_PARENT_SCHEDULE_SCORES).map((k) => <option key={k} value={k}>{k}</option>)}
+              <label>Parent Sch <select value={node.sbc.parentScheduleSbc ?? ""} onChange={(e) => onUpdateNode({ ...node, sbc: { ...node.sbc!, parentScheduleSbc: e.target.value } })} className="mt-0.5 w-full rounded border border-slate-700 bg-slate-900 px-1 py-0.5">
+                <option value="">Select</option>{Object.keys(SBC_PARENT_SCHEDULE_SCORES).map((k) => <option key={k} value={k}>{k}</option>)}
               </select></label>
-              <label>Nominal Dia <select value={node.sbc.sbcNominalDia ?? "1.0 in (DN 25)"} onChange={(e) => onUpdateNode({ ...node, sbc: { ...node.sbc!, sbcNominalDia: e.target.value } })} className="mt-0.5 w-full rounded border border-slate-700 bg-slate-900 px-1 py-0.5">
-                {Object.keys(SBC_MIN_DIA_SCORES).map((k) => <option key={k} value={k}>{k}</option>)}
+              <label>Nominal Dia <select value={node.sbc.sbcNominalDia ?? ""} onChange={(e) => onUpdateNode({ ...node, sbc: { ...node.sbc!, sbcNominalDia: e.target.value } })} className="mt-0.5 w-full rounded border border-slate-700 bg-slate-900 px-1 py-0.5">
+                <option value="">Select</option>{Object.keys(SBC_MIN_DIA_SCORES).map((k) => <option key={k} value={k}>{k}</option>)}
               </select></label>
-              <label>Location <select value={node.sbc.locationOnParent ?? "Mid Span"} onChange={(e) => onUpdateNode({ ...node, sbc: { ...node.sbc!, locationOnParent: e.target.value } })} className="mt-0.5 w-full rounded border border-slate-700 bg-slate-900 px-1 py-0.5">
-                {Object.keys(SBC_LOCATION_SCORES).map((k) => <option key={k} value={k}>{k}</option>)}
+              <label>Location <select value={node.sbc.locationOnParent ?? ""} onChange={(e) => onUpdateNode({ ...node, sbc: { ...node.sbc!, locationOnParent: e.target.value } })} className="mt-0.5 w-full rounded border border-slate-700 bg-slate-900 px-1 py-0.5">
+                <option value="">Select</option>{Object.keys(SBC_LOCATION_SCORES).map((k) => <option key={k} value={k}>{k}</option>)}
               </select></label>
-              <label className="col-span-2">Main Line LOF Override <CommittedNumInput syncKey={`${node.id}:mlof`} value={node.sbc.mainLofOverride ?? 1.0} min={0.01} onCommit={(v) => onUpdateNode({ ...node, sbc: { ...node.sbc!, mainLofOverride: v } })} className="mt-0.5 w-full rounded border border-slate-700 bg-slate-900 px-1 py-0.5 font-mono" /></label>
+              <label className="col-span-2">Main Line LOF Override ({node.sbc.mainLofOverride === undefined ? "Use assessed host FIT" : "Explicit"}) <button type="button" onClick={()=>onUpdateNode({...node,sbc:{...node.sbc!,mainLofOverride:undefined}})} className="underline ml-1">Use host</button><CommittedNumInput syncKey={`${node.id}:mlof`} value={node.sbc.mainLofOverride ?? 0} min={0} onCommit={(v) => onUpdateNode({ ...node, sbc: { ...node.sbc!, mainLofOverride: v } })} className="mt-0.5 w-full rounded border border-slate-700 bg-slate-900 px-1 py-0.5 font-mono" /></label>
             </>
           ) : (
             <>
@@ -134,7 +207,9 @@ export function PipingNodeAttachments({ node, incidentSegments, onUpdateNode }: 
           <label>Root A (mm) <CommittedNumInput syncKey={`${node.id}:twa`} value={node.thermowell.rootOdMm} min={8} onCommit={(v) => onUpdateNode({ ...node, thermowell: { ...node.thermowell!, rootOdMm: v } })} className="mt-0.5 w-full rounded border border-slate-700 bg-slate-900 px-1 py-0.5 font-mono" /></label>
           <label>Tip B (mm) <CommittedNumInput syncKey={`${node.id}:twb`} value={node.thermowell.tipOdMm} min={6} onCommit={(v) => onUpdateNode({ ...node, thermowell: { ...node.thermowell!, tipOdMm: v } })} className="mt-0.5 w-full rounded border border-slate-700 bg-slate-900 px-1 py-0.5 font-mono" /></label>
           <label>Bore d (mm) <CommittedNumInput syncKey={`${node.id}:twd`} value={node.thermowell.boreMm} min={2} onCommit={(v) => onUpdateNode({ ...node, thermowell: { ...node.thermowell!, boreMm: v } })} className="mt-0.5 w-full rounded border border-slate-700 bg-slate-900 px-1 py-0.5 font-mono" /></label>
-          <label>TW Vel (m/s) <CommittedNumInput syncKey={`${node.id}:twv`} value={node.thermowell.designVelocityMs ?? 7.26} min={0} onCommit={(v) => onUpdateNode({ ...node, thermowell: { ...node.thermowell!, designVelocityMs: v } })} className="mt-0.5 w-full rounded border border-slate-700 bg-slate-900 px-1 py-0.5 font-mono" /></label>
+          <label>TW Young E (GPa) <CommittedNumInput syncKey={`${node.id}:twe`} value={(node.thermowell.youngPa??0)/1e9} min={0} onCommit={v=>onUpdateNode({...node,thermowell:{...node.thermowell!,youngPa:v>0?v*1e9:undefined}})} className="w-full rounded bg-slate-900" /></label>
+          <label>TW density (kg/m3) <CommittedNumInput syncKey={`${node.id}:twrho`} value={node.thermowell.solidDensityKgM3??0} min={0} onCommit={v=>onUpdateNode({...node,thermowell:{...node.thermowell!,solidDensityKgM3:v>0?v:undefined}})} className="w-full rounded bg-slate-900" /></label>
+          <label>TW Vel (m/s) <CommittedNumInput syncKey={`${node.id}:twv`} value={node.thermowell.designVelocityMs ?? 0} min={0} onCommit={(v) => onUpdateNode({ ...node, thermowell: { ...node.thermowell!, designVelocityMs: v } })} className="mt-0.5 w-full rounded border border-slate-700 bg-slate-900 px-1 py-0.5 font-mono" /></label>
         </div>
       )}
     </>

@@ -6,6 +6,7 @@ import type {
 import { EI_DEMO_NETWORK_META, type EiDemoNetworkId } from "../eiDemoNetworks";
 
 const BAND_BADGE: Record<LofBand, string> = {
+  unassessed: "bg-slate-800 text-slate-200 border-slate-500",
   low: "bg-emerald-950 text-emerald-300 border-emerald-700/70",
   medium: "bg-amber-950 text-amber-300 border-amber-700/70",
   high: "bg-rose-950 text-rose-200 border-rose-600",
@@ -38,6 +39,7 @@ export function PipingBrowserPanel(props: PipingBrowserPanelProps) {
           </span>
         </div>
 
+        {(report.fitUnassessedCount > 0 || report.fitProvisionalCount > 0) && <div className="text-amber-300" role="status">FIT: {report.fitUnassessedCount} held · {report.fitProvisionalCount} provisional</div>}
         <div className="flex gap-1">
           <button type="button" onClick={props.onNewBlank} className="flex-1 rounded bg-amber-600/90 py-1 text-[11px] font-semibold text-white hover:bg-amber-500">
             + New Blank
@@ -124,7 +126,7 @@ export function PipingBrowserPanel(props: PipingBrowserPanelProps) {
               >
                 <span className="truncate text-slate-200">{s.label}</span>
                 <span className={`shrink-0 rounded border px-1.5 py-0.5 font-mono text-[9px] ${BAND_BADGE[r.fitBand]}`}>
-                  FIT {r.fitLof.toFixed(2)}
+                  FIT {r.fitLof?.toFixed(2) ?? "NOT ASSESSED"}
                 </span>
               </button>
             );

@@ -183,6 +183,7 @@ export class CadCameraRig {
     const destUp = new THREE.Vector3(up[0], up[1], up[2]);
 
     if (instant) {
+      this.animActive = false;
       cam.position.copy(destPos);
       cam.up.copy(destUp);
       cam.lookAt(target);
@@ -221,7 +222,7 @@ export class CadCameraRig {
     this.startTarget.copy(this.controls.target);
     this.endTarget.copy(center);
     this.startUp.copy(cam.up);
-    this.endUp.set(0, 1, 0);
+    this.endUp.copy(cam.up);
 
     if (this.projection === "orthographic") {
       this.orthoFrustumHeight = radius * 2 * paddingFactor;

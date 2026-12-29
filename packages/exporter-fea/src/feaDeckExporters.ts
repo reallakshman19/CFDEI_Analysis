@@ -86,6 +86,8 @@ export function exportParaViewVtu(mesh: VolumeMeshPayload, result?: FeaResultPay
 
   const extraPointArrays = result
     ? [
+        result.nodalShellMembraneVmPaF32 ? `        <DataArray type="Float32" Name="ShellMembraneVM_Pa" format="ascii">${Array.from(result.nodalShellMembraneVmPaF32).join(" ")}</DataArray>` : "",
+        result.nodalShellBendingVmPaF32 ? `        <DataArray type="Float32" Name="ShellBendingVM_Pa" format="ascii">${Array.from(result.nodalShellBendingVmPaF32).join(" ")}</DataArray>` : "",
         result.nodalTrescaPaF32 ? `        <DataArray type="Float32" Name="Tresca_Pa" format="ascii">${Array.from(result.nodalTrescaPaF32).join(" ")}</DataArray>` : "",
         result.nodalStressErrorPaF32 ? `        <DataArray type="Float32" Name="StressError_Pa" format="ascii">${Array.from(result.nodalStressErrorPaF32).join(" ")}</DataArray>` : "",
         result.nodalPrincipalsPaF32 ? `        <DataArray type="Float32" Name="Principals_Pa" NumberOfComponents="3" format="ascii">${Array.from(result.nodalPrincipalsPaF32).join(" ")}</DataArray>` : "",

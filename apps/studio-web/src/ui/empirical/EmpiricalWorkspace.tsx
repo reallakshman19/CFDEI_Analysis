@@ -2,12 +2,14 @@ import type {
   EmpiricalBenchmarkCase,
   EmpiricalCalculatorPort,
   EmpiricalFieldMap,
+  ExternalBenchmarkReport,
   PersistedEmpiricalState,
   PipingNetworkSpec,
 } from "@g3d/core-contracts";
 import { useRef, useState } from "react";
 import { EMPIRICAL_METHODS } from "./empiricalFieldDefs";
 import { EmpiricalBenchmarksView } from "./EmpiricalBenchmarksView";
+import { ExternalEmpiricalBenchmarksView, type LoadedExternalPack } from "./ExternalEmpiricalBenchmarksView";
 import { EmpiricalBrowser } from "./EmpiricalBrowser";
 import { EmpiricalMethodCanvas } from "./EmpiricalMethodCanvas";
 import { EmpiricalReceiptPanel } from "./EmpiricalReceiptPanel";
@@ -34,6 +36,8 @@ export function EmpiricalWorkspace({
   const [rightWidthPx, setRightWidthPx] = useState(304);
   const [focusedKey, setFocusedKey] = useState<string | null>(null);
   const [importErr, setImportErr] = useState<string | null>(null);
+  const [externalPack,setExternalPack] = useState<LoadedExternalPack|null>(null);
+  const [externalReport,setExternalReport] = useState<ExternalBenchmarkReport|null>(null);
   const inputRefs = useRef<Record<string, HTMLInputElement | HTMLSelectElement | null>>({});
   const importRef = useRef<HTMLInputElement | null>(null);
 
@@ -132,12 +136,15 @@ export function EmpiricalWorkspace({
             />
 
             {active === "benchmarks" || !meta ? (
+              <>
               <EmpiricalBenchmarksView
                 benchmarks={empirical.benchmarks}
                 report={empirical.batchReport}
                 onRunBatch={empirical.runBatch}
                 onLoadCase={empirical.loadBenchmarkCase}
               />
+              <ExternalEmpiricalBenchmarksView engine={engine} loaded={externalPack} report={externalReport} onLoaded={setExternalPack} onReport={setExternalReport} onLoadCase={c=>empirical.loadExternalCase(c.methodId,c.inputs)} />
+              </>
             ) : (
               <>
                 <div className="mb-3 flex flex-wrap items-start justify-between gap-2 border-b border-slate-800 pb-2.5">

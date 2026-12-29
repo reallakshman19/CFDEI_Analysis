@@ -1,0 +1,46 @@
+name: Engineering verification
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: verification-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  browser-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck:src
+      - run: npm run typecheck:test
+      - run: npm test
+      - run: npm run build
+      - run: npm run check:dist
+      - run: npm run check:daemon
+      - name: Capture tracked WASM and lockfile identities
+        run: sha256sum package-lock.json crates/fea-kernel-rs/Cargo.lock packages/solver-fea/src/wasm-pkg/fea_kernel_rs_bg.wasm
+  native-rust:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: crates/fea-kernel-rs
+    steps:
+      - uses: actions/checkout@v4
+      - name: Rust toolchain identity
+        run: |
+          rustup show
+          rustc -Vv
+          cargo -V
+      - run: cargo test --release --locked

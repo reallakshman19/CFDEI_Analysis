@@ -12,6 +12,8 @@ import {
   PipeStressPort,
 } from "@g3d/core-contracts";
 import { useEffect, useMemo, useRef, useState } from "react";
+import {PipeStressEditor,emptyPipeStress} from "./PipeStressEditor";
+import {EngineeringTopology,exportEngineeringJson} from "./EngineeringDraftFields";
 import { B313UtilizationChart, ColdVsHotModesSvg } from "./PipeStressCharts";
 
 export interface PipeStressModalProps {
@@ -123,7 +125,8 @@ export function PipeStressModal({ open, pipeStressPort, savedSpec, unitSystem = 
   const [errText, setErrText] = useState<string | null>(null);
 
   const activeSpec = useMemo(() => {
-    const base = customSpec ?? buildPipeStressPreset(preset, deltaTempC, pressureBar, frictionMu, guideGapMm, occForceKn);
+    if(customSpec)return customSpec;
+    const base = buildPipeStressPreset(preset, deltaTempC, pressureBar, frictionMu, guideGapMm, occForceKn);
     return {
       ...base,
       youngsModulusPa: evalAsme.youngsModulusPa,
@@ -136,18 +139,20 @@ export function PipeStressModal({ open, pipeStressPort, savedSpec, unitSystem = 
   }, [customSpec, preset, deltaTempC, pressureBar, frictionMu, guideGapMm, occForceKn, evalAsme]);
 
   const liveRes = useMemo(() => {
-    if (!pipeStressPort) return null;
-    try { return pipeStressPort.solvePipeStressFastTs(activeSpec); }
-    catch { return null; }
+    if (!pipeStressPort) return {result:null,error:null};
+    try { return {result:pipeStressPort.solvePipeStressFastTs(activeSpec),error:null}; }
+    catch(e) { return {result:null,error:String(e)}; }
   }, [pipeStressPort, activeSpec]);
 
-  const shown = wasmRes ?? liveRes;
+  const shown = wasmRes ?? liveRes.result;
+  const heldSourceCount=activeSpec.sourceBasis?.restraints?.filter(r=>r.status==="held").length??0;
+  const qualificationStatus=heldSourceCount?"PARTIAL_SOURCE_MODEL":activeSpec.sourceBasis?"REVIEWED_SCREENING_INPUTS":"SCREENING_ONLY";
   const nozzleEval = useMemo(() => {
-    if (!shown) return null;
+    if (!shown||customSpec) return null;
     const anc = shown.supportReactions.find((s) => s.opeStatus === "ANCHORED") ?? shown.supportReactions[0];
     if (!anc) return null;
     return evaluateEquipmentNozzleLoad(nozzleStd, nozzleNps, anc.opeReactionN, anc.opeMomentNm ?? [0, 0, 0]);
-  }, [shown, nozzleStd, nozzleNps]);
+  }, [shown, nozzleStd, nozzleNps,customSpec]);
   if (!open) return null;
 
   const handleImportCii = async (files: FileList | null) => {
@@ -171,7 +176,7 @@ export function PipeStressModal({ open, pipeStressPort, savedSpec, unitSystem = 
   return (
     <div role="dialog" aria-modal="true" aria-label="Vertical 1 V1.3 Nonlinear 3D Pipe Stress and ASME B31.3"
       className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-4">
-      <div className="flex max-h-[92vh] w-full max-w-5xl flex-col overflow-hidden rounded-lg border border-slate-700 bg-slate-900 shadow-2xl">
+      <div className="flex h-[92vh] w-full max-w-5xl flex-col overflow-hidden rounded-lg border border-slate-700 bg-slate-900 shadow-2xl">
         <div className="flex items-center justify-between border-b border-slate-800 px-4 py-2.5 text-xs">
           <div>
             <span className="font-semibold text-white">Vertical 1 (V1.3): Nonlinear 3D Pipe Stress — ASME B31.3 / B31J</span>
@@ -182,8 +187,8 @@ export function PipeStressModal({ open, pipeStressPort, savedSpec, unitSystem = 
           <button type="button" onClick={onClose} className="rounded bg-slate-800 px-2.5 py-1 text-slate-200 hover:bg-slate-700">Close</button>
         </div>
 
-        <div className="grid grid-cols-1 gap-4 overflow-y-auto p-4 text-xs md:grid-cols-12">
-          <div className="space-y-2.5 md:col-span-5">
+        <div className="grid min-h-0 flex-1 grid-cols-1 gap-4 overflow-y-auto p-4 text-xs md:grid-cols-12 md:overflow-hidden">
+          <div className="min-h-0 space-y-2.5 md:col-span-5 md:overflow-y-auto md:pr-2">
             <div className="flex items-center justify-between">
               <span className="text-[11px] font-semibold uppercase tracking-wider text-amber-400">Piping Model &amp; Nonlinear Supports</span>
               <button type="button" onClick={() => ciiRef.current?.click()} className="rounded bg-slate-800 px-2 py-0.5 font-mono text-[10px] text-sky-300 hover:bg-slate-700">
@@ -192,15 +197,16 @@ export function PipeStressModal({ open, pipeStressPort, savedSpec, unitSystem = 
             </div>
             <input ref={ciiRef} type="file" accept=".cii,.txt" className="hidden" onChange={(e) => { void handleImportCii(e.target.files); e.target.value = ""; }} />
 
-            <select value={customSpec ? "__custom__" : preset}
-              onChange={(e) => { setCustomSpec(null); setPreset(e.target.value as PipeStressPresetId); setWasmRes(null); }}
+            <select aria-label="Pipe stress model preset" disabled={busy} value={customSpec ? "__custom__" : preset}
+              onChange={(e) => { if(e.target.value==="__custom__"){setCustomSpec(emptyPipeStress());}else{setCustomSpec(null);setPreset(e.target.value as PipeStressPresetId);}setWasmRes(null);setErrText(null); }}
               className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 text-xs">
-              {customSpec && <option value="__custom__">Imported: {customSpec.name}</option>}
+              <option value="__custom__">{customSpec?customSpec.name??"Custom model":"Custom model from blank"}</option>
               <option value="riser_liftoff">3D L-Riser Thermal +Y Lift-Off &amp; Modal Shift</option>
               <option value="rack_coulomb_slide">Propped Pipe Rack Coulomb Friction Slide</option>
               <option value="expansion_loop_guide">3D Expansion Loop + Bilateral Gap Guides</option>
             </select>
 
+            {customSpec?<PipeStressEditor spec={customSpec} locked={busy} change={v=>{setCustomSpec(v);setWasmRes(null);setErrText(null);}}/>:<fieldset disabled={busy} className="space-y-1">
             <div className="space-y-1">
               <select value={matGradeId} onChange={(e) => { setMatGradeId(e.target.value); setWasmRes(null); }} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono text-[11px] text-emerald-300">
                 {ASME_MATERIALS_DB.map((g) => <option key={g.id} value={g.id}>{g.specName} (ASME II-D)</option>)}
@@ -214,15 +220,19 @@ export function PipeStressModal({ open, pipeStressPort, savedSpec, unitSystem = 
                 <label className="space-y-0.5"><span className="text-slate-400">Thermal ΔT (°C)</span>
                   <input type="number" step={10} value={deltaTempC} onChange={(e) => { setDeltaTempC(Number(e.target.value)); setWasmRes(null); }} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono" /></label>
                 <label className="space-y-0.5"><span className="text-slate-400">Pressure (bar)</span>
-                  <input type="number" step={5} value={pressureBar} onChange={(e) => { setPressureBar(Math.max(0, Number(e.target.value))); setWasmRes(null); }} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono" /></label>
+                  <input type="number" step={5} value={pressureBar} onChange={(e) => { setPressureBar(Number(e.target.value)); setWasmRes(null); }} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono" /></label>
                 <label className="space-y-0.5"><span className="text-slate-400">Rack Friction μ</span>
-                  <input type="number" step={0.05} value={frictionMu} onChange={(e) => { setFrictionMu(Math.max(0, Number(e.target.value))); setWasmRes(null); }} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono" /></label>
+                  <input type="number" step={0.05} value={frictionMu} onChange={(e) => { setFrictionMu(Number(e.target.value)); setWasmRes(null); }} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono" /></label>
                 <label className="space-y-0.5"><span className="text-slate-400">Guide Gap ± (mm)</span>
-                  <input type="number" step={1} value={guideGapMm} onChange={(e) => { setGuideGapMm(Math.max(0, Number(e.target.value))); setWasmRes(null); }} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono" /></label>
+                  <input type="number" step={1} value={guideGapMm} onChange={(e) => { setGuideGapMm(Number(e.target.value)); setWasmRes(null); }} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono" /></label>
                 <label className="col-span-2 space-y-0.5"><span className="text-slate-400">Occasional Surge / Pulsation Load (kN)</span>
                   <input type="number" step={2} value={occForceKn} onChange={(e) => { setOccForceKn(Number(e.target.value)); setWasmRes(null); }} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono" /></label>
               </div>
-            )}
+            )}</fieldset>}
+            <p className="rounded border border-amber-700 p-2 text-amber-200">Beam/support screening only. ASME B31.3/B31J clause and material/allowable source qualification not established. Manual OCC data only; no envelope load transfer.</p>
+            {liveRes.error&&<div role="alert" className="text-amber-200">{liveRes.error}</div>}
+            {liveRes.result&&<button type="button" className="w-full rounded bg-slate-700 p-1.5" onClick={()=>exportEngineeringJson({schema:"pipe-stress-screen-v1",authority:"screening only",solver:"TypeScript",qualificationStatus,spec:activeSpec,result:liveRes.result},"pipe-stress-ts-receipt.json")}>Export live TS pipe stress receipt</button>}
+            {wasmRes&&<button type="button" className="w-full rounded bg-teal-700 p-1.5" onClick={()=>{exportEngineeringJson({schema:"pipe-stress-screen-v1",authority:"screening only",solver:"Rust WASM",qualificationStatus,spec:activeSpec,result:wasmRes},"pipe-stress-native-receipt.json");onPersistSpec?.(activeSpec);}}>Export native pipe stress receipt</button>}
 
             {shown && (
               <div className="max-h-40 overflow-y-auto rounded border border-slate-800 bg-slate-950/75 p-2 font-mono text-[10px]">
@@ -263,15 +273,16 @@ export function PipeStressModal({ open, pipeStressPort, savedSpec, unitSystem = 
             {errText && <div className="rounded border border-rose-800 bg-rose-950/60 p-2 font-mono text-[10px] text-rose-200">{errText}</div>}
           </div>
 
-          <div className="space-y-2.5 md:col-span-7">
+          <div className="min-h-0 space-y-2.5 md:col-span-7 md:overflow-y-auto md:pr-2">
+            <EngineeringTopology nodes={activeSpec.nodesM.map((position,i)=>({id:`N${i+1}`,position,kind:activeSpec.supports.filter(s=>s.nodeIndex===i).map(s=>s.kind).join("+")||undefined}))} reaches={[...activeSpec.elements,...(activeSpec.rigidLinks??[]).map(r=>({id:r.id,startNode:r.masterNode,endNode:r.slaveNode,rigid:true}))]}/>
             {shown && (
               <>
                 <div className="flex items-center justify-between">
                   <span className="font-semibold text-slate-200">
-                    ASME B31.3 Code Check ({shown.dofCount} DOFs · Lifted Shoes: {shown.liftedSupportCountOpe} {wasmRes ? "· Rust WASM" : "· Live"})
+                    Nonlinear beam stress screen ({shown.dofCount} DOFs · Lifted Shoes: {shown.liftedSupportCountOpe} {wasmRes ? "· Rust WASM" : "· Live"})
                   </span>
-                  <span className={`rounded px-2 py-0.5 font-mono text-[11px] font-bold ${shown.passesB313 ? "bg-emerald-950 text-emerald-300" : "bg-rose-950 text-rose-300"}`}>
-                    {shown.passesB313 ? "PASS ASME B31.3" : "EXCEEDS B31.3 LIMIT"}
+                  <span className={`rounded px-2 py-0.5 font-mono text-[11px] font-bold ${heldSourceCount?"bg-amber-950 text-amber-300":shown.passesB313 ? "bg-emerald-950 text-emerald-300" : "bg-rose-950 text-rose-300"}`}>
+                    {heldSourceCount?`PARTIAL MODEL · ${heldSourceCount} SOURCE RESTRAINTS HELD`:shown.passesB313 ? "WITHIN APPROX. SCREEN" : "EXCEEDS SCREEN / NOT CONVERGED"}
                   </span>
                 </div>
 
@@ -292,7 +303,7 @@ export function PipeStressModal({ open, pipeStressPort, savedSpec, unitSystem = 
                 {nozzleEval && (
                   <div className={`rounded border p-2 font-mono text-[10px] ${nozzleEval.passes ? "border-emerald-800 bg-emerald-950/30 text-emerald-200" : "border-rose-800 bg-rose-950/40 text-rose-200"}`}>
                     <div className="mb-1 flex items-center justify-between gap-2">
-                      <strong>Equipment Nozzle Check (Anchor N0): {nozzleEval.passes ? "PASS" : "FAIL"} ({(nozzleEval.utilizationRatio * 100).toFixed(0)}%)</strong>
+                      <strong>Illustrative nozzle comparison (unverified anchor): {nozzleEval.passes ? "PASS" : "FAIL"} ({(nozzleEval.utilizationRatio * 100).toFixed(0)}%)</strong>
                       <div className="flex gap-1">
                         <select value={nozzleStd} onChange={(e) => setNozzleStd(e.target.value as EquipmentNozzleStandard)} className="rounded border border-slate-700 bg-slate-950 px-1 py-0.5 text-[10px] text-slate-200">
                           <option value="API_610">API 610 Pump</option>

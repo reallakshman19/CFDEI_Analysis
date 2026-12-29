@@ -227,6 +227,10 @@ pub fn solve_modal(
     if node_coords.len() % 3 != 0 || node_coords.is_empty() {
         return Err("Invalid node_coords for modal solve.".into());
     }
+    if node_coords.iter().any(|v|!v.is_finite())||config.num_modes==0||!config.material.density_kg_m3.is_finite()||config.material.density_kg_m3<=0.0||
+       config.shift_omega_sq.is_some_and(|v|!v.is_finite()||v<0.0)||config.rel_tol.is_some_and(|v|!v.is_finite()||v<=0.0)||config.max_iterations==Some(0){
+        return Err("Invalid modal coordinates, density, mode count or convergence controls.".into());
+    }
     let node_count = node_coords.len() / 3;
     let dof_count = node_count * 3;
     let stride = match config.element_type {
