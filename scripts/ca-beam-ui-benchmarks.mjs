@@ -28,8 +28,8 @@ async function resultCsv(){
  const row=csv.trim().split("\n")[1].split(",").map(x=>x.replaceAll('"',""));
  return {csv,stressMpa:Number(row[2]),ratio:Number(row[5])};
 }
-async function runCase(fixed){
- const name=fixed?"CA-B04-fixed-fixed":"CA-B03-cantilever";
+async function runCase(fixed,fluidDensity=0){
+ const name=fluidDensity?"CA-EI01-wet-cantilever":fixed?"CA-B04-fixed-fixed":"CA-B03-cantilever";
  await page.getByRole("banner").getByRole("button",{name:"+ Blank",exact:true}).click();
  await page.getByText("Nodes: 1 · Segs: 0",{exact:true}).waitFor();
  // Author geometry and explicit restraint via the actual canvas HUD, not state injection or import.
@@ -59,26 +59,30 @@ async function runCase(fixed){
  await panel.getByLabel("Liberal allowable").selectOption("no");
  await panel.getByText("Reviewed operating conditions (1)",{exact:true}).click();
  await panel.getByText(seg.label,{exact:true}).click();
- for(const key of ["pressurePa","deltaTempC","fluidDensityKgM3","insulationMassKgM","corrosionAllowanceMm"])await panel.locator('input[aria-label$="'+seg.id+':'+key+'"]').fill("0");
+ for(const key of ["pressurePa","deltaTempC","fluidDensityKgM3","insulationMassKgM","corrosionAllowanceMm"])await panel.locator('input[aria-label$="'+seg.id+':'+key+'"]').fill(key==="fluidDensityKgM3"?String(fluidDensity):"0");
  await panel.getByRole("checkbox",{name:/I reviewed all entered properties/}).check();
  await panel.getByRole("status").getByText(/INPUT READY/).waitFor();
  await panel.getByRole("button",{name:"Transfer reviewed model to solver"}).click();
  await dialog.waitFor();
  await dialog.getByRole("button",{name:/Verify Full Nonlinear System in Rust WASM/}).click();
  await dialog.getByText(/· Rust WASM/).waitFor();
- const actual=await resultCsv(),expected=w*L**2/(fixed?12:2)/(I/ro)/1e6;
+ const actual=await resultCsv(),massPerM=w/9.80665+fluidDensity*Math.PI*ri**2,expected=massPerM*9.80665*L**2/(fixed?12:2)/(I/ro)/1e6;
+ const refMode1=1.875104068711961**2/(2*Math.PI*L**2)*Math.sqrt(200e9*I/massPerM);
+ let mode1Hz=null,mode2Hz=null;
+ if(!fixed){mode1Hz=Number(await dialog.getByTestId("cold-mode-1-hz").textContent());mode2Hz=Number(await dialog.getByTestId("cold-mode-2-hz").textContent());assert(Math.abs(mode1Hz-refMode1)/refMode1<=.05);assert(Math.abs(mode2Hz-refMode1)/refMode1<=.05);}
  const errorPct=Math.abs(actual.stressMpa-expected)/expected*100;
  assert(errorPct<=5,JSON.stringify({expected,actual,errorPct}));
  assert(fixed?actual.ratio>1:actual.ratio<1);
  await writeFile(resolve(out,name+".csv"),actual.csv);
- cases.push({name,expected,actualMpa:actual.stressMpa,errorPct,ratio:actual.ratio,lengthM:L,anchors:fixed?2:1,method:"Actual UI Rust WASM beam FEA"});
+ cases.push({name,expected,actualMpa:actual.stressMpa,errorPct,ratio:actual.ratio,lengthM:L,fluidDensity,massPerM,refMode1:fixed?null:refMode1,mode1Hz,mode2Hz,anchors:fixed?2:1,method:"Actual UI Rust WASM beam FEA"});
  await shot(name+"-solved");
  await dialog.getByRole("button",{name:"Close",exact:true}).click();
 }
 try{
  await page.goto(process.env.PIPE_STRESS_BROWSER_URL||"http://localhost:4188/",{waitUntil:"networkidle"});
  await page.getByRole("button",{name:"Piping (EI)",exact:true}).click();
- await runCase(false);await runCase(true);
+ await runCase(false);await runCase(true);await runCase(false,1000);
+ const dry=cases[0],wet=cases[2];assert(Math.abs(wet.mode1Hz/dry.mode1Hz-Math.sqrt(dry.massPerM/wet.massPerM))<.01);
  // Separate replay of the user-facing validation library; the manual cases above remain from scratch.
  await page.getByRole("button",{name:"Engineering benchmarks",exact:true}).click();
  await page.getByRole("region",{name:"Engineering benchmark library"}).getByRole("button",{name:/CA-B04/}).click();
