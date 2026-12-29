@@ -1,3 +1,4 @@
+import { createRigidProjection } from "./pipeStressRigidProjection";
 import type { NonlinearPipeStressSpec } from "@g3d/core-contracts";
 const n = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
 const pos = (v: unknown): v is number => n(v) && v > 0;
@@ -44,6 +45,15 @@ export function validatePipeStressSpec(s: NonlinearPipeStressSpec): void {
     if (q.kind === "rest_y") { if (!nonneg(q.gapM) || !nonneg(q.frictionMu)) fail("invalid rest gap/friction."); continue; }
     if (!v3(q.direction) || Math.hypot(...q.direction) < 1e-12) fail("invalid restraint direction.");
     if (q.kind === "guide_gap" ? !nonneg(q.gapM) : !nonneg(q.posGapM) || (q.negGapM !== undefined && !nonneg(q.negGapM))) fail("invalid directional gap.");
+  }
+  if(s.rigidBodies?.length){
+    if(s.elements.some(e=>e.pressurePa!==0))fail("rigid-body pressure thrust ownership not qualified.");
+    if(s.seismicAccelG?.some(x=>x!==0))fail("rigid-body seismic inertia not qualified.");
+    for(const b of s.rigidBodies){
+      if(ids.has(b.id)||b.zeroThermalStrainReviewed!==true||!v3(b.cogM)||!idx(b.startNode)||!idx(b.endNode)||!nonneg(b.massKg))fail("invalid/unreviewed rigid body");
+      ids.add(b.id);adjacency[b.startNode].push(b.endNode);adjacency[b.endNode].push(b.startNode);
+    }
+    createRigidProjection(s.nodesM,s.rigidBodies,[...anchors]);
   }
   const seen = new Set<number>();
   for (let i = 0; i < adjacency.length; i++) {

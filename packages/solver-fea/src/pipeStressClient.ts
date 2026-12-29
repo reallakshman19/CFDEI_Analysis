@@ -8,6 +8,7 @@ import type {
   PipeSupportReactionResult,
   Vec3,
 } from "@g3d/core-contracts";
+import { createRigidProjection,rigidExpand,rigidProjectForce,rigidProjectDense,rigidBodyLoad } from "./pipeStressRigidProjection";
 import { preparePhysicalTaper,physicalTaperSections } from "./pipeStressPhysicalTaper";
 import { preparePhysicalArc, physicalArcSectionWrenches } from "./pipeStressPhysicalArc";
 import { advancePipePath, frictionReturn, type Slip2 } from "./pipeStressContactHistory";
@@ -40,6 +41,8 @@ export function solveNonlinearPipeStressTs(spec: NonlinearPipeStressSpec): Nonli
     }
   }
 
+  const rigid=spec.rigidBodies?.length?createRigidProjection(spec.nodesM,spec.rigidBodies,spec.supports.filter(s=>s.kind==="anchor").map(s=>s.nodeIndex)):null;
+  const solveFixed=rigid?.fixed??fixedMask;
   const prepared = spec.elements.map((el) => {
     const mat=spec.materialByElement?.[el.id]??spec;
     const eMod=mat.youngsModulusPa,nu=mat.poissonsRatio,gMod=eMod/(2*(1+nu));
@@ -130,6 +133,10 @@ export function solveNonlinearPipeStressTs(spec: NonlinearPipeStressSpec): Nonli
       }
     }
   }
+  for(const b of spec.rigidBodies??[]){
+    const w=rigidBodyLoad(b,spec.nodesM,[0,-G_ACCEL,0]);
+    for(let j=0;j<3;j++){fSus[6*b.startNode+j]+=w.forceN[j];fOpe[6*b.startNode+j]+=w.forceN[j];fSus[6*b.startNode+j+3]+=w.momentNm[j];fOpe[6*b.startNode+j+3]+=w.momentNm[j];}
+  }
   const fOcc = new Float64Array(fSus);
   if (spec.seismicAccelG) {
     const [gx, gy, gz] = spec.seismicAccelG;
@@ -155,8 +162,8 @@ export function solveNonlinearPipeStressTs(spec: NonlinearPipeStressSpec): Nonli
     const committedSlip: Slip2[] = seed?.slip.map(s=>[...s]) ?? spec.supports.map(()=>[0,0]);
     let lastSlip=committedSlip.map(s=>[...s] as Slip2), residual=Infinity, iterations=0;
     for (let d = 0; d < dofCount; d += 1) if (fixedMask[d]) u[d] = 0;
-    const refs=[0,0];
-    for (let d = 0; d < dofCount; d += 1) if (!fixedMask[d]) refs[d%6>=3?1:0] += fExt[d] * fExt[d];
+    const refs=[0,0], projectedExternal=rigid?rigidProjectForce(rigid,fExt):fExt;
+    for (let d = 0; d < dofCount; d += 1) if (!solveFixed[d]) refs[d%6>=3?1:0] += projectedExternal[d] * projectedExternal[d];
     const forceRef=Math.max(1,Math.sqrt(refs[0])), momentRef=Math.max(1,Math.sqrt(refs[1]));
 
     let converged = false;
@@ -232,37 +239,36 @@ export function solveNonlinearPipeStressTs(spec: NonlinearPipeStressSpec): Nonli
       lastSups = sups; lastSlip=trialSlip;
       lastK = Kt;
 
-      const res = new Float64Array(dofCount);
+      const rawRes=Float64Array.from(fExt,(v,d)=>v-fInt[d]);
+      const res=rigid?rigidProjectForce(rigid,rawRes):rawRes;
       const rSq=[0,0];
       for (let d = 0; d < dofCount; d += 1) {
-        if (!fixedMask[d]) { res[d] = fExt[d] - fInt[d]; rSq[d%6>=3?1:0] += res[d] * res[d]; }
+        if (!solveFixed[d]) { rSq[d%6>=3?1:0] += res[d] * res[d]; }
       }
       residual=Math.max(Math.sqrt(rSq[0])/forceRef,Math.sqrt(rSq[1])/momentRef);
       if (residual <= 1e-6 && iter > 0) { converged = true; break; }
 
-      const KSolv = new Float64Array(Kt);
+      const KSolv = rigid?rigidProjectDense(rigid,Kt):new Float64Array(Kt);
       for (let d = 0; d < dofCount; d += 1) {
-        if (!fixedMask[d]) continue;
+        if (!solveFixed[d]) continue;
         for (let k = 0; k < dofCount; k += 1) { KSolv[d * dofCount + k] = 0; KSolv[k * dofCount + d] = 0; }
         KSolv[d * dofCount + d] = 1;
         res[d] = 0;
       }
-      const du = solveDenseSymmetricLinear(dofCount, KSolv, res);
+      const dq = solveDenseSymmetricLinear(dofCount, KSolv, res);
+      const du=rigid?rigidExpand(rigid,dq):dq;
       for (let d = 0; d < dofCount; d += 1) if (!fixedMask[d]) u[d] += du[d];
     }
 
-    // Populate anchor reactions
+    // Recover the physically equivalent wrench at the actual anchor through the rigid constraint map.
+    const rawReaction=Float64Array.from(fExt,(v,d)=>-v+u.reduce((a,x,j)=>a+KBase[d*dofCount+j]*x,0));
+    spec.supports.forEach((s,i)=>{if(s.kind!=="anchor")for(let j=0;j<3;j++){rawReaction[6*s.nodeIndex+j]-=lastSups[i].rx[j];rawReaction[6*s.nodeIndex+j+3]-=lastSups[i].mom[j];}});
+    const anchorReaction=rigid?rigidProjectForce(rigid,rawReaction):rawReaction;
     spec.supports.forEach((sup, si) => {
       if (sup.kind !== "anchor") return;
       const d0 = sup.nodeIndex * 6;
       const rx: Vec3 = [0, 0, 0]; const mom: Vec3 = [0, 0, 0];
-      for (let c = 0; c < 3; c += 1) {
-        let ku = 0, km = 0;
-        for (let j = 0; j < dofCount; j += 1) { ku += KBase[(d0 + c) * dofCount + j] * u[j]; km += KBase[(d0 + 3 + c) * dofCount + j] * u[j]; }
-        rx[c] = ku - fExt[d0 + c]; mom[c] = km - fExt[d0 + 3 + c];
-        // Co-located explicit springs/contact forces are separately reported.
-        spec.supports.forEach((q,j)=>{if(j!==si && q.nodeIndex===sup.nodeIndex){rx[c]-=lastSups[j].rx[c];mom[c]-=lastSups[j].mom[c];}});
-      }
+      for(let c=0;c<3;c++){rx[c]=anchorReaction[d0+c];mom[c]=anchorReaction[d0+3+c];}
       lastSups[si].rx = rx; lastSups[si].mom = mom;
     });
     return { u, converged, sups: lastSups, Kt: lastK, slip:lastSlip, residual, iterations };
@@ -282,7 +288,7 @@ export function solveNonlinearPipeStressTs(spec: NonlinearPipeStressSpec): Nonli
     return { sc, u: sol.u, sol, f };
   });
   const nModes = spec.numModes ?? 4;
-  const modalHeld=prepared.some(p=>p.physical!==null);
+  const modalHeld=!!rigid||prepared.some(p=>p.physical!==null);
   const coldModesHz = modalHeld?[]:extractLowestPipeModesTs(dofCount, fixedMask, sus.Kt, MBase, nModes);
   const hotOperatingModesHz = modalHeld?[]:extractLowestPipeModesTs(dofCount, fixedMask, ope.Kt, MBase, nModes);
 

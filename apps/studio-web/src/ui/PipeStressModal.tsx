@@ -283,6 +283,7 @@ export function PipeStressModal({ open, pipeStressPort, savedSpec, unitSystem = 
                   </span>
                 </div>
 
+                {!!activeSpec.rigidBodies?.length&&<div role="status" className="rounded border border-amber-700 p-2 text-amber-200">HOLD: {activeSpec.rigidBodies.length} reviewed rigid bodies contribute exact kinematics and COG mass only. Rigid-body port stress, pressure, modal and inertia qualification not evaluated. Displayed ratios apply only to flexible members.</div>}
                 {couplingLinks && couplingLinks.filter((l) => l.targetWorkspace === "pipe_stress").slice(0, 2).map((lnk) => (
                   <div key={lnk.id} className="rounded border border-amber-700/60 bg-amber-950/35 px-2.5 py-1.5 font-mono text-[10px] text-amber-200">
                     <strong>Coupled ← {lnk.sourceLabel}:</strong> {lnk.summary}

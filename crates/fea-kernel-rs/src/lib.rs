@@ -11,6 +11,7 @@ pub mod modal;
 pub mod modal_transient;
 pub mod pipe_stress_nl;
 pub mod pipe_physical_member;
+pub mod pipe_rigid_projection;
 pub mod plasticity;
 pub mod post;
 pub mod psd;

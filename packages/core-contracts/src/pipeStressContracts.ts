@@ -51,7 +51,10 @@ export interface OccasionalNodalForceSpec {
 export interface PipeStressMaterialSpec {
   youngsModulusPa:number; poissonsRatio:number; metalDensityKgM3:number; thermalAlphaPerK:number; allowableScPa:number; allowableShPa:number;
 }
+/** Reviewed two-port rigid link; zero thermal strain is an explicit physical assumption, not inferred from its class. */
+export interface PipeStressRigidBodySpec {id:string;startNode:number;endNode:number;massKg:number;cogM:Vec3;zeroThermalStrainReviewed:true;}
 export interface NonlinearPipeStressSpec {
+  rigidBodies?:PipeStressRigidBodySpec[];
   name?: string;
   materialByElement?: Record<string,PipeStressMaterialSpec>;
   reviewedSource?: { networkId: string; nodeIds: string[]; supportRecordIds: string[]; excludedVisualMarkerIds?: string[]; reviewedArcProjectionIds?:string[] };

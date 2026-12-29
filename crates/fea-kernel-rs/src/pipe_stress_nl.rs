@@ -4,6 +4,7 @@ use faer::sparse::{SparseColMat, Triplet};
 use faer::{Col, Mat, Side};
 use serde::{Deserialize, Serialize};
 use std::f64::consts::PI;
+use crate::pipe_rigid_projection::{RigidProjection,PipeStressRigidBodySpec,rigid_body_load};
 use crate::pipe_physical_member::{physical_member_candidate, PhysicalMemberConfig, PhysicalPathSpec};
 
 const G_ACCEL: f64 = 9.80665;
@@ -112,6 +113,7 @@ pub struct OccasionalNodalForce {
 pub struct PipeStressMaterialSpec {pub youngs_modulus_pa:f64,pub poissons_ratio:f64,pub metal_density_kg_m3:f64,pub thermal_alpha_per_k:f64,pub allowable_sc_pa:f64,pub allowable_sh_pa:f64}
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct NonlinearPipeStressConfig {
+    #[serde(default)]pub rigid_bodies:Vec<PipeStressRigidBodySpec>,
     #[serde(default)]pub material_by_element:Option<std::collections::HashMap<String,PipeStressMaterialSpec>>,
     /// 3D coordinates [[x, y, z], ...] (m), with +Y vertical up
     pub nodes_m: Vec<[f64; 3]>,
@@ -878,6 +880,12 @@ fn validate_pipe_config(cfg: &NonlinearPipeStressConfig) -> Result<(), String> {
         };
         if i>=n || !ok {return invalid("invalid support law or node");}
     }
+    if !cfg.rigid_bodies.is_empty(){
+      if cfg.elements.iter().any(|e|e.pressure_pa!=0.0){return invalid("rigid-body pressure thrust ownership not qualified");}
+      if cfg.seismic_accel_g.is_some_and(|a|a.iter().any(|&v|v!=0.0)){return invalid("rigid-body seismic inertia not qualified");}
+      RigidProjection::build(&cfg.nodes_m,&cfg.rigid_bodies,&anchors.iter().copied().collect::<Vec<_>>())?;
+      for b in &cfg.rigid_bodies{if !ids.insert(&b.id){return invalid("duplicate rigid body ID");}adj[b.start_node].push(b.end_node);adj[b.end_node].push(b.start_node);}
+    }
     let mut visited=vec![false;n];
     for i in 0..n {
         if adj[i].is_empty(){return invalid("isolated node");}
@@ -915,6 +923,8 @@ pub fn solve_nonlinear_pipe_stress(
         }
     }
 
+    let rigid=if cfg.rigid_bodies.is_empty(){None}else{Some(RigidProjection::build(&cfg.nodes_m,&cfg.rigid_bodies,&cfg.supports.iter().filter_map(|s|match s{NonlinearPipeSupport::Anchor{node_index}=>Some(*node_index),_=>None}).collect::<Vec<_>>())?)};
+    let solve_fixed=rigid.as_ref().map(|p|p.fixed.as_slice()).unwrap_or(&fixed_mask);
     // Assemble linear pipe beam stiffness K_base, consistent mass M_base, and load vectors
     let mut k_full_trips: Vec<Triplet<usize, usize, f64>> = Vec::with_capacity(elems.len() * 144);
     let mut k_lower_base: Vec<Triplet<usize, usize, f64>> = Vec::with_capacity(elems.len() * 80);
@@ -951,6 +961,10 @@ pub fn solve_nonlinear_pipe_stress(
         }
     }
 
+    for b in &cfg.rigid_bodies{
+      let (f,m)=rigid_body_load(b,&cfg.nodes_m,[0.0,-G_ACCEL,0.0]);let d=6*b.start_node;
+      for j in 0..3{f_sus[d+j]+=f[j];f_ope[d+j]+=f[j];f_sus[d+j+3]+=m[j];f_ope[d+j+3]+=m[j];}
+    }
     let mut f_occ = f_sus.clone();
     if let Some(sg) = cfg.seismic_accel_g {
         for pe in &elems {
@@ -984,8 +998,8 @@ pub fn solve_nonlinear_pipe_stress(
         let mut last_slip=committed_slip.clone();
         let mut residual=f64::INFINITY;let mut iterations=0;
         for d in 0..dof_count { if fixed_mask[d] { u[d] = 0.0; } }
-        let mut refs=[0.0_f64;2];
-        for d in 0..dof_count {if !fixed_mask[d]{refs[if d%6>=3{1}else{0}]+=f_ext[d]*f_ext[d];}}
+        let projected_external=rigid.as_ref().map(|p|p.project_force(f_ext)).unwrap_or_else(||f_ext.to_vec());let mut refs=[0.0_f64;2];
+        for d in 0..dof_count {if !solve_fixed[d]{refs[if d%6>=3{1}else{0}]+=projected_external[d]*projected_external[d];}}
         let force_ref=refs[0].sqrt().max(1.0); let moment_ref=refs[1].sqrt().max(1.0);
 
         let mut converged = false;
@@ -1004,15 +1018,9 @@ pub fn solve_nonlinear_pipe_stress(
             last_evals = evals;last_slip=trial_slip;
             last_sup_trips = sup_trips.clone();
 
-            let mut res = vec![0.0; dof_count];
-            let mut res_sq = [0.0_f64;2];
-            for d in 0..dof_count {
-                if !fixed_mask[d] {
-                    let rv = f_ext[d] - f_int[d];
-                    res[d] = rv;
-                    res_sq[if d%6>=3{1}else{0}] += rv * rv;
-                }
-            }
+            let raw_res=f_ext.iter().zip(&f_int).map(|(a,b)|a-b).collect::<Vec<_>>();
+            let mut res=rigid.as_ref().map(|p|p.project_force(&raw_res)).unwrap_or(raw_res);
+            let mut res_sq=[0.0_f64;2];for d in 0..dof_count{if solve_fixed[d]{res[d]=0.0;}else{res_sq[if d%6>=3{1}else{0}]+=res[d]*res[d];}}
             residual=(res_sq[0].sqrt()/force_ref).max(res_sq[1].sqrt()/moment_ref);
             if residual <= 1e-6 && iter > 0 {
                 converged = true;
@@ -1022,35 +1030,27 @@ pub fn solve_nonlinear_pipe_stress(
             let mut all_trips = Vec::with_capacity(k_lower_base.len() + sup_trips.len() + dof_count);
             all_trips.extend_from_slice(&k_lower_base);
             all_trips.extend_from_slice(&sup_trips);
-            for d in 0..dof_count { if fixed_mask[d] { all_trips.push(Triplet::new(d, d, 1.0)); } }
+            if let Some(p)=&rigid{all_trips=p.project_lower(&all_trips);}
+            for d in 0..dof_count { if solve_fixed[d] { all_trips.push(Triplet::new(d, d, 1.0)); } }
 
             let k_sp = SparseColMat::<usize, f64>::try_new_from_triplets(dof_count, dof_count, &all_trips)
                 .map_err(|e| format!("Nonlinear pipe K build failed: {e:?}"))?;
             let llt = k_sp.sp_cholesky(Side::Lower)
                 .map_err(|e| format!("Nonlinear pipe Cholesky failed (check supports/anchors): {e:?}"))?;
             let rhs_col = Col::<f64>::from_fn(dof_count, |i| res[i]);
-            let du = llt.solve(&rhs_col);
-
-            for d in 0..dof_count {
-                if !fixed_mask[d] { u[d] += du[d]; }
-            }
+            let dq=llt.solve(&rhs_col);let du=(0..dof_count).map(|d|dq[d]).collect::<Vec<_>>();
+            let du=rigid.as_ref().map(|p|p.expand(&du)).unwrap_or(du);
+            for d in 0..dof_count {if !fixed_mask[d]{u[d]+=du[d];}}
         }
 
         // Fill anchor reactions from K*u - F_ext
         let u_col = Col::<f64>::from_fn(dof_count, |i| u[i]);
         let fi_col = &k_full * &u_col;
-        for (si, sup) in cfg.supports.iter().enumerate() {
-            if let NonlinearPipeSupport::Anchor { node_index } = sup {
-                let d0 = node_index * 6;
-                let mut r = [fi_col[d0]-f_ext[d0],fi_col[d0+1]-f_ext[d0+1],fi_col[d0+2]-f_ext[d0+2]];
-                let mut m = [fi_col[d0+3]-f_ext[d0+3],fi_col[d0+4]-f_ext[d0+4],fi_col[d0+5]-f_ext[d0+5]];
-                for (j,q) in cfg.supports.iter().enumerate() {
-                    let idx=match q {NonlinearPipeSupport::Anchor{node_index}|NonlinearPipeSupport::RestY{node_index,..}|NonlinearPipeSupport::GuideGap{node_index,..}|NonlinearPipeSupport::LimitStop{node_index,..}|NonlinearPipeSupport::SpringHanger{node_index,..}=>*node_index};
-                    if j!=si&&idx==*node_index{for c in 0..3{r[c]-=last_evals[j].reaction_n[c];m[c]-=last_evals[j].moment_nm[c];}}
-                }
-                last_evals[si].reaction_n=r; last_evals[si].moment_nm=m;
-            }
-        }
+        let support_node=|s:&NonlinearPipeSupport|match s{NonlinearPipeSupport::Anchor{node_index}|NonlinearPipeSupport::RestY{node_index,..}|NonlinearPipeSupport::GuideGap{node_index,..}|NonlinearPipeSupport::LimitStop{node_index,..}|NonlinearPipeSupport::SpringHanger{node_index,..}=>*node_index};
+        let mut raw_reaction=(0..dof_count).map(|d|fi_col[d]-f_ext[d]).collect::<Vec<_>>();
+        for (i,s) in cfg.supports.iter().enumerate(){if !matches!(s,NonlinearPipeSupport::Anchor{..}){let d=6*support_node(s);for j in 0..3{raw_reaction[d+j]-=last_evals[i].reaction_n[j];raw_reaction[d+j+3]-=last_evals[i].moment_nm[j];}}}
+        let anchor_reaction=rigid.as_ref().map(|p|p.project_force(&raw_reaction)).unwrap_or(raw_reaction);
+        for(si,sup)in cfg.supports.iter().enumerate(){if let NonlinearPipeSupport::Anchor{node_index}=sup{let d=6*node_index;for j in 0..3{last_evals[si].reaction_n[j]=anchor_reaction[d+j];last_evals[si].moment_nm[j]=anchor_reaction[d+j+3];}}}
 
         Ok(PipeTrial{u,converged,sups:last_evals,k:last_sup_trips,slip:last_slip,residual,iterations})
     };
@@ -1081,7 +1081,7 @@ pub fn solve_nonlinear_pipe_stress(
 
     // Extract Cold (SUS) and Hot Operating (OPE) active-support natural frequencies!
     let n_modes = cfg.num_modes.unwrap_or(4);
-    let modal_held=elems.iter().any(|p|p.physical_arc.is_some()||p.taper.is_some());
+    let modal_held=rigid.is_some()||elems.iter().any(|p|p.physical_arc.is_some()||p.taper.is_some());
     let cold_modes_hz=if modal_held{vec![]}else{extract_linearized_modes(dof_count,&fixed_mask,&k_lower_base,&k_sup_cold,&m_lower_base,n_modes)};
     let hot_operating_modes_hz=if modal_held{vec![]}else{extract_linearized_modes(dof_count,&fixed_mask,&k_lower_base,&k_sup_hot,&m_lower_base,n_modes)};
 
