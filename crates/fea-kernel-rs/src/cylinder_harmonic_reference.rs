@@ -47,7 +47,7 @@ fn native_cylinder_ovalling_pressure_controls(){
  writeln!(csv,"nc,wave_order,ratio,frequency_hz,radial_real_m,radial_imag_m,reference_real_m,reference_imag_m,disp_error_pct,peak_vm_real_pa,peak_vm_imag_pa,reference_vm_real_pa,reference_vm_imag_pa,stress_error_pct,residual,status").unwrap();
  let (r,t,length,e,nu,rho,p,eta)=(0.25_f64,0.003_f64,0.5_f64,200e9_f64,0.3_f64,7850_f64,1000_f64,0.02_f64);
  let nz=4;let rigidity=e*t.powi(3)/(12.*(1.-nu*nu));
- for nc in [24,48,96]{
+ for nc in [24,48,96,192]{
   let mut x=Vec::new();let mut conn=Vec::new();let mut supports=Vec::new();
   for j in 0..=nz{for i in 0..nc{let a=2.*PI*i as f64/nc as f64;let id=j*nc+i;x.extend([r*a.cos(),r*a.sin(),length*j as f64/nz as f64]);
    supports.push(ShellSupport{node_index:id,fixed_dofs:[j==0&&i==nc/4,j==0&&(i==0||i==nc/2),true,false,false,false]});

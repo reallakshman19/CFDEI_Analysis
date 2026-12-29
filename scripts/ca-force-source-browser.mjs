@@ -12,8 +12,11 @@ try{
  await page.getByRole("button",{name:"Surge / TMM",exact:true}).click();const fluid=page.getByRole("dialog",{name:/M3 Pulsation/});await fluid.waitFor();
  await fluid.getByRole("button",{name:"FIT force spectrum",exact:true}).click();
  const p=fluid.getByRole("region",{name:"Reviewed synchronous force spectrum"});
- const caseDir=resolve(root,"startup_couette_48"),expected=JSON.parse(await readFile(resolve(caseDir,"force_spectrum_receipt.json"),"utf8")),s=expected.source;
- await p.getByLabel("Import reviewed signed force CSV",{exact:true}).setInputFiles(resolve(caseDir,"reviewed_force_history_N.csv"));
+ for(const [caseDir,prefix,csvName] of [[resolve(root,"startup_couette_48"),"actual","reviewed_force_history_N.csv"],[resolve(process.argv[3],"transient_bodyfit_rans"),"actual-3d-urans","wall_force_history_N.csv"]]){
+ const expected=JSON.parse(await readFile(resolve(caseDir,"force_spectrum_receipt.json"),"utf8")),s=expected.source;
+ await p.getByLabel("Import reviewed signed force CSV",{exact:true}).setInputFiles(resolve(caseDir,csvName));
+ const csv=await readFile(resolve(caseDir,csvName),"utf8");
+ await page.waitForFunction(want=>document.querySelector('textarea[aria-label="Signed XYZ force CSV"]')?.value.trim().replace(/\r/g,"")===want.trim().replace(/\r/g,""),csv);
  for(const [label,val] of [["Force source ID / version",s.sourceId],["Reviewed coordinate frame",s.frameId],["Exact source point / patch ID",s.pointOrPatchId],
   ["Segment samples (power of 2)",String(s.segmentSamples)],["Overlap samples (0 or half)",String(s.overlapSamples)]])await p.getByLabel(label,{exact:true}).fill(val);
  await p.getByRole("checkbox",{name:/Reviewed full, synchronized record/}).check();
@@ -29,7 +32,8 @@ try{
  for(const k of fields)for(let j=0;j<3;j++){const scale=Math.max(1e-40,peak[k][j]);const e=Math.abs(a[k][j]-b[k][j]);worstScaledError=Math.max(worstScaledError,e/scale);assert(e<=1e-10*scale+1e-40);}}
  for(let i=0;i<3;i++)assert(Math.abs(receipt.integratedAutoPsdN2[i]-expected.integratedAutoPsdN2[i])<=1e-10*Math.abs(expected.integratedAutoPsdN2[i])+1e-40);
  assert(receipt.relativeParsevalError<1e-9);assert.equal(errors.length,0);
- await page.screenshot({path:resolve(out,"real-v2512-source-spectrum.png")});await writeFile(resolve(out,"actual-source-ui-receipt.json"),JSON.stringify({receipt,worstScaledError,pageErrors:errors},null,2));
+ await page.screenshot({path:resolve(out,prefix+"-v2512-source-spectrum.png")});await writeFile(resolve(out,prefix+"-source-ui-receipt.json"),JSON.stringify({receipt,worstScaledError,pageErrors:errors},null,2));
+ }
  await fluid.getByRole("button",{name:"Cavitation / flash",exact:true}).click();
  const pressure=fluid.getByRole("region",{name:"Reviewed absolute pressure vapor map"});
  await pressure.getByLabel("Import pressure field JSON",{exact:true}).setInputFiles(resolve(root,"actual-pressure-source.json"));

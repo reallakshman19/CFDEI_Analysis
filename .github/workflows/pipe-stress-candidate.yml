@@ -133,18 +133,21 @@ jobs:
             source /usr/lib/openfoam/openfoam2512/etc/bashrc
             set -e
             echo "$WM_PROJECT_VERSION" > solver-version.txt
+            failed=0
             for case in vof_plug_*; do
               cd "/cases/$case"
-              blockMesh > log.blockMesh 2>&1
-              checkMesh -allTopology -allGeometry > log.checkMesh 2>&1
-              grep -F "Mesh OK" log.checkMesh
-              setFields > log.setFields 2>&1
-              interFoam > log.interFoam 2>&1
-              postProcess -func writeCellCentres -latestTime > log.cellCentres 2>&1
+              if blockMesh > log.blockMesh 2>&1 && checkMesh -allTopology -allGeometry > log.checkMesh 2>&1 && grep -F "Mesh OK" log.checkMesh && setFields > log.setFields 2>&1 && interFoam > log.interFoam 2>&1 && postProcess -func writeCellCentres -latestTime > log.cellCentres 2>&1; then
+                echo FLOW_EXECUTED > qualification-status.txt
+              else
+                echo HOLD_EXECUTION > qualification-status.txt; failed=1
+              fi
               cd /cases
             done
+            exit "$failed"
           '
-          python3 scripts/verify_ca_vof_plug.py vof-evidence
+      - name: Independent mass and interface comparison (including held runs)
+        if: always()
+        run: python3 scripts/verify_ca_vof_plug.py vof-evidence
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -174,7 +177,7 @@ jobs:
           name: shell-harmonic-candidate-wasm
           path: shell-candidate-runtime
   source-browser:
-    needs: [frontend, fvm-native]
+    needs: [frontend, fvm-native, cad-fvm-native]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -187,20 +190,26 @@ jobs:
         with:
           name: actual-v2512-fvm-controls
           path: fvm-evidence
+      - uses: actions/download-artifact@v4
+        with:
+          name: actual-v2512-full-3d-cad-elbow
+          path: cad-fvm-evidence
       - run: npm ci && npm run build
+      - run: node --experimental-strip-types scripts/replay_ca_3d_force_spectrum.mjs cad-fvm-evidence
       - run: npm install --no-save --package-lock=false playwright@1.51.1
       - run: npx playwright install --with-deps chromium
       - name: Actual v2512 signed force source from CSV into browser
         run: |
           npm --workspace=@g3d/studio-web run preview -- --host 127.0.0.1 --port 4188 > preview.log 2>&1 &
           for i in $(seq 1 60); do curl -sf http://127.0.0.1:4188/ >/dev/null && break; sleep 1; done
-          PIPE_STRESS_BROWSER_URL=http://127.0.0.1:4188/ node scripts/ca-force-source-browser.mjs fvm-evidence
+          PIPE_STRESS_BROWSER_URL=http://127.0.0.1:4188/ node scripts/ca-force-source-browser.mjs fvm-evidence cad-fvm-evidence
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: actual-v2512-force-source-browser
           path: |
             force-source-browser-evidence
+            cad-fvm-evidence/transient_bodyfit_rans/independent-force-spectrum-reference.json
             preview.log
   tee-ccx:
     runs-on: ubuntu-24.04

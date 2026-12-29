@@ -6,6 +6,7 @@ for case in sorted(root.glob("vof_plug_*")):
  final=max((p for p in case.iterdir() if p.is_dir() and re.fullmatch(r"[0-9]+(?:\.[0-9]+)?",p.name)),key=lambda p:float(p.name))
  rec={"case":case.name,"scope":"prescribed periodic 3D plug transport only; no physical slug/phase-change vibration"}
  try:
+  assert (case/"qualification-status.txt").read_text().strip()=="FLOW_EXECUTED"
   assert abs(float(final.name)-ref["durationS"])<1e-9
   a=re.search(r"internalField\s+nonuniform List<scalar>\s+(\d+)\s*\((.*?)\)\s*;",(final/"alpha.water").read_text(),re.S)
   c=re.search(r"internalField\s+nonuniform List<vector>\s+(\d+)\s*\((.*?)\)\s*;",(final/"C").read_text(),re.S);assert a and c
