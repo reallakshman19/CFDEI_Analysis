@@ -55,6 +55,10 @@ pub struct PipeStressElementSpec {
     /// Insulation + cladding mass per unit length (kg/m)
     #[serde(default)]
     pub insulation_mass_kg_m: Option<f64>,
+    #[serde(default)]
+    pub component_dry_mass_kg:Option<f64>,
+    #[serde(default)]
+    pub metal_density_kg_m3:Option<f64>,
 }
 
 fn default_fitting() -> PipeFittingKind {
@@ -191,7 +195,10 @@ pub struct PipeElementStressResult {
 }
 
 #[derive(Debug, Clone, Serialize)]
+pub struct PipeMassSummary {pub dry_mass_kg:f64,pub fluid_mass_kg:f64,pub insulation_mass_kg:f64,pub total_mass_kg:f64,pub weight_n:f64}
+#[derive(Debug, Clone, Serialize)]
 pub struct NonlinearPipeStressResult {
+    pub mass_summary:PipeMassSummary,
     pub dof_count: usize,
     pub sus_converged: bool,
     pub ope_converged: bool,
@@ -394,6 +401,9 @@ struct PreparedPipeElem {
     start: usize,
     end: usize,
     len: f64,
+    dry_mass_kg:f64,
+    fluid_mass_kg:f64,
+    insulation_mass_kg:f64,
     r3: [[f64; 3]; 3],
     a_metal: f64,
     z_mod: f64,
@@ -472,10 +482,14 @@ fn build_prepared_elem(
     kl[10][2] = -c6; kl[10][4] = c2;  kl[10][8] = c6;   kl[10][10] = c4;
 
     // Consistent mass matrix (metal + fluid + insulation)
-    let m_per_m = cfg.metal_density_kg_m3 * a_metal + el.fluid_density_kg_m3 * a_fluid + el.insulation_mass_kg_m.unwrap_or(0.0);
-    let tot_m = m_per_m * len;
-    let cm = tot_m / 420.0;
-    let mt = cfg.metal_density_kg_m3 * j_tors * len;
+    let density=el.metal_density_kg_m3.unwrap_or(cfg.metal_density_kg_m3);
+    let dry_mass_kg=el.component_dry_mass_kg.unwrap_or(density*a_metal*len);
+    let fluid_mass_kg=el.fluid_density_kg_m3*a_fluid*len;
+    let insulation_mass_kg=el.insulation_mass_kg_m.unwrap_or(0.)*len;
+    let tot_m=dry_mass_kg+fluid_mass_kg+insulation_mass_kg;
+    let m_per_m=tot_m/len;
+    let cm=tot_m/420.;
+    let mt=dry_mass_kg*j_tors/a_metal;
     let mut ml = [[0.0f64; 12]; 12];
     ml[0][0] = tot_m / 3.0; ml[0][6] = tot_m / 6.0; ml[6][0] = tot_m / 6.0; ml[6][6] = tot_m / 3.0;
     ml[3][3] = mt / 3.0;    ml[3][9] = mt / 6.0;    ml[9][3] = mt / 6.0;    ml[9][9] = mt / 3.0;
@@ -513,6 +527,7 @@ fn build_prepared_elem(
         start: el.start_node,
         end: el.end_node,
         len,
+        dry_mass_kg,fluid_mass_kg,insulation_mass_kg,
         r3,
         a_metal,
         z_mod,
@@ -1085,7 +1100,12 @@ pub fn solve_nonlinear_pipe_stress(
         ope_disp_m.push(d);
     }
 
+    let dry_mass_kg=elems.iter().map(|p|p.dry_mass_kg).sum::<f64>();
+    let fluid_mass_kg=elems.iter().map(|p|p.fluid_mass_kg).sum::<f64>();
+    let insulation_mass_kg=elems.iter().map(|p|p.insulation_mass_kg).sum::<f64>();
+    let total_mass_kg=dry_mass_kg+fluid_mass_kg+insulation_mass_kg;
     Ok(NonlinearPipeStressResult {
+        mass_summary:PipeMassSummary{dry_mass_kg,fluid_mass_kg,insulation_mass_kg,total_mass_kg,weight_n:total_mass_kg*G_ACCEL},
         dof_count,
         sus_converged: sus_ok,
         ope_converged: ope_ok,

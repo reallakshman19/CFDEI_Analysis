@@ -185,6 +185,19 @@ export interface PipingNodeSpec {
   thermowell?: PipingThermowellSpec;
 }
 
+/** Explicit source attributes. No defaults or selected catalog values are invented. */
+export interface PipingStructuralSource {
+  sourceComponentId:string;
+  material?:string;
+  metalDensityKgM3?:number;
+  installedTempC?:number;
+  operatingTempC?:number;
+  corrosionAllowanceMm?:number;
+  insulationThicknessMm?:number;
+  insulationDensityKgM3?:number;
+  componentDryMassKg?:number;
+}
+
 export interface PipingSegmentSpec {
   id: string;
   label: string;
@@ -208,6 +221,7 @@ export interface PipingSegmentSpec {
   componentClass?: PipingComponentClass;
   /** Explicit CAD component graphic dimensions & subtype metadata */
   componentGraphic?: PipingComponentGraphicSpec;
+  structuralSource?:PipingStructuralSource;
   sourceRigidOffset?:{hostComponentId:string;hostSegmentId:string;stationMm:number;rootAnchorId:string;offsetMm:number};
 }
 

@@ -76,8 +76,8 @@ export function solveNonlinearPipeStressTs(spec: NonlinearPipeStressSpec): Nonli
     setK(2, 2, c12); setK(2, 4, -c6); setK(2, 8, -c12); setK(2, 10, -c6);
     setK(4, 4, c4); setK(4, 8, c6); setK(4, 10, c2); setK(8, 8, c12); setK(8, 10, c6); setK(10, 10, c4);
 
-    const mPerM = spec.metalDensityKgM3 * aMetal + el.fluidDensityKgM3 * aFluid + (el.insulationMassKgM??0);
-    const totM = mPerM * len, cm = totM / 420, mt = spec.metalDensityKgM3 * jTors * len;
+    const density=el.metalDensityKgM3??spec.metalDensityKgM3,dryMassKg=el.componentDryMassKg??density*aMetal*len,fluidMassKg=el.fluidDensityKgM3*aFluid*len,insulationMassKg=(el.insulationMassKgM??0)*len;
+    const totM=dryMassKg+fluidMassKg+insulationMassKg,mPerM=totM/len,cm=totM/420,mt=dryMassKg*jTors/aMetal;
     const ml = new Float64Array(144);
     const setM = (r: number, c: number, v: number) => { ml[r * 12 + c] = v; ml[c * 12 + r] = v; };
     setM(0, 0, totM / 3); setM(6, 6, totM / 3); setM(0, 6, totM / 6);
@@ -99,7 +99,7 @@ export function solveNonlinearPipeStressTs(spec: NonlinearPipeStressSpec): Nonli
     const fPressLoc = Float64Array.from([-fPAx, 0, 0, 0, 0, 0, fPAx, 0, 0, 0, 0, 0]);
 
     return {
-      el, r3, len, aMetal, zMod, od, tEff, factors, kl, fGravLoc, distributedGravity:[wx,wy,wz] as Vec3,
+      el, r3, len, dryMassKg, fluidMassKg, insulationMassKg, aMetal, zMod, od, tEff, factors, kl, fGravLoc, distributedGravity:[wx,wy,wz] as Vec3,
       kg: rotate12x12Ts(kl, r3), mg: rotate12x12Ts(ml, r3),
       fGravG: toGlobal12Ts(fGravLoc, r3), fThermLoc, fThermG: toGlobal12Ts(fThermLoc, r3),
       fPressLoc, fPressG: toGlobal12Ts(fPressLoc, r3),
@@ -353,7 +353,9 @@ export function solveNonlinearPipeStressTs(spec: NonlinearPipeStressSpec): Nonli
     opeDispM.push(v);
   }
 
+  const dryMassKg=prepared.reduce((v,p)=>v+p.dryMassKg,0),fluidMassKg=prepared.reduce((v,p)=>v+p.fluidMassKg,0),insulationMassKg=prepared.reduce((v,p)=>v+p.insulationMassKg,0),totalMassKg=dryMassKg+fluidMassKg+insulationMassKg;
   return {
+    massSummary:{dryMassKg,fluidMassKg,insulationMassKg,totalMassKg,weightN:totalMassKg*G_ACCEL},
     dofCount, susConverged: sus.converged, opeConverged: ope.converged, occConverged: occ.converged,
     maxSusRatio: maxSusR, maxExpRatio: maxExpR, maxOccRatio: maxOccR,
     passesB313: sus.converged && ope.converged && occ.converged && [maxSusR,maxExpR,maxOccR].every(Number.isFinite) && maxSusR <= 1 && maxExpR <= 1 && maxOccR <= 1,
@@ -386,7 +388,7 @@ export class PipeStressClient implements PipeStressPort {
         branch_od_mm:e.branchOdMm??null,branch_wall_mm:e.branchWallMm??null,
         fitting_header_od_mm:e.fittingHeaderOdMm??null,fitting_header_wall_mm:e.fittingHeaderWallMm??null,
         pressure_pa: e.pressurePa, delta_temp_c: e.deltaTempC,
-        fluid_density_kg_m3: e.fluidDensityKgM3, insulation_mass_kg_m: e.insulationMassKgM ?? 0,
+        fluid_density_kg_m3: e.fluidDensityKgM3, insulation_mass_kg_m: e.insulationMassKgM ?? 0, component_dry_mass_kg:e.componentDryMassKg??null,metal_density_kg_m3:e.metalDensityKgM3??null,
       })),
       supports: spec.supports.map((s) =>
         s.kind === "anchor" ? { kind: "anchor", node_index: s.nodeIndex }
@@ -403,6 +405,7 @@ export class PipeStressClient implements PipeStressPort {
       num_modes: spec.numModes ?? 4, seismic_accel_g: spec.seismicAccelG ?? null, extra_thermal_scale_cases: spec.extraThermalScaleCases ?? null,
     });
     return {
+      massSummary:raw.mass_summary?{dryMassKg:raw.mass_summary.dry_mass_kg,fluidMassKg:raw.mass_summary.fluid_mass_kg,insulationMassKg:raw.mass_summary.insulation_mass_kg,totalMassKg:raw.mass_summary.total_mass_kg,weightN:raw.mass_summary.weight_n}:undefined,
       dofCount: raw.dof_count, susConverged: Boolean(raw.sus_converged), opeConverged: Boolean(raw.ope_converged),
       occConverged: Boolean(raw.occ_converged), maxSusRatio: raw.max_sus_ratio, maxExpRatio: raw.max_exp_ratio,
       maxOccRatio: raw.max_occ_ratio, passesB313: Boolean(raw.passes_b313),

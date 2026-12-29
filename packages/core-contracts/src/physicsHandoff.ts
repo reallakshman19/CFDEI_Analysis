@@ -133,7 +133,7 @@ function mapWeldToFitting(nodeA: PipingNodeSpec, nodeB: PipingNodeSpec): PipeFit
  */
 export function buildPipeStressFromEiNetwork(
   network: PipingNetworkSpec,
-  deltaTempC = 0,
+  deltaTempC?:number,
   prevLinks?: readonly PhysicsCouplingLink[]
 ): { pipeStressSpec: NonlinearPipeStressSpec; link: PhysicsCouplingLink; couplingLinks: PhysicsCouplingLink[] } {
   const idToIdx = new Map<string, number>();
@@ -145,7 +145,20 @@ export function buildPipeStressFromEiNetwork(
     idToIdx.set(n.id, idx);
     return [...n.positionM] as Vec3;
   });
-  const warnings=["Geometry and identifiers transferred as an editable draft. Review pressure basis, corrosion, actual temperatures, material/allowable values, component and support mapping before screening.","Material properties and zero delta-T/insulation are editable provisional values, not source-qualified design inputs.","Declared tee branch sections retained separately; visual elbow corners and other unsupported fittings are straight beam screening idealizations pending explicit review. No valve, elbow, tee or unspecified node is an automatic structural support."];
+  const warnings=["Geometry and identifiers transferred as an editable draft. Review pressure basis, corrosion, actual temperatures, material/allowable values, component and support mapping before screening.","Elastic material properties and allowables remain provisional. Explicit source temperatures, density, corrosion and insulation are retained; missing numeric fields are review values, not source-qualified design inputs.","Declared tee branch sections retained separately; visual elbow corners and other unsupported fittings are straight beam screening idealizations pending explicit review. No valve, elbow, tee or unspecified node is an automatic structural support."];
+  const sourceLengths=new Map<string,number>(),sourceWeights=new Map<string,number>();
+  for(const seg of network.segments){
+    if(seg.sourceRigidOffset||!seg.structuralSource)continue;
+    const q=seg.structuralSource,a=idToIdx.get(seg.startNodeId),b=idToIdx.get(seg.endNodeId);
+    if(a===undefined||b===undefined)continue;
+    const len=Math.hypot(...nodesM[a].map((v,i)=>v-nodesM[b][i]));
+    sourceLengths.set(q.sourceComponentId,(sourceLengths.get(q.sourceComponentId)??0)+len);
+    if(q.componentDryMassKg!==undefined){
+      const prev=sourceWeights.get(q.sourceComponentId);
+      if(prev!==undefined&&prev!==q.componentDryMassKg)throw Error("Conflicting source component dry mass.");
+      sourceWeights.set(q.sourceComponentId,q.componentDryMassKg);
+    }
+  }
   const ids=new Set<string>(),elements:PipeStressElementSpec[]=[],rigidLinks:NonNullable<NonlinearPipeStressSpec["rigidLinks"]>=[];
   for(const seg of network.segments){
     const sn=idToIdx.get(seg.startNodeId),en=idToIdx.get(seg.endNodeId);
@@ -156,8 +169,20 @@ export function buildPipeStressFromEiNetwork(
     // straight runs and visual-corner elbow projections retain their beam geometry.
     const cg=seg.componentGraphic,branch=seg.componentClass==="TEE"&&cg?.sourcePortRole==="BP"&&cg.branchOdMm!==undefined&&cg.branchWallMm!==undefined&&cg.headerOdMm!==undefined&&cg.headerWallMm!==undefined;
     const fittingKind=branch?mapWeldToFitting(connected[sn],connected[en]):"straight";
-    elements.push({id:seg.id,startNode:sn,endNode:en,outerDiameterMm:seg.outerDiameterMm,wallThicknessMm:seg.wallThicknessMm,fittingKind,pressurePa:seg.operatingPressurePa,deltaTempC,fluidDensityKgM3:seg.fluidDensityKgM3,...(branch?{branchOdMm:cg.branchOdMm,branchWallMm:cg.branchWallMm,fittingHeaderOdMm:cg.headerOdMm,fittingHeaderWallMm:cg.headerWallMm}:{})});
+    if(branch&&fittingKind==="unreinforced_tee")warnings.push(`${seg.id}: unreinforced tee screening class; source weld/reinforcement geometry must be verified.`);
+    const q=seg.structuralSource,len=Math.hypot(...nodesM[sn].map((v,i)=>v-nodesM[en][i]));
+    const temperature=q?.installedTempC!==undefined&&q.operatingTempC!==undefined?q.operatingTempC-q.installedTempC:undefined;
+    const ti=q?.insulationThicknessMm,di=q?.insulationDensityKgM3,ro=seg.outerDiameterMm*.0005;
+    const insulationMassKgM=ti!==undefined&&di!==undefined?di*Math.PI*((ro+ti*.001)**2-ro**2):undefined;
+    const sourceMass=q&&sourceWeights.get(q.sourceComponentId),sourceLen=q&&sourceLengths.get(q.sourceComponentId);
+    const componentDryMassKg=sourceMass!==undefined&&sourceLen&&sourceLen>0?sourceMass*len/sourceLen:undefined;
+    const corrosionAllowanceMm=q?.corrosionAllowanceMm;
+    if(q&&temperature===undefined)warnings.push(`${seg.id}: source temperature pair absent; explicit review required.`);
+    if(q&&corrosionAllowanceMm!==undefined&&corrosionAllowanceMm>=seg.wallThicknessMm)throw Error(`Source corrosion allowance invalid for ${seg.id}.`);
+    if(q&&seg.componentClass!=="PIPE"&&componentDryMassKg===undefined)warnings.push(`${seg.id}: actual fitting dry mass absent; tube-equivalent mass is provisional.`);
+    elements.push({id:seg.id,startNode:sn,endNode:en,outerDiameterMm:seg.outerDiameterMm,wallThicknessMm:seg.wallThicknessMm,fittingKind,pressurePa:seg.operatingPressurePa,deltaTempC:deltaTempC??temperature??0,fluidDensityKgM3:seg.fluidDensityKgM3,...(q?{sourceComponentId:q.sourceComponentId,metalDensityKgM3:q.metalDensityKgM3,corrosionAllowanceMm,insulationMassKgM,componentDryMassKg}:{}),...(branch?{branchOdMm:cg.branchOdMm,branchWallMm:cg.branchWallMm,fittingHeaderOdMm:cg.headerOdMm,fittingHeaderWallMm:cg.headerWallMm}:{})});
   }
+  if(elements.some(e=>e.componentDryMassKg!==undefined))warnings.push("Source UXML WEIGHT in kg is interpreted as catalog dry mass and replaces tube metal mass once per component and is distributed by projected span length; fluid/insulation and inertia remain geometry-based screening approximations.");
   const transfer=mapPipeSourceRestraints(network,idToIdx),supports=transfer.supports;
   warnings.push(...transfer.warnings);
   if(isolatedNodeIds.length)warnings.push(`Excluded ${isolatedNodeIds.length} isolated source nodes from the analysis DOFs; source IDs retained for review.`);

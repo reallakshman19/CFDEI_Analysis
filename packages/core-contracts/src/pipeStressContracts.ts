@@ -26,6 +26,10 @@ export interface PipeStressElementSpec {
   deltaTempC: number;
   fluidDensityKgM3: number;
   insulationMassKgM?: number;
+  /** Exact dry component mass replaces its nominal tube metal mass only. */
+  componentDryMassKg?:number;
+  metalDensityKgM3?:number;
+  sourceComponentId?:string;
 }
 
 export type NonlinearPipeSupportSpec =
@@ -42,7 +46,7 @@ export interface OccasionalNodalForceSpec {
 
 export interface NonlinearPipeStressSpec {
   name?: string;
-  sourceBasis?:{networkId:string;segmentIds:string[];warnings:string[];reviewed:boolean;restraints?:Array<{sourceId:string;nodeId:string;kind:string;status:"mapped"|"provisional"|"held";reason:string}>;isolatedNodeIds?:string[]};
+  sourceBasis?:{networkId:string;segmentIds:string[];warnings:string[];reviewed:boolean;benchmarkScenario?:string;restraints?:Array<{sourceId:string;nodeId:string;kind:string;status:"mapped"|"provisional"|"held";reason:string}>;isolatedNodeIds?:string[]};
   rigidLinks?:Array<{id:string;masterNode:number;slaveNode:number}>;
   nodesM: Vec3[];
   elements: PipeStressElementSpec[];
@@ -117,6 +121,7 @@ export interface NonlinearPipeStressResult {
   supportReactions: PipeSupportReactionResult[];
   elementStresses: PipeElementStressResult[];
   opeDispM: Vec3[];
+  massSummary?:{dryMassKg:number;fluidMassKg:number;insulationMassKg:number;totalMassKg:number;weightN:number};
 }
 
 export interface PipeStressPort {

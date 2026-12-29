@@ -146,7 +146,9 @@ export function PipeStressModal({ open, pipeStressPort, savedSpec, unitSystem = 
 
   const shown = wasmRes ?? liveRes.result;
   const heldSourceCount=activeSpec.sourceBasis?.restraints?.filter(r=>r.status==="held").length??0;
-  const qualificationStatus=heldSourceCount?"PARTIAL_SOURCE_MODEL":activeSpec.sourceBasis?"REVIEWED_SCREENING_INPUTS":"SCREENING_ONLY";
+  const provisionalSourceCount=activeSpec.sourceBasis?.restraints?.filter(r=>r.status==="provisional").length??0;
+  const benchmarkScenario=activeSpec.sourceBasis?.benchmarkScenario;
+  const qualificationStatus=heldSourceCount?"PARTIAL_SOURCE_MODEL":benchmarkScenario?"PRIOR_AUDIT_BENCHMARK":provisionalSourceCount?"PROVISIONAL_SOURCE_MODEL":activeSpec.sourceBasis?"REVIEWED_SCREENING_INPUTS":"SCREENING_ONLY";
   const nozzleEval = useMemo(() => {
     if (!shown||customSpec) return null;
     const anc = shown.supportReactions.find((s) => s.opeStatus === "ANCHORED") ?? shown.supportReactions[0];
@@ -281,8 +283,8 @@ export function PipeStressModal({ open, pipeStressPort, savedSpec, unitSystem = 
                   <span className="font-semibold text-slate-200">
                     Nonlinear beam stress screen ({shown.dofCount} DOFs · Lifted Shoes: {shown.liftedSupportCountOpe} {wasmRes ? "· Rust WASM" : "· Live"})
                   </span>
-                  <span className={`rounded px-2 py-0.5 font-mono text-[11px] font-bold ${heldSourceCount?"bg-amber-950 text-amber-300":shown.passesB313 ? "bg-emerald-950 text-emerald-300" : "bg-rose-950 text-rose-300"}`}>
-                    {heldSourceCount?`PARTIAL MODEL · ${heldSourceCount} SOURCE RESTRAINTS HELD`:shown.passesB313 ? "WITHIN APPROX. SCREEN" : "EXCEEDS SCREEN / NOT CONVERGED"}
+                  <span className={`rounded px-2 py-0.5 font-mono text-[11px] font-bold ${(heldSourceCount||benchmarkScenario||provisionalSourceCount)?"bg-amber-950 text-amber-300":shown.passesB313 ? "bg-emerald-950 text-emerald-300" : "bg-rose-950 text-rose-300"}`}>
+                    {heldSourceCount?`PARTIAL MODEL · ${heldSourceCount} SOURCE RESTRAINTS HELD`:benchmarkScenario?"PRIOR AUDIT BENCHMARK · PROVISIONAL":provisionalSourceCount?"PROVISIONAL SOURCE MODEL":shown.passesB313 ? "WITHIN APPROX. SCREEN" : "EXCEEDS SCREEN / NOT CONVERGED"}
                   </span>
                 </div>
 
@@ -298,6 +300,7 @@ export function PipeStressModal({ open, pipeStressPort, savedSpec, unitSystem = 
                   <div>Max Disp: <span className="text-slate-200">{shown.maxOpeDispMm.toFixed(1)} mm</span></div>
                 </div>
 
+                {shown.massSummary&&<div className="font-mono rounded border border-slate-700 p-2 text-[10px]">Model weight {shown.massSummary.weightN.toFixed(2)} N · dry {shown.massSummary.dryMassKg.toFixed(3)} kg · fluid {shown.massSummary.fluidMassKg.toFixed(3)} kg · insulation {shown.massSummary.insulationMassKg.toFixed(3)} kg</div>}
                 <B313UtilizationChart elements={shown.elementStresses} />
                 <ColdVsHotModesSvg coldHz={shown.coldModesHz} hotHz={shown.hotOperatingModesHz} />
                 {nozzleEval && (

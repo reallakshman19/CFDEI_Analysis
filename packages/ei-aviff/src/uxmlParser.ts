@@ -1,3 +1,4 @@
+import {structuralSourceFromUxml} from "./uxmlStructuralSource";
 import type {
   PipingNodeKind,
   PipingNodeSpec,
@@ -170,6 +171,7 @@ function buildNetworkFromRawUxml(doc: ParsedUxmlDocument, fileName: string): Uxm
       fitInputBasis: "provisional",
       componentClass: cg.componentClass,
       componentGraphic: cg.componentGraphic,
+      structuralSource: structuralSourceFromUxml(comp,doc.units),
     });
     if(sourceSpanId){const group=bySourceSpan.get(sourceSpanId)??[];group.push(segments.at(-1)!);bySourceSpan.set(sourceSpanId,group);}
   };
