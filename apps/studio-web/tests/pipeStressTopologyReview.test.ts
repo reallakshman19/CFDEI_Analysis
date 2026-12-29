@@ -1,6 +1,6 @@
 import {readFileSync} from "node:fs";
 import {describe,it,expect} from "vitest";
-import {projectReviewedVisualMarkers,reviewNetworkForPipeStress,type PipeStressReviewInput,type PipingNetworkSpec} from "@g3d/core-contracts";
+import {projectReviewedVisualMarkers,reviewNetworkForPipeStress,type PipeStressReviewInput} from "@g3d/core-contracts";
 import {parseUxmlToPipingNetwork} from "@g3d/ei-aviff";
 describe("source-backed visual marker topology projection",()=>{
   it("offers exactly eight actual WT01 support markers, never auto-applies",()=>{
