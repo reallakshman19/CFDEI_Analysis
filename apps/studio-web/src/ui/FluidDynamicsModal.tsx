@@ -12,12 +12,13 @@ import { AcousticPulsationChart, WaterHammerChart } from "./FluidDynamicsCharts"
 
 export interface FluidDynamicsModalProps {
   open: boolean;
+  initialTab?: "tmm"|"moc"|"beam"|"plug"|"forceSpectrum"|"pressureField";
   fluidEngine?: FluidDynamicsPort;
   onClose: () => void;
 }
 
-export function FluidDynamicsModal({ open, fluidEngine, onClose }: FluidDynamicsModalProps) {
-  const [tab, setTab] = useState<"tmm" | "moc" | "beam" | "plug" | "forceSpectrum" | "pressureField">("tmm");
+export function FluidDynamicsModal({ open, initialTab="tmm", fluidEngine, onClose }: FluidDynamicsModalProps) {
+  const [tab, setTab] = useState<"tmm" | "moc" | "beam" | "plug" | "forceSpectrum" | "pressureField">(initialTab);
 
   // Tab 1: 1D Acoustic Pulsation TMM (API 618 / BPF / Dead-Leg)
   const [tmmLenM, setTmmLenM] = useState(12.0);

@@ -15,6 +15,7 @@ import {
 
 export interface AcousticNetworkModalProps {
   open: boolean;
+  initialReviewedSource?:boolean;
   acousticPort?: AcousticNetworkPort;
   onPushForcesToPipeStress?: (spec: AcousticNetworkSpec, res: AcousticNetworkResult) => void;
   onClose: () => void;
@@ -110,7 +111,7 @@ function buildPresetNetwork(
   };
 }
 
-export function AcousticNetworkModal({ open, acousticPort, onPushForcesToPipeStress, onClose }: AcousticNetworkModalProps) {
+export function AcousticNetworkModal({ open, initialReviewedSource=false, acousticPort, onPushForcesToPipeStress, onClose }: AcousticNetworkModalProps) {
   const [preset, setPreset] = useState<NetworkPresetId>("looped_cooler_manifold");
   const [lineBar, setLineBar] = useState(40);
   const [soundMs, setSoundMs] = useState(410);
@@ -195,7 +196,7 @@ export function AcousticNetworkModal({ open, acousticPort, onPushForcesToPipeStr
         </div>
 
         <div className="grid grid-cols-1 gap-4 overflow-y-auto p-4 text-xs md:grid-cols-12">
-          <ReviewedBranchedAcousticPanel port={acousticPort}/>
+          <ReviewedBranchedAcousticPanel port={acousticPort} initiallyOpen={initialReviewedSource}/>
           <div className="space-y-2.5 md:col-span-5">
             <div className="text-[11px] font-semibold uppercase tracking-wider text-indigo-400">Branched Network Topology &amp; Snubbers</div>
             <select value={preset} onChange={(e) => { setPreset(e.target.value as NetworkPresetId); setWasmRes(null); }}

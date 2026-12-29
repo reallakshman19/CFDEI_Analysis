@@ -4,7 +4,7 @@ const example:AcousticNetworkSpec={fluidDensityKgM3:20,speedOfSoundMs:340,kinema
  nodes:[{id:"J",positionM:[0,0,0],bcKind:"internal"},{id:"X",positionM:[2,0,0],bcKind:"closed"},{id:"Y",positionM:[0,3,0],bcKind:"closed"},{id:"Z",positionM:[0,0,4],bcKind:"closed"}],
  pipes:[{id:"PX",startNode:0,endNode:1,innerDiameterMm:100,dampingFactor:.01},{id:"PY",startNode:0,endNode:2,innerDiameterMm:80,dampingFactor:.01},{id:"PZ",startNode:0,endNode:3,innerDiameterMm:60,dampingFactor:.01}],
  sources:[{nodeIndex:0,qReM3s:.001,qImM3s:.0003}],freqMinHz:1,freqMaxHz:90,numFreqSteps:20};
-export function ReviewedBranchedAcousticPanel({port}:{port?:AcousticNetworkPort}){
+export function ReviewedBranchedAcousticPanel({port,initiallyOpen=false}:{port?:AcousticNetworkPort;initiallyOpen?:boolean}){
  const [text,setText]=useState(""),[source,setSource]=useState(""),[freq,setFreq]=useState(""),[caps,setCaps]=useState(""),[review,setReview]=useState(false);
  const [result,setResult]=useState<ReviewedBranchedAcousticResult>(),[key,setKey]=useState(""),[error,setError]=useState("");
  const current=JSON.stringify({text,source,freq,caps,review}),active=current===key?result:undefined;
@@ -12,7 +12,7 @@ export function ReviewedBranchedAcousticPanel({port}:{port?:AcousticNetworkPort}
   if(!port?.solveReviewedBranchedAcoustic||!review||!source.trim()||!freq.trim())throw Error("Review the source geometry and coherent forcing first.");
   setResult(port.solveReviewedBranchedAcoustic({sourceId:source,network:JSON.parse(text),frequencyHz:Number(freq),reviewedPhysicalCapNodeIds:caps.split(",").map(x=>x.trim()).filter(Boolean),sourceReviewed:review}));setKey(current);
  }catch(e){setError(String(e));}}
- return <details className="rounded border border-indigo-700 p-2 md:col-span-12"><summary className="font-bold">Reviewed branched acoustic phasor source</summary>
+ return <details open={initiallyOpen||undefined} className="rounded border border-indigo-700 p-2 md:col-span-12"><summary className="font-bold">Reviewed branched acoustic phasor source</summary>
  <section aria-label="Reviewed branched acoustic source" className="space-y-2 mt-2">
  <p>Explicit pipe-only plane-wave source network, shared-frequency complex pressure and exact terminal cap pressure-force vectors. No generated structural supports, pressure envelope transfer, junction wall force or total stress.</p>
  <button type="button" className="rounded bg-slate-700 p-1" onClick={()=>{setText(JSON.stringify(example,null,2));setSource("Synthetic independently solvable 3D star");setFreq("17");setCaps("X,Y,Z");setReview(false);}}>Load explicit 3D star benchmark</button>

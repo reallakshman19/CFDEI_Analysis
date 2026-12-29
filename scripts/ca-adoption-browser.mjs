@@ -17,7 +17,13 @@ try{
  await page.getByRole("banner").getByRole("button",{name:"+ Blank",exact:true}).click();
  await page.getByText("Nodes: 1 · Segs: 0",{exact:true}).waitFor();
  await page.getByText("EI mechanism coverage · prototype",{exact:true}).click();
- const coverage=page.getByRole("region",{name:"EI mechanism coverage"});await coverage.getByText(/No overall EI compliance or safety PASS/).waitFor();await coverage.getByText("Mechanic"+"al excitation",{exact:true}).waitFor();await coverage.getByText("Integrated fatigue / mitigation",{exact:true}).waitFor();await shot("EI-mechanism-coverage-blank");evidence.mechanismCoverage=true;await page.getByText("EI mechanism coverage · prototype",{exact:true}).click();
+ const coverage=page.getByRole("region",{name:"EI mechanism coverage"});await coverage.getByText(/No overall EI compliance or safety PASS/).waitFor();await coverage.getByText("Mechanic"+"al excitation",{exact:true}).waitFor();await coverage.getByText("Integrated fatigue / mitigation",{exact:true}).waitFor();await shot("EI-mechanism-coverage-blank");evidence.mechanismCoverage=true;
+ const navChecks=[["Open force spectrum","Reviewed synchronous force spectrum"],["Open coherent acoustic source","Reviewed branched acoustic source"],["Open acoustic shell PSD","Uniform cylinder pressure PSD control"],["Open pressure vapor map","Reviewed absolute pressure vapor map"],["Open slug momentum source","Prescribed elbow plug momentum"],["Open SBC FE","Uniform local appendage FE"],["Open thermowell FE","Uniform local appendage FE"],["Open fatigue history","Reviewed signed fatigue history"]];
+ for(const [name,region] of navChecks){await coverage.getByRole("button",{name,exact:true}).click();const modal=page.getByRole("dialog");await modal.getByRole("region",{name:region,exact:true}).waitFor();await modal.getByRole("button",{name:"Close",exact:true}).click();await page.getByText("Nodes: 1 · Segs: 0",{exact:true}).waitFor();}
+ await coverage.getByRole("button",{name:"Review current model for harmonic FE",exact:true}).click();await page.getByRole("region",{name:"Pipe stress source review"}).waitFor();
+ await coverage.getByRole("button",{name:"Review current model for surge FE",exact:true}).click();await page.getByRole("region",{name:"Pipe stress source review"}).waitFor();
+ await page.getByRole("button",{name:/Export Network → B31.3 Pipe Stress/}).click();await page.getByText("EI mechanism coverage · prototype",{exact:true}).click();
+ evidence.eiControlNavigation={routes:10,blankModelPreserved:true};
  await page.getByRole("button",{name:"+ Route Here",exact:true}).click();
  await page.getByRole("button",{name:"X",exact:true}).click();
  await page.getByLabel("Quick length meters").fill("3.5");

@@ -21,6 +21,7 @@ import { connectExistingNodes, createBlankAivFivNetwork, extrudePipeRun } from "
 import { applyCanvasNodeMove, applyCanvasPipingDraw, applyCanvasQuickAction,canvasSourceProtected } from "./ui/piping/pipingCanvasActions";
 import { exportPipingUxmlDownload, importPipingDropFile } from "./ui/piping/pipingFileImporters";
 import type { SimulationActions } from "./ui/SimulateInspector";
+import type {EiPrototypeTool} from "./ui/piping/eiPrototypeControlCatalog";
 import type { StudioModalFlags } from "./ui/StudioEngineeringModals";
 import { buildMeshPreviewOverlay, buildModalOverlay, buildStaticViewportStyle, extractActiveScalarArray } from "./ui/studioHelpers";
 import { StudioRibbon, type StudioWorkspaceMode } from "./ui/StudioRibbon";
@@ -90,6 +91,7 @@ export function App({
   const [rightWidthPx, setRightWidthPx] = useState(296);
   const [diagnosticsOpen, setDiagnosticsOpen] = useState(false);
   const [modals, setModals] = useState<StudioModalFlags>(INITIAL_MODALS);
+  const [eiFocus,setEiFocus]=useState<EiPrototypeTool|null>(null);
   const [empiricalSeed, setEmpiricalSeed] = useState<EmpiricalHandoffSeed | null>(null);
   const [cfdSeed, setCfdSeed] = useState<OpenFoamCaseSpec | null>(null);
   const [eitProject, setEitProject] = useState<EitProjectData | null>(null);
@@ -124,7 +126,7 @@ export function App({
   const aivPaths = useMemo(() => (pipingEngine?.traceAivPaths ? pipingEngine.traceAivPaths(pipingNet) : []), [pipingEngine, pipingNet]);
   const schedules = useMemo(() => (pipingEngine?.listPipeSchedules ? pipingEngine.listPipeSchedules() : []), [pipingEngine]);
 
-  const setModal = (key: keyof StudioModalFlags, open: boolean) => { if (open && key !== "licences" && key !== "sketch") void onEnsureEngineeringPorts?.(); setModals((m) => ({ ...m, [key]: open })); };
+  const setModal = (key: keyof StudioModalFlags, open: boolean, focus?:EiPrototypeTool) => { if(open)setEiFocus(focus??null); if (open && key !== "licences" && key !== "sketch") void onEnsureEngineeringPorts?.(); setModals((m) => ({ ...m, [key]: open })); };
   const crossOriginIsolated = typeof globalThis.crossOriginIsolated === "boolean" && globalThis.crossOriginIsolated;
   const persistence = useMemo(() => new PersistenceClient({ getBaseDocument: () => useSceneStore.getState().document }), []);
 
@@ -323,7 +325,7 @@ export function App({
                   onDeleteNode={(id) => setSelectedNodeIds((ids) => ids.filter((x) => x !== id))}
                   onStudyChange={setStudy}
                   onSelectModeIndex={(idx) => { setActiveModeIndex(idx); if (activeMesh && activeModal) showModalMode(activeMesh, activeModal, idx); }}
-                  onSetPipingSel={setPipingSel} onSetPipingNet={setPipingNet} onNewBlankPiping={newBlankPiping}
+                  onSetPipingSel={setPipingSel} onSetPipingNet={setPipingNet} onNewBlankPiping={newBlankPiping} onOpenEiTool={tool=>{if(tool!=="review")setModal(tool==="branchedAcoustic"?"acousticNet":tool==="shellPsd"?"shellPsd":tool==="sbc"||tool==="thermowell"||tool==="fatigue"?"sbc":"fluid",true,tool);}}
                   onTriggerPcfImport={() => pcfInputRef.current?.click()} onTriggerEitImport={() => eitInputRef.current?.click()} onTriggerUxmlImport={() => uxmlInputRef.current?.click()} onTriggerJsonNetImport={() => jsonNetInputRef.current?.click()}
                   onPushPipingToStress={(review) => { const receipt = handoffEiNetworkToPipeStress(doc, pipingNet, review); setStatus(receipt.message); if (receipt.ok) setModal("pipeStress", true); }} onPushPriorPipingToStress={(p,s)=>{const receipt=handoffPriorColdMechanicalReference(doc,p,s);setStatus(receipt.message);if(receipt.ok)setModal("pipeStress",true);}}
                   onFitViewport={() => setTimeout(() => viewportRef.current?.fitToScene(), 50)}
@@ -422,7 +424,7 @@ export function App({
       <input ref={uxmlInputRef} type="file" accept=".uxml,.xml" className="hidden" onChange={(e) => { void handleImportFiles(e.target.files); e.target.value = ""; }} />
       <input ref={jsonNetInputRef} aria-label="Import piping network JSON" type="file" accept=".json" className="hidden" onChange={(e) => { void handleImportFiles(e.target.files); e.target.value = ""; }} />
       {Object.values(modals).some(Boolean) && (<Suspense fallback={null}><StudioEngineeringModals
-        flags={modals} doc={doc} seedFoamSpec={cfdSeed} study={study} activeMesh={activeMesh}
+        flags={modals} eiFocus={eiFocus} doc={doc} seedFoamSpec={cfdSeed} study={study} activeMesh={activeMesh}
         activeCadMesh={modals.openFoamDaemon ? (viewportRef.current?.getActiveCadMesh(primaryNodeId) ?? null) : null}
         pipingReport={pipingReport} staticFeaResult={activeResult} onCaptureViewport={() => viewportRef.current?.captureScreenshotDataUrl() ?? null}
         onChangeUnitSystem={(u) => commitEngineeringPatch(doc, { unitSystem: u }, `Unit System ${u}`)}

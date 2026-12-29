@@ -1,0 +1,16 @@
+import type {EiPrototypeMechanism} from "@g3d/core-contracts";
+export type EiPrototypeTool="review"|"forceSpectrum"|"branchedAcoustic"|"shellPsd"|"pressureField"|"plug"|"sbc"|"thermowell"|"fatigue";
+interface Control {id:string;method:string;reference:string;limit:string;tool:EiPrototypeTool;button:string;reviewModel?:boolean;}
+/** Source controls and independent reference quantities, not engineering approval of the user's model. */
+export const EI_PROTOTYPE_CONTROLS:Record<EiPrototypeMechanism,Control>={
+ FIT_FIV:{id:"CA-EI02",method:"3D laminar FVM / coherent Welch / beam FE",reference:"Transient Couette wall force; synthetic 8 m point-source root RMS 4.888747 MPa",limit:"Turbulent excitation and arbitrary local stress not qualified",tool:"forceSpectrum",button:"Open force spectrum",reviewModel:true},
+ FIP:{id:"CA-EI03",method:"Pipe-only acoustic admittance / beam FE",reference:"3D star 17, 33, 80 Hz cap phasors; reviewed straight closed-cap beam",limit:"Total branch wall force and multi-member response not qualified",tool:"branchedAcoustic",button:"Open coherent acoustic source",reviewModel:true},
+ AIV:{id:"CA-EI04",method:"Smooth shell FEA / uniform breathing PSD",reference:"Cylinder ±100 kPa membrane VM 4.4441 MPa; uniform pressure PSD",limit:"Local junction acoustic stress and weld fatigue not qualified",tool:"shellPsd",button:"Open acoustic shell PSD"},
+ MECHANICAL:{id:"CA-EI05",method:"Reviewed 3D straight beam complex harmonic FE",reference:"8 m wet/dry pipe coherent real/imag load and nominal root stress",limit:"Arbitrary machinery coupling / dynamic prestress held",tool:"review",button:"Review current model for harmonic FE"},
+ SURGE:{id:"CA-EI06",method:"Hydraulic MOC + axial transient FE",reference:"8 m physical closed cap; 200 kPa reflected increment, sampled tip 92.087 µm",limit:"Bends, complex network thrust, phase transition held",tool:"review",button:"Review current model for surge FE"},
+ CAV_FLASH:{id:"CA-EI07A",method:"Spatial absolute p vs vapor margin",reference:"Signed pressure datum cells; explicit vapor threshold and uncertainty",limit:"No phase-change, vapor fraction, erosion or fatigue prediction",tool:"pressureField",button:"Open pressure vapor map"},
+ MULTIPHASE_SLUG:{id:"CA-EI07B",method:"Prescribed plug momentum source (reduced-order)",reference:"90° horizontal bend 100 mm ID; full plug 44.429 N momentum magnitude",limit:"Total pressure force, slip, phase-change and structure held",tool:"plug",button:"Open slug momentum source"},
+ SBC:{id:"CA-EI08A",method:"Uniform wet/dry appendage beam FE",reference:"0.6 m uniform, 2 kg tip; wet 30.700689 Hz, root 18 N·m",limit:"Actual weld, brace and joint behavior not qualified",tool:"sbc",button:"Open SBC FE"},
+ THERMOWELL:{id:"CA-EI08B",method:"Uniform wet/dry appendage beam FE / frequency screen",reference:"Explicit external added mass and bore, continuous cantilever reference",limit:"Taper, PTC qualification and wake force not established",tool:"thermowell",button:"Open thermowell FE"},
+ FATIGUE:{id:"CA-EI09",method:"Signed history rainflow / explicit S-N Miner",reference:"Synthetic nested and reverse events: 30 cycles, D=0.0002064",limit:"Actual local stress source, curve selection and EI edition verification required",tool:"fatigue",button:"Open fatigue history"},
+};

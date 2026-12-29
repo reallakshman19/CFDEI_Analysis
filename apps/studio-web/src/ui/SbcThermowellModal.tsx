@@ -13,6 +13,7 @@ import { buildParametricSbcDocument, buildParametricThermowellDocument } from ".
 
 export interface SbcThermowellModalProps {
   open: boolean;
+  initialTab?: "sbc"|"thermowell"|"fatigue";
   dynamicsEngine?: DynamicsCheckPort;
   onClose: () => void;
   onBuild3dModel: (doc: Generic3dDocument, study: FeaStudySpec, label: string) => void;
@@ -71,8 +72,8 @@ function FrfSvgPlot({
   );
 }
 
-export function SbcThermowellModal({ open, dynamicsEngine, onClose, onBuild3dModel }: SbcThermowellModalProps) {
-  const [tab, setTab] = useState<"sbc" | "thermowell" | "fatigue">("sbc");
+export function SbcThermowellModal({ open, initialTab="sbc", dynamicsEngine, onClose, onBuild3dModel }: SbcThermowellModalProps) {
+  const [tab, setTab] = useState<"sbc" | "thermowell" | "fatigue">(initialTab);
 
   const [sbcIn, setSbcIn] = useState<SbcHarmonicInput>({
     branchOdMm: 60.3,
