@@ -88,7 +88,7 @@ export function PipingBrowserPanel(props: PipingBrowserPanelProps) {
       </div>
 
       <div className="flex-1 space-y-3 overflow-y-auto p-2">
-        {reviewOpen && props.onPushToPipeStress && <PipeStressReviewPanel key={JSON.stringify(network)} network={network} onTransfer={props.onPushToPipeStress} onSelect={onSelect} />}
+        {reviewOpen && props.onPushToPipeStress && <PipeStressReviewPanel key={network.id} network={network} onTransfer={props.onPushToPipeStress} onSelect={onSelect} />}
         <section className="space-y-1">
           <div className="px-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400">Nodes &amp; Discontinuities</div>
           {network.nodes.map((n) => {

@@ -31,10 +31,14 @@ import {
   type RawRecord,
 } from "./uxmlModel";
 
+import { preserveStructuralSource } from "./uxmlStructuralSource";
+import { forEachCoincidentPair } from "./uxmlSpatialPairs";
+
 const SNAP_MM = 0.5;
 
 function buildNetworkFromRawUxml(doc: ParsedUxmlDocument, fileName: string): UxmlParseResult {
   const diagnostics = extractDiagnostics(doc);
+  const snapRaw = SNAP_MM / (doc.unitScaleToM * 1000);
   const anchorById = new Map<string, { id: string; compId: string; role: string; pt: PointMm }>();
   for (const a of doc.anchors) {
     const pt = parsePointMm(a.point);
@@ -75,21 +79,17 @@ function buildNetworkFromRawUxml(doc: ParsedUxmlDocument, fileName: string): Uxm
     if (strVal(q.connectsTo) !== strVal(p.id)) diagnostics.push({ severity: "warning", code: "STRUCTURAL_ONE_WAY_PORT", recordId: strVal(p.id), message: "Reciprocal connectivity not confirmed; structural review required." });
     if (anchorById.has(aId) && anchorById.has(bId)) {
       const a = anchorById.get(aId)!.pt, b = anchorById.get(bId)!.pt;
-      if (Math.hypot(a.x-b.x,a.y-b.y,a.z-b.z)>SNAP_MM) diagnostics.push({ severity: "warning", code: "STRUCTURAL_PORT_OFFSET", recordId: strVal(p.id), message: "Connected ports have inconsistent coordinates; structural review required." });
+      if (Math.hypot(a.x-b.x,a.y-b.y,a.z-b.z)>snapRaw) diagnostics.push({ severity: "warning", code: "STRUCTURAL_PORT_OFFSET", recordId: strVal(p.id), message: "Connected ports have inconsistent coordinates; structural review required." });
       unite(aId, bId);
     }
   }
 
   const allAnchors = [...anchorById.values()];
-  for (let i = 0; i < allAnchors.length; i += 1) {
-    for (let j = i + 1; j < allAnchors.length; j += 1) {
-      const A = allAnchors[i], B = allAnchors[j];
-      if (Math.hypot(A.pt.x - B.pt.x, A.pt.y - B.pt.y, A.pt.z - B.pt.z) <= SNAP_MM) {
-        if (find(A.id) !== find(B.id) && A.compId !== B.compId) diagnostics.push({ severity: "warning", code: "STRUCTURAL_COINCIDENT_JOIN", recordId: A.id, message: `Graphical proximity join ${A.id} ↔ ${B.id} lacks proven reciprocal connection; structural review required.` });
-        unite(A.id, B.id);
-      }
-    }
-  }
+  forEachCoincidentPair(allAnchors.map(a=>a.pt),snapRaw,(i,j)=>{
+    const A=allAnchors[i],B=allAnchors[j];
+    if (find(A.id) !== find(B.id) && A.compId !== B.compId) diagnostics.push({ severity: "warning", code: "STRUCTURAL_COINCIDENT_JOIN", recordId: A.id, message: `Graphical proximity join ${A.id} ↔ ${B.id} lacks proven reciprocal connection; structural review required.` });
+    unite(A.id,B.id);
+  });
 
   const anchorsByRoot = new Map<string, string[]>();
   for (const id of anchorById.keys()) { const k=find(id); const a=anchorsByRoot.get(k)??[]; a.push(id); anchorsByRoot.set(k,a); }
@@ -224,7 +224,7 @@ function buildNetworkFromRawUxml(doc: ParsedUxmlDocument, fileName: string): Uxm
 
     const aAnchor = anchorById.get(startA)!;
     const bAnchor = anchorById.get(endA)!;
-    const totalMm = Math.hypot(bAnchor.pt.x - aAnchor.pt.x, bAnchor.pt.y - aAnchor.pt.y, bAnchor.pt.z - aAnchor.pt.z);
+    const totalMm = Math.hypot(bAnchor.pt.x - aAnchor.pt.x, bAnchor.pt.y - aAnchor.pt.y, bAnchor.pt.z - aAnchor.pt.z) * doc.unitScaleToM * 1000;
     const startNode = ensureNodeForAnchor(startA, mapUxmlComponentKind(cKind));
     const endNode = ensureNodeForAnchor(endA, mapUxmlComponentKind(cKind));
 
@@ -384,6 +384,7 @@ function buildNetworkFromRawUxml(doc: ParsedUxmlDocument, fileName: string): Uxm
       nodes,
       segments,
       uxmlMeta: meta,
+      structuralSource: preserveStructuralSource(doc),
     },
     meta,
   };

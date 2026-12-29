@@ -200,6 +200,7 @@ export interface PipingNetworkSpec {
   nodes: PipingNodeSpec[];
   segments: PipingSegmentSpec[];
   uxmlMeta?: import("./uxmlContracts").UxmlDocumentMeta;
+  structuralSource?: import("./pipeStressSourceEvidence").PipingStructuralSource;
 }
 
 export interface SegmentScreeningResult {

@@ -5,9 +5,13 @@ const {chromium}=await import(process.env.PLAYWRIGHT_MODULE||"playwright");
 const browser=await chromium.launch({headless:true,executablePath:process.env.CHROMIUM_PATH||undefined,args:["--no-sandbox","--disable-dev-shm-usage","--use-gl=angle","--use-angle=swiftshader","--enable-unsafe-swiftshader"]});
 const page=await browser.newPage({viewport:{width:1440,height:900}});
 const errors=[]; page.on("pageerror",e=>errors.push(String(e)));
+page.setDefaultTimeout(60000);
 try {
   await page.goto(process.env.PIPE_STRESS_BROWSER_URL||"http://localhost:5173/",{waitUntil:"domcontentloaded"});
-  await page.getByRole("button",{name:"Piping (EI)",exact:true}).click({timeout:30000});
+  // Wait for the packaged app's initial rendering and lazy port startup to settle before user navigation.
+  await page.waitForLoadState("networkidle",{timeout:90000});
+  await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+  await page.getByRole("button",{name:"Piping (EI)",exact:true}).click({timeout:90000});
   const exp=page.getByRole("button",{name:"Export Network → B31.3 Pipe Stress (V1.3)"});
   await exp.waitFor({timeout:30000});
   await page.locator('input[type=file][accept=".uxml,.xml"]').setInputFiles(resolve("apps/studio-web/tests/fixtures/uxml/WT01_C2.uxml"));
@@ -15,6 +19,16 @@ try {
   await exp.click(); const panel=page.getByRole("region",{name:"Pipe stress source review"});
   await panel.waitFor();
   await panel.getByRole("status").getByText(/HOLD/).waitFor();
+  await panel.getByText(/Original source engineering inventory/).click();
+  await panel.getByText(/Source SHA256: 1c0e054500db018a9daae0ae6b2bd31bb837131d436994ed80e4b70b1088d95c/).waitFor();
+  await panel.getByText(/Source elbow geometry · 4 reconciled \/ 0 held/).click();
+  assert(await panel.getByText(/R 250.000 mm · arc 392.699 mm/).count()===4);
+  await panel.getByRole("img",{name:"Reconciled physical tangent arc geometry only"}).waitFor();
+  await panel.getByLabel("Source arc preview").selectOption({index:1});
+  await panel.getByText(/Source physical fitting evidence/).click();
+  await panel.getByText(/Inlet 219.1×8.18 → outlet 168.3×7.11/).waitFor();
+  await panel.getByText(/nominal bore differs/).waitFor();
+  if(process.env.SCREENSHOT_DIR) await page.screenshot({path:resolve(process.env.SCREENSHOT_DIR,"wt01-arc-source-review.png")});
   assert(await panel.getByRole("button",{name:"Transfer reviewed model to solver"}).isDisabled());
   assert(await panel.getByText(/outside the member graph/).count()===8);
   await panel.getByRole("button",{name:"Select eligible"}).click();
@@ -58,4 +72,8 @@ try {
   if(process.env.SCREENSHOT_DIR) await page.screenshot({path:resolve(process.env.SCREENSHOT_DIR,"reviewed-cantilever-rust.png")});
   assert.deepEqual(errors,[]);
   console.log("PASS actual browser WT01 HOLD; reviewed authored beam transfers exact zero operating properties; real Rust worker candidate accepted; zero page errors.");
+} catch(e) {
+  console.error("Page errors:",errors);
+  if(process.env.SCREENSHOT_DIR) await page.screenshot({path:resolve(process.env.SCREENSHOT_DIR,"browser-failure.png"),timeout:10000}).catch(()=>{});
+  throw e;
 } finally {await browser.close();}
