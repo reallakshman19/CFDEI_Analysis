@@ -57,6 +57,7 @@ try{
  await page.getByRole("button",{name:/^3D Tee/}).first().click();
  const tee=page.getByRole("dialog",{name:/Vertical 2 3D Pipe-Tee/});
  await tee.waitFor();
+ await tee.getByRole("button",{name:"Pressure + Band Modes (V2.1)",exact:true}).click();
  await tee.getByRole("button",{name:"Solve 3D MITC4 Pressure + IIW Hot-Spots"}).click();
  await tee.getByText(/360° Weld-Toe IIW Hot-Spot/).waitFor({timeout:120000});
  assert(workers.some(w=>w.includes("multiPhysicsWorker")),workers);
