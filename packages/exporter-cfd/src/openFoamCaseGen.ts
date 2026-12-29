@@ -19,6 +19,7 @@ import { buildOpenFoamSystemFiles, foamHeader } from "./openFoamSystemDicts";
 import { computeMeshBoundsAndStl, type StlBounds } from "./stlWriter";
 import { packOpenFoamCaseToTar } from "./tarPacker";
 import {openFoamPatchNames} from "./openFoamPatchNames";
+import {bodyFittedElbowBlockMesh} from "./bodyFittedElbowBlockMesh";
 
 export function generateOpenFoamCaseBundle(
   spec: OpenFoamCaseSpec,
@@ -281,13 +282,27 @@ Prt             [0 0 0 0 0 0 0] 0.85;
     })
   );
 
+  let bodyFitCellCount:number|undefined;
+  if(spec.internalMeshMethod==="body_fitted_elbow"){
+    const body=bodyFittedElbowBlockMesh(spec);bodyFitCellCount=body.cells;
+    const block=files.find(f=>f.path==="system/blockMeshDict")!;block.content=body.content;
+    for(const name of ["system/snappyHexMeshDict","system/surfaceFeatureExtractDict"]) {const i=files.findIndex(f=>f.path===name);if(i>=0)files.splice(i,1);}
+    const run=files.find(f=>f.path==="Allrun")!;run.content=`#!/bin/sh
+cd "\${0%/*}" || exit 1
+blockMesh > log.blockMesh 2>&1 || exit 1
+checkMesh -allTopology -allGeometry > log.checkMesh 2>&1 || exit 1
+grep -F "Mesh OK" log.checkMesh || exit 1
+${spec.solver} > log.${spec.solver} 2>&1 || exit 1
+`;
+    files.push({path:"bodyFitReceipt.json",content:JSON.stringify({method:"PARAMETRIC_ELBOW_STRUCTURED_OGRID_CANDIDATE",cells:body.cells,analyticalVolumeM3:body.analyticalVolumeM3,notGeneralCadMesh:true},null,2)});
+  }
   const wakeMult = spec.enableWakeRefinement === false ? 1.0 : 1.35;
   const cellEstimate = Math.round(nx * ny * nz * (1 + 0.35 * wakeMult * Math.pow(2, refineLvl)));
   return {
     caseName: cleanName,
     stlFilename,
     reynoldsNumber: Number(re.toFixed(1)),
-    cellEstimate,
+    cellEstimate:bodyFitCellCount??cellEstimate,
     domainMin: domMin,
     domainMax: domMax,
     files,

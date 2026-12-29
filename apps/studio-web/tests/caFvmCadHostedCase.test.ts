@@ -12,4 +12,9 @@ it("exports actual 3D internal bend production deck for independent v2512 mesh/f
   const U=bundle.files.find(f=>f.path==="0/U")!.content;expect(U).toContain("pipeInterior_inlet");expect(U).toContain("pipeInterior_outlet");expect(U).toContain("pipeInterior_pipeWall");
   if(root){for(const f of bundle.files){const p=resolve(root,spec.caseName,f.path);mkdirSync(dirname(p),{recursive:true});writeFileSync(p,f.content);}writeFileSync(resolve(root,spec.caseName,"case-input.json"),JSON.stringify(spec,null,2));}
  }
+ for(const [section,radial,axial] of [[6,3,38],[8,4,54],[12,6,76]]){
+  const spec:OpenFoamCaseSpec={caseName:`bodyfit_elbow_${section}`,domainMode:"internal_pipe_bend",internalMeshMethod:"body_fitted_elbow",pipeIdMm:40,bendRadiusRatio:1.5,solver:"simpleFoam",turbulence:"laminar",inletVelocityMs:[.05,0,0],kinematicViscosityM2s:1e-5,fluidDensityKgM3:1000,baseCellCountX:axial,bodyFitSectionCells:section,bodyFitRadialCells:radial,boundaryLayerCount:0,maxIterations:1600};
+  const bundle=generateOpenFoamCaseBundle(spec);expect(bundle.files.some(f=>f.path==="system/snappyHexMeshDict")).toBe(false);expect(bundle.files.find(f=>f.path==="system/blockMeshDict")!.content).toContain("arc ");expect(bundle.files.find(f=>f.path==="bodyFitReceipt.json")).toBeDefined();
+  if(root){for(const f of bundle.files){const p=resolve(root,spec.caseName,f.path);mkdirSync(dirname(p),{recursive:true});writeFileSync(p,f.content);}writeFileSync(resolve(root,spec.caseName,"case-input.json"),JSON.stringify(spec,null,2));}
+ }
 });

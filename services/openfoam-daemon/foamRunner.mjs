@@ -258,7 +258,8 @@ export function runRealOpenFoamPipeline(job, bashrcPath, emit) {
     if (cancelled) return;
 
     setStage("checkMesh", "Auditing mesh quality with checkMesh");
-    const cmLog = await runShell("checkMesh", (line) => emit({ type: "log", line }));
+    const bodyFit=existsSync(join(job.caseDir,"bodyFitReceipt.json"));
+    const cmLog = await runShell(bodyFit?"checkMesh -allTopology -allGeometry":"checkMesh", (line) => emit({ type: "log", line }));
     const meshAudit=parseCheckMeshStdout(cmLog);emit({type:"checkMesh",audit:meshAudit});if(!meshAudit.passed)throw Error("Mesh quality gate failed; solve held.");
     if (cancelled) return;
 

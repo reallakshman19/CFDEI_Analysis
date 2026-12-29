@@ -144,15 +144,18 @@ jobs:
             set -e
             echo "$WM_PROJECT_VERSION" > solver-version.txt
             failed=0
-            for c in cad_elbow_*; do
+            for c in bodyfit_elbow_*; do
               cd "/cases/$c"
-              if surfaceCheck -checkSelfIntersection constant/triSurface/pipeInterior.stl > log.surfaceCheck 2>&1 && grep -F "Surface is closed" log.surfaceCheck && grep -F "Surface is not self-intersecting" log.surfaceCheck && blockMesh > log.blockMesh 2>&1 && snappyHexMesh -overwrite > log.snappyHexMesh 2>&1 && checkMesh -allTopology -allGeometry > log.checkMesh 2>&1 && grep -F "Mesh OK" log.checkMesh; then
+              if surfaceCheck -checkSelfIntersection constant/triSurface/pipeInterior.stl > log.surfaceCheck 2>&1 && grep -F "Surface is closed" log.surfaceCheck && grep -F "Surface is not self-intersecting" log.surfaceCheck && blockMesh > log.blockMesh 2>&1 && { test ! -f system/snappyHexMeshDict || snappyHexMesh -overwrite > log.snappyHexMesh 2>&1; } && checkMesh -allTopology -allGeometry > log.checkMesh 2>&1 && grep -F "Mesh OK" log.checkMesh; then
                 if simpleFoam > log.simpleFoam 2>&1 && postProcess -func writeCellCentres -latestTime > log.cellCentres 2>&1; then echo FLOW_EXECUTED > qualification-status.txt; else echo HOLD_FLOW > qualification-status.txt; failed=1; fi
               else echo HOLD_MESH > qualification-status.txt; failed=1; fi
               cd /cases
             done
             exit "$failed"
           '
+      - name: Independent 3D mesh volume and signed mass balance
+        if: always()
+        run: python3 scripts/verify_ca_bodyfit_elbow.py cad-fvm-evidence
       - uses: actions/upload-artifact@v4
         if: always()
         with:

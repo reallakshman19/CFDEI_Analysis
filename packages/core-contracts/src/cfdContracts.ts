@@ -45,6 +45,10 @@ export interface OpenFoamCaseSpec {
   deadLegLengthM?: number;
   /** Bend centerline radius ratio R / D_id for internal_pipe_bend (default 1.5). */
   bendRadiusRatio?: number;
+  /** Explicit body-fitted structured O-grid for the parametric 90-degree elbow; snappy remains default. */
+  internalMeshMethod?: "snappy"|"body_fitted_elbow";
+  bodyFitSectionCells?: number;
+  bodyFitRadialCells?: number;
   /** Speed of sound (m/s) for acoustic quarter-wave target metadata. */
   speedOfSoundMs?: number;
   /** Reference analytical target (Hz) from Becht/EI dead-leg 0.4d quarter-wave correlation. */

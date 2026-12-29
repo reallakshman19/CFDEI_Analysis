@@ -66,3 +66,4 @@ export {solveAcousticPhasorAtFrequencyTs,deriveReviewedClosedCapHarmonicForces,t
 export {solveStraightPipeHarmonicCandidate,type StraightPipeHarmonicLoad,type StraightPipeHarmonicSettings} from "./straightPipeHarmonicCandidate";
 export {createSurgePressureHistoryReceipt,solveSurgePressureHistoryTs,deriveClosedCapSurgeHistory,type SurgePressureHistoryReceipt,type SurgeClosedCapReview} from "./surgeClosedCapCandidate";
 export {CoherentPipeStressClient} from "./coherentPipeStressClient";
+export {solveSurgeAxialTransientCandidate,type SurgeAxialTransientSettings} from "./surgeAxialTransientCandidate";
