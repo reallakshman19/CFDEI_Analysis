@@ -17,6 +17,10 @@ export function validatePipeStressSpec(s: NonlinearPipeStressSpec): void {
     ids.add(e.id);
     if (!idx(e.startNode) || !idx(e.endNode) || e.startNode === e.endNode) fail("invalid member endpoints: " + e.id);
     if (Math.hypot(...s.nodesM[e.startNode].map((x, i) => x - s.nodesM[e.endNode][i])) < 1e-6) fail("zero length: " + e.id);
+    if(e.physicalArc){const a=e.physicalArc;
+      if(e.fittingKind!=="welding_elbow"||!v3(a.centerM)||!v3(a.normal)||!n(a.sweepRad)||Math.abs(a.sweepRad)<1e-9||Math.abs(a.sweepRad)>Math.PI+1e-8||![a.inPlaneFlexibility,a.outOfPlaneFlexibility,a.torsionFlexibility,a.sifInPlane,a.sifOutOfPlane].every(pos))fail("invalid explicit physical arc: "+e.id);
+      if(s.seismicAccelG?.some(x=>x!==0))fail("physical arc inertia loading not yet qualified.");
+    }
     adjacency[e.startNode].push(e.endNode); adjacency[e.endNode].push(e.startNode);
     if (!pos(e.outerDiameterMm) || !pos(e.wallThicknessMm) || e.wallThicknessMm * 2 >= e.outerDiameterMm ||
       !nonneg(e.corrosionAllowanceMm ?? 0) || (e.corrosionAllowanceMm ?? 0) >= e.wallThicknessMm ||

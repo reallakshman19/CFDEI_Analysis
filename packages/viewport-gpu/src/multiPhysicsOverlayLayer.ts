@@ -129,6 +129,18 @@ export class MultiPhysicsOverlayLayer {
       const hA = hotPts[el.startNode], hB = hotPts[el.endNode];
       if (!cA || !cB || !hA || !hB) return;
 
+      // Physical arc cold geometry is exact. Do not fake an interior deformed chord:
+      // accepted end translations only until validated station-displacement recovery exists.
+      if(el.physicalArc){
+        const a=el.physicalArc, center=new THREE.Vector3(...a.centerM), axis=new THREE.Vector3(...a.normal).normalize(), radial=cA.clone().sub(center);
+        const points=Array.from({length:33},(_,i)=>radial.clone().applyAxisAngle(axis,a.sweepRad*i/32).add(center));
+        this.pipeStressGroup.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(points),ghostMat.clone()));
+        for(const p of [hA,hB]){
+          const marker=new THREE.Mesh(new THREE.SphereGeometry(Math.max(.01,el.outerDiameterMm*.00015),8,6),new THREE.MeshStandardMaterial({color:0x38bdf8}));
+          marker.position.copy(p);this.pipeStressGroup.add(marker);
+        }
+        return;
+      }
       // Cold undeformed ghost centerline
       const ghostGeo = new THREE.BufferGeometry().setFromPoints([cA, cB]);
       this.pipeStressGroup.add(new THREE.Line(ghostGeo, ghostMat.clone()));

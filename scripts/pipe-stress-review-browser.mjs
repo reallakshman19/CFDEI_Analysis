@@ -38,6 +38,15 @@ try {
   await panel.getByText(/Applied 8 visual marker exclusions/).waitFor();
   assert(await panel.getByText(/outside the member graph/).count()===0);
   assert(await panel.getByRole("button",{name:"Transfer reviewed model to solver"}).isDisabled());
+  await panel.getByText(/TopoFix · physical arc projection/).click();
+  await panel.getByRole("button",{name:"Select eligible arcs"}).click();
+  await panel.getByRole("button",{name:"Preview selected arcs"}).click();
+  await panel.getByText(/Arc preview: 40 structural nodes; 38 members/).waitFor();
+  await panel.getByRole("button",{name:"Apply arc projection"}).click();
+  await panel.getByText(/Applied 4 exact arc projections/).waitFor();
+  assert(await panel.getByRole("button",{name:"Transfer reviewed model to solver"}).isDisabled());
+  if(process.env.SCREENSHOT_DIR) await page.screenshot({path:resolve(process.env.SCREENSHOT_DIR,"wt01-physical-arc-projection.png")});
+  await panel.getByRole("button",{name:"Undo arc projection"}).click();
   await page.getByText(/Nodes: 44 · Segs: 34/).waitFor();
   if(process.env.SCREENSHOT_DIR) await page.screenshot({path:resolve(process.env.SCREENSHOT_DIR,"wt01-source-projection.png")});
   await panel.getByRole("button",{name:"Undo projection"}).click();

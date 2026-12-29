@@ -8,6 +8,7 @@ import type {
   PipeSupportReactionResult,
   Vec3,
 } from "@g3d/core-contracts";
+import { preparePhysicalArc, physicalArcSectionWrenches } from "./pipeStressPhysicalArc";
 import { advancePipePath, frictionReturn, type Slip2 } from "./pipeStressContactHistory";
 import { validatePipeStressSpec } from "./pipeStressValidation";
 import { parseCaesarCiiText } from "./caesarCiiParser";
@@ -53,10 +54,11 @@ export function solveNonlinearPipeStressTs(spec: NonlinearPipeStressSpec): Nonli
     const zMod = ((Math.PI / 4) * (ro ** 4 - riEff ** 4)) / ro;
     const jTors = 2 * iBend;
 
-    const factors = computeB313FactorsTs(
+    let factors = computeB313FactorsTs(
       el.fittingKind, el.outerDiameterMm, el.wallThicknessMm,
       el.bendRadiusM, el.padThicknessMm, el.pressurePa, eMod, el.branchOdMm, el.branchWallMm
     );
+    if(el.physicalArc) factors={...factors,flexibilityK:Math.max(el.physicalArc.inPlaneFlexibility,el.physicalArc.outOfPlaneFlexibility),sifInPlaneIi:el.physicalArc.sifInPlane,sifOutPlaneIo:el.physicalArc.sifOutOfPlane};
     const ei = (eMod * iBend) / factors.flexibilityK;
     const ea = eMod * aMetal, gj = gMod * jTors;
     const mR = ri / ro, m2 = mR * mR, om2 = (1 + m2) ** 2;
@@ -64,7 +66,7 @@ export function solveNonlinearPipeStressTs(spec: NonlinearPipeStressSpec): Nonli
     const phi = (12 * ei) / Math.max(1e-18, kappa * gMod * aMetal * len * len);
     const den = 1 + phi, l2 = len * len, l3 = l2 * len;
 
-    const kl = new Float64Array(144);
+    let kl:Float64Array = new Float64Array(144);
     const setK = (r: number, c: number, v: number) => { kl[r * 12 + c] = v; kl[c * 12 + r] = v; };
     const ka = ea / len, kt = gj / len;
     setK(0, 0, ka); setK(6, 6, ka); setK(0, 6, -ka);
@@ -88,18 +90,20 @@ export function solveNonlinearPipeStressTs(spec: NonlinearPipeStressSpec): Nonli
 
     const wY = -mPerM * G_ACCEL;
     const wx = wY * r3[0][1], wy = wY * r3[1][1], wz = wY * r3[2][1];
-    const fGravLoc = Float64Array.from([
+    let fGravLoc:Float64Array = Float64Array.from([
       0.5 * wx * len, 0.5 * wy * len, 0.5 * wz * len, 0, -wz * l2 / 12, wy * l2 / 12,
       0.5 * wx * len, 0.5 * wy * len, 0.5 * wz * len, 0, wz * l2 / 12, -wy * l2 / 12,
     ]);
     const fThAx = ea * spec.thermalAlphaPerK * el.deltaTempC;
-    const fThermLoc = Float64Array.from([-fThAx, 0, 0, 0, 0, 0, fThAx, 0, 0, 0, 0, 0]);
+    let fThermLoc:Float64Array = Float64Array.from([-fThAx, 0, 0, 0, 0, 0, fThAx, 0, 0, 0, 0, 0]);
     const fPAx = el.pressurePa * aFluid * (1 - 2 * nu);
-    const fPressLoc = Float64Array.from([-fPAx, 0, 0, 0, 0, 0, fPAx, 0, 0, 0, 0, 0]);
+    let fPressLoc:Float64Array = Float64Array.from([-fPAx, 0, 0, 0, 0, 0, fPAx, 0, 0, 0, 0, 0]);
 
+    const physical=el.physicalArc?preparePhysicalArc(spec.nodesM[el.startNode],spec.nodesM[el.endNode],el.physicalArc,od,tNom,eMod,gMod,[0,wY,0],spec.thermalAlphaPerK*el.deltaTempC,fPAx/ea,r3):null;
+    if(physical){kl=physical.kl;fGravLoc=physical.gravity;fThermLoc=physical.thermal;fPressLoc=physical.pressure;}
     return {
-      el, r3, aMetal, zMod, od, tEff, factors, kl,
-      kg: rotate12x12Ts(kl, r3), mg: rotate12x12Ts(ml, r3),
+      el, r3, aMetal, zMod, od, tEff, factors, kl, physical, gravity:[0,wY,0] as Vec3,
+      kg: physical?.kg??rotate12x12Ts(kl, r3), mg: rotate12x12Ts(ml, r3),
       fGravLoc, fGravG: toGlobal12Ts(fGravLoc, r3), fThermLoc, fThermG: toGlobal12Ts(fThermLoc, r3),
       fPressLoc, fPressG: toGlobal12Ts(fPressLoc, r3),
     };
@@ -276,8 +280,9 @@ export function solveNonlinearPipeStressTs(spec: NonlinearPipeStressSpec): Nonli
     return { sc, u: sol.u, sol, f };
   });
   const nModes = spec.numModes ?? 4;
-  const coldModesHz = extractLowestPipeModesTs(dofCount, fixedMask, sus.Kt, MBase, nModes);
-  const hotOperatingModesHz = extractLowestPipeModesTs(dofCount, fixedMask, ope.Kt, MBase, nModes);
+  const modalHeld=prepared.some(p=>p.physical!==null);
+  const coldModesHz = modalHeld?[]:extractLowestPipeModesTs(dofCount, fixedMask, sus.Kt, MBase, nModes);
+  const hotOperatingModesHz = modalHeld?[]:extractLowestPipeModesTs(dofCount, fixedMask, ope.Kt, MBase, nModes);
 
   const elemLocalF = (pe: (typeof prepared)[number], u: Float64Array, th: boolean, pr: boolean): Float64Array => {
     const ug = new Float64Array(12);
@@ -335,20 +340,23 @@ export function solveNonlinearPipeStressTs(spec: NonlinearPipeStressSpec): Nonli
       return Math.hypot(sp + fax / pe.aMetal / 1e6 + sb, 2 * st);
     };
 
-    const susMpa = Math.max(evalEnd(flS, 0, spMpa, false), evalEnd(flS, 6, spMpa, false));
-    const occMpa = Math.max(evalEnd(flC, 0, spMpa, false), evalEnd(flC, 6, spMpa, false));
-    let expMpa = Math.max(evalEnd(dfE, 0, 0, true), evalEnd(dfE, 6, 0, true));
+    const peak=(fl:Float64Array,sp:number,isExp:boolean)=>pe.el.physicalArc
+      ? Math.max(...physicalArcSectionWrenches(spec.nodesM[pe.el.startNode],pe.el.physicalArc,fl,pe.r3,isExp?[0,0,0]:pe.gravity).map(v=>evalEnd(v,0,sp,isExp)))
+      : Math.max(evalEnd(fl,0,sp,isExp),evalEnd(fl,6,sp,isExp));
+    const susMpa=peak(flS,spMpa,false),occMpa=peak(flC,spMpa,false);
+    let expMpa=peak(dfE,0,true);
     for (const {sc, u} of extra) {
       const fx = elemLocalF(pe, u, false, true);
       for (let k = 0; k < 12; k++) fx[k] -= sc * pe.fThermLoc[k];
       const a = Float64Array.from(fx, (v, k) => v - flS[k]), b = Float64Array.from(fx, (v, k) => flO[k] - v);
-      expMpa = Math.max(expMpa, evalEnd(a, 0, 0, true), evalEnd(a, 6, 0, true), evalEnd(b, 0, 0, true), evalEnd(b, 6, 0, true));
+      expMpa=Math.max(expMpa,peak(a,0,true),peak(b,0,true));
     }
     const saAllow = fCyc * (1.25 * scMpa + 0.25 * shMpa) + (spec.useLiberalAllowable !== false ? fCyc * Math.max(0, shMpa - susMpa) : 0);
 
     const rS = susMpa / shMpa, rE = expMpa / saAllow, rO = occMpa / occAllow;
     maxSusR = Math.max(maxSusR, rS); maxExpR = Math.max(maxExpR, rE); maxOccR = Math.max(maxOccR, rO);
     return {
+      physicalLengthM: pe.physical?.lengthM, stressRecoveryBasis: pe.physical ? "PHYSICAL_ARC_129_STATION_DIAGNOSTIC_NOT_CERTIFIED" : undefined,
       elementId: pe.el.id, fittingKind: pe.el.fittingKind, flexibilityK: pe.factors.flexibilityK, sifIi: ii, sifIo: io,
       susStressMpa: susMpa, susAllowableMpa: shMpa, susRatio: rS,
       expStressMpa: expMpa, expAllowableMpa: saAllow, expRatio: rE,
@@ -378,6 +386,7 @@ export function solveNonlinearPipeStressTs(spec: NonlinearPipeStressSpec): Nonli
   }
 
   return {
+    modalStatus: modalHeld?"HOLD: physical arc consistent mass/modal qualification pending":undefined,
     caseResults, caseHistory, dofCount, susConverged: sus.converged, opeConverged: ope.converged, occConverged: occ.converged,
     maxSusRatio: maxSusR, maxExpRatio: maxExpR, maxOccRatio: maxOccR,
     passesB313: sus.converged && ope.converged && occ.converged && maxSusR <= 1 && maxExpR <= 1 && maxOccR <= 1,

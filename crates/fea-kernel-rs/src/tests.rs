@@ -1969,7 +1969,7 @@ fn nonlinear_pipe_propped_cantilever_coulomb_thermal_drag_matches_exact_analytic
         elements: vec![PipeStressElementSpec {
             id: "RUN_1".into(), start_node: 0, end_node: 1,
             outer_diameter_mm: 219.1, wall_thickness_mm: 8.18, corrosion_allowance_mm: None,
-            fitting_kind: PipeFittingKind::Straight, bend_radius_m: None, pad_thickness_mm: None, branch_od_mm: None, branch_wall_mm: None,
+            fitting_kind: PipeFittingKind::Straight, bend_radius_m: None, physical_arc: None, pad_thickness_mm: None, branch_od_mm: None, branch_wall_mm: None,
             pressure_pa: 0.0, delta_temp_c: 200.0, fluid_density_kg_m3: 1000.0, insulation_mass_kg_m: Some(0.0),
         }],
         supports: vec![
@@ -2013,9 +2013,9 @@ fn thermal_vertical_riser_lifts_pipe_off_rack_shoe_and_drops_operating_natural_f
     let out = solve_nonlinear_pipe_stress(&NonlinearPipeStressConfig {
         nodes_m: vec![[0.0, 0.0, 0.0], [4.0, 0.0, 0.0], [8.0, 0.0, 0.0], [8.0, -3.0, 0.0]],
         elements: vec![
-            PipeStressElementSpec { id: "E1".into(), start_node: 0, end_node: 1, outer_diameter_mm: 219.1, wall_thickness_mm: 8.18, corrosion_allowance_mm: None, fitting_kind: PipeFittingKind::Straight, bend_radius_m: None, pad_thickness_mm: None, branch_od_mm: None, branch_wall_mm: None, pressure_pa: 2e6, delta_temp_c: 180.0, fluid_density_kg_m3: 800.0, insulation_mass_kg_m: Some(4.0) },
-            PipeStressElementSpec { id: "E2".into(), start_node: 1, end_node: 2, outer_diameter_mm: 219.1, wall_thickness_mm: 8.18, corrosion_allowance_mm: None, fitting_kind: PipeFittingKind::WeldingElbow, bend_radius_m: Some(0.305), pad_thickness_mm: None, branch_od_mm: None, branch_wall_mm: None, pressure_pa: 2e6, delta_temp_c: 180.0, fluid_density_kg_m3: 800.0, insulation_mass_kg_m: Some(4.0) },
-            PipeStressElementSpec { id: "E3".into(), start_node: 2, end_node: 3, outer_diameter_mm: 219.1, wall_thickness_mm: 8.18, corrosion_allowance_mm: None, fitting_kind: PipeFittingKind::Straight, bend_radius_m: None, pad_thickness_mm: None, branch_od_mm: None, branch_wall_mm: None, pressure_pa: 2e6, delta_temp_c: 180.0, fluid_density_kg_m3: 800.0, insulation_mass_kg_m: Some(4.0) },
+            PipeStressElementSpec { id: "E1".into(), start_node: 0, end_node: 1, outer_diameter_mm: 219.1, wall_thickness_mm: 8.18, corrosion_allowance_mm: None, fitting_kind: PipeFittingKind::Straight, bend_radius_m: None, physical_arc: None, pad_thickness_mm: None, branch_od_mm: None, branch_wall_mm: None, pressure_pa: 2e6, delta_temp_c: 180.0, fluid_density_kg_m3: 800.0, insulation_mass_kg_m: Some(4.0) },
+            PipeStressElementSpec { id: "E2".into(), start_node: 1, end_node: 2, outer_diameter_mm: 219.1, wall_thickness_mm: 8.18, corrosion_allowance_mm: None, fitting_kind: PipeFittingKind::WeldingElbow, bend_radius_m: Some(0.305), physical_arc: None, pad_thickness_mm: None, branch_od_mm: None, branch_wall_mm: None, pressure_pa: 2e6, delta_temp_c: 180.0, fluid_density_kg_m3: 800.0, insulation_mass_kg_m: Some(4.0) },
+            PipeStressElementSpec { id: "E3".into(), start_node: 2, end_node: 3, outer_diameter_mm: 219.1, wall_thickness_mm: 8.18, corrosion_allowance_mm: None, fitting_kind: PipeFittingKind::Straight, bend_radius_m: None, physical_arc: None, pad_thickness_mm: None, branch_od_mm: None, branch_wall_mm: None, pressure_pa: 2e6, delta_temp_c: 180.0, fluid_density_kg_m3: 800.0, insulation_mass_kg_m: Some(4.0) },
         ],
         supports: vec![
             NonlinearPipeSupport::Anchor { node_index: 0 },
@@ -2058,7 +2058,7 @@ fn bilateral_guide_gap_deadband_remains_free_below_gap_and_engages_above() {
         elements: vec![PipeStressElementSpec {
             id: "C1".into(), start_node: 0, end_node: 1,
             outer_diameter_mm: 168.3, wall_thickness_mm: 7.11, corrosion_allowance_mm: None,
-            fitting_kind: PipeFittingKind::Straight, bend_radius_m: None, pad_thickness_mm: None, branch_od_mm: None, branch_wall_mm: None,
+            fitting_kind: PipeFittingKind::Straight, bend_radius_m: None, physical_arc: None, pad_thickness_mm: None, branch_od_mm: None, branch_wall_mm: None,
             pressure_pa: 0.0, delta_temp_c: 0.0, fluid_density_kg_m3: 0.0, insulation_mass_kg_m: Some(0.0),
         }],
         supports: vec![
@@ -2298,8 +2298,8 @@ fn asme_b31j_branch_flexibility_multi_thermal_and_6dof_anchor_moments() {
     let make_ps = |extras: Option<Vec<f64>>| solve_nonlinear_pipe_stress(&NonlinearPipeStressConfig {
         nodes_m: vec![[0.0, 0.0, 0.0], [4.0, 0.0, 0.0], [4.0, 0.0, 3.0]],
         elements: vec![
-            PipeStressElementSpec { id: "L1".into(), start_node: 0, end_node: 1, outer_diameter_mm: 219.1, wall_thickness_mm: 8.18, corrosion_allowance_mm: None, fitting_kind: PipeFittingKind::WeldingElbow, bend_radius_m: Some(0.305), pad_thickness_mm: None, branch_od_mm: None, branch_wall_mm: None, pressure_pa: 2e6, delta_temp_c: 180.0, fluid_density_kg_m3: 800.0, insulation_mass_kg_m: Some(4.0) },
-            PipeStressElementSpec { id: "L2".into(), start_node: 1, end_node: 2, outer_diameter_mm: 219.1, wall_thickness_mm: 8.18, corrosion_allowance_mm: None, fitting_kind: PipeFittingKind::Straight, bend_radius_m: None, pad_thickness_mm: None, branch_od_mm: None, branch_wall_mm: None, pressure_pa: 2e6, delta_temp_c: 180.0, fluid_density_kg_m3: 800.0, insulation_mass_kg_m: Some(4.0) },
+            PipeStressElementSpec { id: "L1".into(), start_node: 0, end_node: 1, outer_diameter_mm: 219.1, wall_thickness_mm: 8.18, corrosion_allowance_mm: None, fitting_kind: PipeFittingKind::WeldingElbow, bend_radius_m: Some(0.305), physical_arc: None, pad_thickness_mm: None, branch_od_mm: None, branch_wall_mm: None, pressure_pa: 2e6, delta_temp_c: 180.0, fluid_density_kg_m3: 800.0, insulation_mass_kg_m: Some(4.0) },
+            PipeStressElementSpec { id: "L2".into(), start_node: 1, end_node: 2, outer_diameter_mm: 219.1, wall_thickness_mm: 8.18, corrosion_allowance_mm: None, fitting_kind: PipeFittingKind::Straight, bend_radius_m: None, physical_arc: None, pad_thickness_mm: None, branch_od_mm: None, branch_wall_mm: None, pressure_pa: 2e6, delta_temp_c: 180.0, fluid_density_kg_m3: 800.0, insulation_mass_kg_m: Some(4.0) },
         ],
         supports: vec![NonlinearPipeSupport::Anchor { node_index: 0 }, NonlinearPipeSupport::Anchor { node_index: 2 }],
         occasional_forces: vec![],
@@ -2322,7 +2322,7 @@ fn nonlinear_pipe_gravity_fixed_end_recovery_independent_oracle() {
         nodes_m: vec![[0.0,0.0,0.0],[8.0,0.0,0.0]],
         elements: vec![PipeStressElementSpec {
             id:"oracle".into(), start_node:0, end_node:1, outer_diameter_mm:219.1, wall_thickness_mm:8.18,
-            corrosion_allowance_mm:None, fitting_kind:PipeFittingKind::Straight, bend_radius_m:None, pad_thickness_mm:None,
+            corrosion_allowance_mm:None, fitting_kind:PipeFittingKind::Straight, bend_radius_m:None, physical_arc: None, pad_thickness_mm:None,
             branch_od_mm:None, branch_wall_mm:None, pressure_pa:0.0, delta_temp_c:0.0, fluid_density_kg_m3:0.0, insulation_mass_kg_m:Some(0.0)
         }],
         supports: vec![NonlinearPipeSupport::Anchor {node_index:0}], occasional_forces:vec![],
@@ -2342,4 +2342,24 @@ fn nonlinear_pipe_gravity_fixed_end_recovery_independent_oracle() {
     let fixed=solve_nonlinear_pipe_stress(&cfg).unwrap();
     assert!((fixed.element_stresses[0].sus_stress_mpa-w*64.0/12.0/z/1e6).abs()<1e-8);
     assert!(!fixed.passes_b313);
+}
+
+#[test]
+fn nonlinear_pipe_physical_arc_assembly_gravity_and_temperature() {
+    use crate::pipe_stress_nl::PipePhysicalArc;
+    let out=solve_nonlinear_pipe_stress(&NonlinearPipeStressConfig{
+      nodes_m:vec![[1.,0.,0.],[0.,1.,0.]],
+      elements:vec![PipeStressElementSpec{id:"native-arc".into(),start_node:0,end_node:1,outer_diameter_mm:219.1,wall_thickness_mm:8.18,corrosion_allowance_mm:None,
+        fitting_kind:PipeFittingKind::WeldingElbow,bend_radius_m:Some(1.),physical_arc:Some(PipePhysicalArc{center_m:[0.;3],normal:[0.,0.,1.],sweep_rad:std::f64::consts::PI/2.,in_plane_flexibility:1.,out_of_plane_flexibility:1.,torsion_flexibility:1.,sif_in_plane:1.,sif_out_of_plane:1.}),pad_thickness_mm:None,branch_od_mm:None,branch_wall_mm:None,
+        pressure_pa:0.,delta_temp_c:100.,fluid_density_kg_m3:0.,insulation_mass_kg_m:Some(0.)}],
+      supports:vec![NonlinearPipeSupport::Anchor{node_index:0}],occasional_forces:vec![],youngs_modulus_pa:200e9,poissons_ratio:0.3,metal_density_kg_m3:7850.,thermal_alpha_per_k:12e-6,allowable_sc_pa:138e6,allowable_sh_pa:138e6,cyclic_factor_f:Some(1.),use_liberal_allowable:false,num_modes:Some(2),seismic_accel_g:None,extra_thermal_scale_cases:None
+    }).unwrap();
+    let ro=0.2191_f64/2.0;let ri=ro-0.00818;let pi=std::f64::consts::PI;
+    let area=pi*(ro*ro-ri*ri);let z=pi/4.0*(ro.powi(4)-ri.powi(4))/ro;let w=7850.*area*9.80665;let l=pi/2.;let m=w*(l-1.);
+    assert!((out.case_results[0].support_reactions[0].force_n[1]-w*l).abs()<1e-5);
+    assert!((out.case_results[0].support_reactions[0].moment_nm[2]+m).abs()<1e-5);
+    assert!((out.case_results[1].node_dofs[1][0]-out.case_results[0].node_dofs[1][0]+0.0012).abs()<1e-10);
+    assert!((out.case_results[1].node_dofs[1][1]-out.case_results[0].node_dofs[1][1]-0.0012).abs()<1e-10);
+    assert!((out.element_stresses[0].sus_stress_mpa-(w*l/area+m/z)/1e6).abs()<1e-5);
+    assert!(out.cold_modes_hz.is_empty()&&out.modal_status.is_some());
 }

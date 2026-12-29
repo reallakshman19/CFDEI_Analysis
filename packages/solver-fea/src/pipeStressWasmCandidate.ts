@@ -14,6 +14,7 @@ export async function solvePipeStressWasmCandidate(spec: NonlinearPipeStressSpec
         corrosion_allowance_mm: e.corrosionAllowanceMm ?? null, fitting_kind: e.fittingKind,
         bend_radius_m: e.bendRadiusM ?? null, pad_thickness_mm: e.padThicknessMm ?? null,
         branch_od_mm: e.branchOdMm ?? null, branch_wall_mm: e.branchWallMm ?? null,
+        physical_arc:e.physicalArc?{center_m:e.physicalArc.centerM,normal:e.physicalArc.normal,sweep_rad:e.physicalArc.sweepRad,in_plane_flexibility:e.physicalArc.inPlaneFlexibility,out_of_plane_flexibility:e.physicalArc.outOfPlaneFlexibility,torsion_flexibility:e.physicalArc.torsionFlexibility,sif_in_plane:e.physicalArc.sifInPlane,sif_out_of_plane:e.physicalArc.sifOutOfPlane}:null,
         pressure_pa: e.pressurePa, delta_temp_c: e.deltaTempC,
         fluid_density_kg_m3: e.fluidDensityKgM3, insulation_mass_kg_m: e.insulationMassKgM ?? 0,
       })),
@@ -33,6 +34,7 @@ export async function solvePipeStressWasmCandidate(spec: NonlinearPipeStressSpec
     });
     if (!raw.sus_converged || !raw.ope_converged || !raw.occ_converged) throw new Error("Pipe stress HOLD: WASM did not converge all required cases.");
     return {
+      modalStatus:raw.modal_status??undefined,
       caseResults: (raw.case_results ?? []).map((r: any)=>({caseId:r.case_id,nodeDofs:r.node_dofs,supportReactions:r.support_reactions.map((q:any)=>({supportIndex:q.support_index,nodeIndex:q.node_index,status:q.status,forceN:q.force_n,momentNm:q.moment_nm})),memberEndForces:r.member_end_forces.map((q:any)=>({elementId:q.element_id,localEndForces:q.local_end_forces})),equilibrium:{forceN:r.equilibrium.force_n,momentNm:r.equilibrium.moment_nm,forceRelative:r.equilibrium.force_relative,momentRelative:r.equilibrium.moment_relative}})),
       caseHistory: (raw.case_history ?? []).map((s: Record<string,unknown>)=>({caseId:s.case_id as string, fraction:s.fraction as number, accepted:Boolean(s.accepted), residual:s.residual as number|null, iterations:s.iterations as number, reason:(s.reason??undefined) as string|undefined})),
       dofCount: raw.dof_count, susConverged: Boolean(raw.sus_converged), opeConverged: Boolean(raw.ope_converged),
@@ -47,6 +49,7 @@ export async function solvePipeStressWasmCandidate(spec: NonlinearPipeStressSpec
         opeFrictionN: r.ope_friction_n as number, opeDispMm: r.ope_disp_mm as Vec3,
       })),
       elementStresses: (raw.element_stresses ?? []).map((e: Record<string, unknown>) => ({
+        physicalLengthM:(e.physical_length_m??undefined) as number|undefined,stressRecoveryBasis:(e.stress_recovery_basis??undefined) as string|undefined,
         elementId: e.element_id as string, fittingKind: e.fitting_kind as PipeFittingKind,
         flexibilityK: e.flexibility_k as number, sifIi: e.sif_ii as number, sifIo: e.sif_io as number,
         susStressMpa: e.sus_stress_mpa as number, susAllowableMpa: e.sus_allowable_mpa as number, susRatio: e.sus_ratio as number,

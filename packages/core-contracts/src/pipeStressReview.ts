@@ -1,5 +1,6 @@
-import type { NonlinearPipeStressSpec, NonlinearPipeSupportSpec, PipeStressElementSpec } from "./pipeStressContracts";
+import type { NonlinearPipeStressSpec, NonlinearPipeSupportSpec, PipeStressElementSpec, PipeStressPhysicalArc } from "./pipeStressContracts";
 import type { Vec3 } from "./math3d";
+import { projectReviewedArcs } from "./pipeStressArcProjection";
 import { projectReviewedVisualMarkers } from "./pipeStressTopologyReview";
 import type { PipingNetworkSpec, PipingSupportRecordSpec } from "./pipingContracts";
 
@@ -15,6 +16,8 @@ export interface PipeStressReviewInput {
   /** Exact source restraint ID. A record's law is reviewed individually, never by node type. */
   supportsByRecord: Record<string, NonlinearPipeSupportSpec>;
   excludedVisualMarkerProposalIds?: string[];
+  selectedArcProjectionIds?:string[];
+  arcFactorsByComponent?: Record<string,Pick<PipeStressPhysicalArc,"inPlaneFlexibility"|"outOfPlaneFlexibility"|"torsionFlexibility"|"sifInPlane"|"sifOutOfPlane">>;
 }
 export interface PipeStressReviewIssue {
   code: string; entity: "node" | "segment" | "support" | "model"; id: string; message: string;
@@ -34,12 +37,14 @@ const vec = (v: unknown): v is Vec3 => Array.isArray(v) && v.length === 3 && v.e
 export function reviewNetworkForPipeStress(network: PipingNetworkSpec, review?: PipeStressReviewInput): PipeStressReview {
   const original=network;
   const projection=projectReviewedVisualMarkers(original,review?.excludedVisualMarkerProposalIds);
-  network=projection.network;
+  const arcProjection=projectReviewedArcs(projection.network,review?.selectedArcProjectionIds);
+  network=arcProjection.network;
   const originalIndex=new Map(original.nodes.map((n,i)=>[n.id,i]));
   const issues: PipeStressReviewIssue[] = [];
   const add = (code: string, entity: PipeStressReviewIssue["entity"], id: string, message: string) => issues.push({ code, entity, id, message });
   for(const id of projection.rejectedIds) add("STALE_PROJECTION","model",id,"Selected topology proposal is no longer eligible; no exclusions applied.");
-  for (const d of network.uxmlMeta?.diagnostics ?? []) if (d.code.startsWith("STRUCTURAL_") || ["DANGLING_PORT", "UNRESOLVED_SUPPORT", "VISUAL_CORNER_ONLY"].includes(d.code))
+  for(const id of arcProjection.rejectedIds) add("STALE_ARC_PROJECTION","model",id,"Selected arc is no longer eligible; no arc projection applied.");
+  for (const d of network.uxmlMeta?.diagnostics ?? []) if ((d.code.startsWith("STRUCTURAL_") || ["DANGLING_PORT", "UNRESOLVED_SUPPORT", "VISUAL_CORNER_ONLY"].includes(d.code))&&!(d.code==="VISUAL_CORNER_ONLY"&&arcProjection.applied.some(a=>a.geometry.componentId===d.recordId)))
     add("SOURCE_TOPOLOGY", "model", d.recordId ?? network.id, d.message);
   if (network.uxmlMeta?.profile === "XML-ELBOW-TOPOLOGY") add("SOURCE_TOPOLOGY", "model", network.id, "Legacy graphical elbow topology is not a source-authoritative structural model.");
   const idx = new Map<string, number>();
@@ -63,13 +68,22 @@ export function reviewNetworkForPipeStress(network: PipingNetworkSpec, review?: 
     degree[startNode]++; degree[endNode]++;
     adjacency[startNode].push(endNode); adjacency[endNode].push(startNode);
     if (Math.hypot(...nodesM[startNode].map((v, j) => v - nodesM[endNode][j])) < 1e-6) add("ZERO_LENGTH", "segment", seg.id, "Zero-length physical member.");
-    if ((seg.componentClass ?? "PIPE") !== "PIPE") add("FITTING_MECHANICS", "segment", seg.id, "Physical fitting stiffness, mass and ports not represented by reviewed straight-beam method.");
+    const arc=arcProjection.applied.find(a=>a.arcSegmentId===seg.id);const factors=arc?review?.arcFactorsByComponent?.[arc.geometry.componentId]:undefined;
+    let physicalArc:PipeStressPhysicalArc|undefined;
+    if(arc){
+      if(!factors||![factors.inPlaneFlexibility,factors.outOfPlaneFlexibility,factors.torsionFlexibility,factors.sifInPlane,factors.sifOutOfPlane].every(positive)) add("ARC_FACTORS","segment",seg.id,"Explicit directional flexibility and SIF review required; no code factors inferred.");
+      else{
+        const g=arc.geometry, r=g.startM.map((v,i)=>v-g.centerM[i]), s=g.endM.map((v,i)=>v-g.centerM[i]);
+        const n:Vec3=[r[1]*s[2]-r[2]*s[1],r[2]*s[0]-r[0]*s[2],r[0]*s[1]-r[1]*s[0]],len=Math.hypot(...n);
+        physicalArc={centerM:g.centerM,normal:n.map(x=>x/len) as Vec3,sweepRad:g.angleRad,...factors};
+      }
+    }else if ((seg.componentClass ?? "PIPE") !== "PIPE") add("FITTING_MECHANICS", "segment", seg.id, "Physical fitting stiffness, mass and ports not represented by current reviewed methods.");
     if (!positive(seg.outerDiameterMm) || !positive(seg.wallThicknessMm) || 2 * seg.wallThicknessMm >= seg.outerDiameterMm) add("SECTION", "segment", seg.id, "Invalid pipe annulus.");
     const op = review?.operatingBySegment[seg.id];
     if (!op || !nonnegative(op.pressurePa) || !number(op.deltaTempC) || !nonnegative(op.fluidDensityKgM3) || !nonnegative(op.insulationMassKgM) || !nonnegative(op.corrosionAllowanceMm) || op.corrosionAllowanceMm >= seg.wallThicknessMm) {
       add("OPERATING_REVIEW", "segment", seg.id, "Review pressure, ΔT, fluid density, insulation and corrosion explicitly.");
     } else {
-      elements.push({ id: seg.id, startNode, endNode, fittingKind: "straight", outerDiameterMm: seg.outerDiameterMm, wallThicknessMm: seg.wallThicknessMm, ...op });
+      elements.push({ id: seg.id, startNode, endNode, fittingKind: physicalArc?"welding_elbow":"straight", physicalArc, outerDiameterMm: seg.outerDiameterMm, wallThicknessMm: seg.wallThicknessMm, ...op });
     }
   }
   const supportRecordIds: string[] = [], supports: NonlinearPipeSupportSpec[] = [];
@@ -108,7 +122,7 @@ export function reviewNetworkForPipeStress(network: PipingNetworkSpec, review?: 
   if (!m || !positive(m.youngsModulusPa) || !number(m.poissonsRatio) || m.poissonsRatio < 0 || m.poissonsRatio >= 0.5 ||
       !positive(m.metalDensityKgM3) || !number(m.thermalAlphaPerK) || !positive(m.allowableScPa) || !positive(m.allowableShPa) ||
       !positive(m.cyclicFactorF) || typeof m.useLiberalAllowable !== "boolean") add("MATERIAL_REVIEW", "model", network.id, "Review uniform material, allowables, cyclic factor and liberal allowable basis explicitly.");
-  const spec = issues.length === 0 && m ? { name: network.name, reviewedSource: { networkId: network.id, nodeIds: network.nodes.map(n => n.id), supportRecordIds, excludedVisualMarkerIds: projection.excludedIds }, nodesM, elements, supports, occasionalForces: [], ...m, numModes: 4 } : null;
+  const spec = issues.length === 0 && m ? { name: network.name, reviewedSource: { networkId: network.id, nodeIds: network.nodes.map(n => n.id), supportRecordIds, excludedVisualMarkerIds: projection.excludedIds, reviewedArcProjectionIds:arcProjection.applied.map(p=>p.id) }, nodesM, elements, supports, occasionalForces: [], ...m, numModes: 4 } : null;
   return { issues, spec, nodeIds: network.nodes.map(n => n.id), supportRecordIds };
 }
 

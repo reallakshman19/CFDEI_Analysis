@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo } from "react";
 import { PipeStressArcPreview } from "./PipeStressArcPreview";
-import { reviewNetworkForPipeStress, projectReviewedVisualMarkers, reviewSourceArcs, reviewSourceFittings, type PipeStressReviewInput, type PipingNetworkSpec, type NonlinearPipeSupportSpec, type Vec3 } from "@g3d/core-contracts";
+import { reviewNetworkForPipeStress, projectReviewedVisualMarkers, reviewSourceArcs, reviewSourceFittings, projectReviewedArcs, type PipeStressReviewInput, type PipingNetworkSpec, type NonlinearPipeSupportSpec, type Vec3 } from "@g3d/core-contracts";
 type Props = { network: PipingNetworkSpec; onTransfer: (r: PipeStressReviewInput) => void; onSelect: (kind: "node" | "segment", id: string) => void };
 const materialFields = [
   ["youngsModulusPa", "Young's modulus (Pa)"], ["poissonsRatio", "Poisson ratio"],
@@ -15,9 +15,15 @@ export function PipeStressReviewPanel({ network, onTransfer, onSelect }: Props) 
   const [fields, setFields] = useState<Record<string, string>>({});
   const [liberal, setLiberal] = useState("");
   const [accepted, setAccepted] = useState(false);
+  const [arcSelected,setArcSelected]=useState<string[]>([]),[arcPreview,setArcPreview]=useState<string[]|null>(null),[arcApplied,setArcApplied]=useState<string[]>([]);
   const [selected,setSelected]=useState<string[]>([]),[preview,setPreview]=useState<string[]|null>(null),[applied,setApplied]=useState<string[]>([]);
-  useEffect(()=>{setFields({});setLiberal("");setAccepted(false);setSelected([]);setPreview(null);setApplied([]);},[network]);
+  useEffect(()=>{setFields({});setLiberal("");setAccepted(false);setSelected([]);setPreview(null);setApplied([]);setArcSelected([]);setArcPreview(null);setArcApplied([]);},[network]);
   const topology=useMemo(()=>projectReviewedVisualMarkers(network),[network]);
+  const markerWorking=useMemo(()=>projectReviewedVisualMarkers(network,applied).network,[network,applied]);
+  const arcOptions=useMemo(()=>projectReviewedArcs(markerWorking),[markerWorking]);
+  const previewArc=arcPreview?projectReviewedArcs(markerWorking,arcPreview):null;
+  const arcWorking=useMemo(()=>projectReviewedArcs(markerWorking,arcApplied),[markerWorking,arcApplied]);
+  const arcFactorKeys=["inPlaneFlexibility","outOfPlaneFlexibility","torsionFlexibility","sifInPlane","sifOutOfPlane"] as const;
   const arcReview=useMemo(()=>network.structuralSource?reviewSourceArcs(network.structuralSource):null,[network]);
   const fittings=useMemo(()=>network.structuralSource?reviewSourceFittings(network.structuralSource):[],[network]);
   const previewed=preview ? projectReviewedVisualMarkers(network,preview) : null;
@@ -25,7 +31,7 @@ export function PipeStressReviewPanel({ network, onTransfer, onSelect }: Props) 
   const input = (key: string, label: string, placeholder?: string) => <label key={key} className="block text-slate-300">{label}<input aria-label={label + " " + key} type="number" step="any" value={fields[key] ?? ""} placeholder={placeholder} onChange={e => { setAccepted(false); setFields(f => ({ ...f, [key]: e.target.value })); }} className="block w-full border border-slate-600 rounded bg-slate-950 p-1" /></label>;
   const material = Object.fromEntries(materialFields.map(([k]) => [k, val("m:" + k)])) as unknown as PipeStressReviewInput["material"];
   material.useLiberalAllowable = liberal === "yes";
-  const operatingBySegment = Object.fromEntries(network.segments.map(seg => [seg.id, Object.fromEntries(operatingFields.map(([k]) => [k, val(seg.id + ":" + k)]))])) as PipeStressReviewInput["operatingBySegment"];
+  const operatingBySegment = Object.fromEntries(arcWorking.network.segments.map(seg => [seg.id, Object.fromEntries(operatingFields.map(([k]) => [k, val(seg.id + ":" + k)]))])) as PipeStressReviewInput["operatingBySegment"];
   const supportsByRecord: Record<string, NonlinearPipeSupportSpec> = {};
   const records = network.nodes.flatMap((n, nodeIndex) => (n.supports ?? []).map(s => ({ n, nodeIndex, s })));
   for (const { s, nodeIndex } of records) {
@@ -37,7 +43,8 @@ export function PipeStressReviewPanel({ network, onTransfer, onSelect }: Props) 
     else if (f === "LINESTOP" || f === "LIMITSTOP") supportsByRecord[k] = { kind: "limit_stop", nodeIndex, posGapM: gapM, negGapM: fields[k + ":negative"]?.trim() ? val(k + ":negative") / 1000 : undefined, direction, stiffnessNm };
     else if (["SPRING", "SPRINGCAN", "SPRINGHANGER"].includes(f)) supportsByRecord[k] = { kind: "spring_hanger", nodeIndex, coldLoadN: val(k + ":cold"), springRateNm: val(k + ":rate") };
   }
-  const review = { material, operatingBySegment, supportsByRecord, excludedVisualMarkerProposalIds:applied };
+  const arcFactorsByComponent=Object.fromEntries(arcWorking.applied.map(p=>[p.geometry.componentId,Object.fromEntries(arcFactorKeys.map(k=>[k,val(p.id+":"+k)]))])) as PipeStressReviewInput["arcFactorsByComponent"];
+  const review = { material, operatingBySegment, supportsByRecord, excludedVisualMarkerProposalIds:applied,selectedArcProjectionIds:arcApplied,arcFactorsByComponent };
   const result = reviewNetworkForPipeStress(network, review);
   return <section aria-label="Pipe stress source review" className="space-y-2 rounded border border-amber-700 p-2">
     <h3 className="font-semibold text-amber-200">B31.3 candidate · Review source model</h3>
@@ -50,6 +57,14 @@ export function PipeStressReviewPanel({ network, onTransfer, onSelect }: Props) 
       <PipeStressArcPreview arcs={arcReview.arcs} onFocus={a=>{const s=network.segments.find(s=>s.sourceBinding?.componentId===a.previousComponentId);if(s)onSelect("segment",s.id);}}/>
       <ul className="max-h-36 overflow-auto">{arcReview.arcs.map(a=><li key={a.componentId}>R {(a.radiusM*1000).toFixed(3)} mm · arc {(a.arcLengthM*1000).toFixed(3)} mm · trims {(a.previousTrimM*1000).toFixed(3)} / {(a.nextTrimM*1000).toFixed(3)} mm · {a.componentId}</li>)}
       {arcReview.issues.map((a,i)=><li key={i} className="text-rose-300">{a.componentId}: {a.reason}</li>)}</ul>
+    </details>}
+    {arcOptions.proposals.length>0&&<details><summary>TopoFix · physical arc projection ({arcOptions.proposals.length} eligible)</summary>
+      <p>Replace each selected visual corner in the structural copy with its exact source tangent arc; original model remains unchanged.</p>
+      {arcOptions.proposals.map(p=><label key={p.id} className="block"><input type="checkbox" checked={arcSelected.includes(p.id)} onChange={e=>{setArcSelected(a=>e.target.checked?[...a,p.id]:a.filter(x=>x!==p.id));setArcPreview(null);setAccepted(false);}}/> {p.geometry.componentId}</label>)}
+      <button type="button" onClick={()=>{setArcSelected(arcOptions.proposals.map(p=>p.id));setArcPreview(null);}}>Select eligible arcs</button> <button type="button" disabled={!arcSelected.length} onClick={()=>setArcPreview([...arcSelected])}>Preview selected arcs</button>
+      {previewArc&&<div role="status">Arc preview: {previewArc.network.nodes.length} structural nodes; {previewArc.network.segments.length} members. <button type="button" disabled={!!previewArc.rejectedIds.length} onClick={()=>{setArcApplied(arcPreview!);setArcPreview(null);setAccepted(false);}}>Apply arc projection</button></div>}
+      {arcApplied.length>0&&<div>Applied {arcApplied.length} exact arc projections. <button type="button" onClick={()=>{setArcApplied([]);setAccepted(false);}}>Undo arc projection</button></div>}
+      {arcWorking.applied.map(p=><details key={p.id}><summary>Review physical factors · {p.geometry.componentId}</summary>{arcFactorKeys.map(k=>input(p.id+":"+k,k))}</details>)}
     </details>}
     {fittings.length>0&&<details><summary>Source physical fitting evidence ({fittings.length} · mechanics HOLD)</summary><div className="max-h-48 overflow-auto">{fittings.map(q=><div key={q.componentId} className="border-b border-slate-700 p-1">
       <strong>{q.componentKind} · {q.componentId}</strong><div>{q.lengthsMm?.map(x=>x.toFixed(3)).join(" / ")} mm {q.dryMassKg!==undefined?`· dry mass ${q.dryMassKg} kg`:""}</div><div>{q.startOdMm!==undefined?`Inlet ${q.startOdMm}×${q.startWallMm}`:""} {q.endOdMm!==undefined?`→ outlet ${q.endOdMm}×${q.endWallMm}`:""} {q.branchOdMm!==undefined?`branch ${q.branchOdMm}×${q.branchWallMm}`:""}</div>
@@ -75,7 +90,7 @@ export function PipeStressReviewPanel({ network, onTransfer, onSelect }: Props) 
     <details><summary>Reviewed material / allowable basis</summary>{materialFields.map(([k, label]) => input("m:" + k, label))}
       <label>Liberal allowable <select value={liberal} onChange={e => { setAccepted(false); setLiberal(e.target.value); }}><option value="">Select explicitly</option><option value="no">No</option><option value="yes">Yes</option></select></label>
     </details>
-    <details><summary>Reviewed operating conditions ({network.segments.length})</summary>{network.segments.map(seg => {
+    <details><summary>Reviewed operating conditions ({arcWorking.network.segments.length})</summary>{arcWorking.network.segments.map(seg => {
       const e=network.structuralSource?.operatingEvidence[seg.sourceBinding?.componentId??""];
       const sourceValues=e?{pressurePa:e.pressure1Pa,deltaTempC:e.temperature1C!==undefined&&e.installationTempC!==undefined?e.temperature1C-e.installationTempC:undefined,fluidDensityKgM3:e.fluidDensityKgM3,insulationMassKgM:e.insulationMassKgM,corrosionAllowanceMm:e.corrosionAllowanceMm}:undefined;
       return <details key={seg.id}><summary>{seg.label}</summary>

@@ -249,6 +249,7 @@ export function PipeStressModal({ open, pipeStressPort, savedSpec, unitSystem = 
               </div>
             )}
 
+            {shown && activeSpec.elements.some(e=>e.physicalArc) && <p className="text-amber-200">Physical arcs: exact cold centerline and accepted hot endpoint translations only; interior deformed arc shape not evaluated.</p>}
             {shown && onDisplayInViewport && (
               <div className="space-y-1">
                 <button type="button" onClick={() => onDisplayInViewport(activeSpec, shown, deformScale, true)}
@@ -299,7 +300,7 @@ export function PipeStressModal({ open, pipeStressPort, savedSpec, unitSystem = 
                 </details>}
                 {shown.caseResults?.length ? <PipeStressCaseTable spec={activeSpec} cases={shown.caseResults} stresses={shown.elementStresses}/> : null}
                 <B313UtilizationChart elements={shown.elementStresses} />
-                <ColdVsHotModesSvg coldHz={shown.coldModesHz} hotHz={shown.hotOperatingModesHz} />
+                {shown.modalStatus?<div role="status" className="text-amber-200">{shown.modalStatus}</div>:<ColdVsHotModesSvg coldHz={shown.coldModesHz} hotHz={shown.hotOperatingModesHz} />}
                 {nozzleEval && (
                   <div className={`rounded border p-2 font-mono text-[10px] ${nozzleEval.passes ? "border-emerald-800 bg-emerald-950/30 text-emerald-200" : "border-rose-800 bg-rose-950/40 text-rose-200"}`}>
                     <div className="mb-1 flex items-center justify-between gap-2">

@@ -4,6 +4,7 @@ use faer::sparse::{SparseColMat, Triplet};
 use faer::{Col, Mat, Side};
 use serde::{Deserialize, Serialize};
 use std::f64::consts::PI;
+use crate::pipe_physical_member::{physical_member_candidate, PhysicalMemberConfig, PhysicalPathSpec};
 
 const G_ACCEL: f64 = 9.80665;
 
@@ -19,6 +20,8 @@ pub enum PipeFittingKind {
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
+pub struct PipePhysicalArc {pub center_m:[f64;3],pub normal:[f64;3],pub sweep_rad:f64,pub in_plane_flexibility:f64,pub out_of_plane_flexibility:f64,pub torsion_flexibility:f64,pub sif_in_plane:f64,pub sif_out_of_plane:f64}
+#[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct PipeStressElementSpec {
     pub id: String,
     pub start_node: usize,
@@ -33,6 +36,8 @@ pub struct PipeStressElementSpec {
     /// Bend radius R_b (m) for WeldingElbow (e.g. 1.5 * NPS)
     #[serde(default)]
     pub bend_radius_m: Option<f64>,
+    #[serde(default)]
+    pub physical_arc: Option<PipePhysicalArc>,
     /// Reinforcing pad thickness t_e (mm) for ReinforcedTee
     #[serde(default)]
     pub pad_thickness_mm: Option<f64>,
@@ -179,6 +184,8 @@ pub struct PipeElementStressResult {
     pub occ_stress_mpa: f64,
     pub occ_allowable_mpa: f64,
     pub occ_ratio: f64,
+    pub physical_length_m: Option<f64>,
+    pub stress_recovery_basis: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -195,6 +202,7 @@ pub struct PipeCaseEquilibrium {pub force_n:[f64;3],pub moment_nm:[f64;3],pub fo
 pub struct PipeCaseResult {pub case_id:String,pub node_dofs:Vec<[f64;6]>,pub support_reactions:Vec<PipeCaseSupport>,pub member_end_forces:Vec<PipeCaseMember>,pub equilibrium:PipeCaseEquilibrium}
 #[derive(Debug, Clone, Serialize)]
 pub struct NonlinearPipeStressResult {
+    pub modal_status: Option<String>,
     pub case_results: Vec<PipeCaseResult>,
     pub case_history: Vec<PipeHistoryStep>,
     pub dof_count: usize,
@@ -405,6 +413,7 @@ struct PreparedPipeElem {
     od_m: f64,
     t_eff_m: f64,
     factors: B313FittingFactors,
+    physical_arc: Option<PipePhysicalArc>, physical_length: Option<f64>, gravity:[f64;3],
     k_loc: [[f64; 12]; 12],
     k_glob: [[f64; 12]; 12],
     m_glob: [[f64; 12]; 12],
@@ -440,10 +449,12 @@ fn build_prepared_elem(
     let nu = cfg.poissons_ratio;
     let g_mod = e_mod / (2.0 * (1.0 + nu));
 
-    let factors = asme_b31j_full_factors(
+    let mut factors = asme_b31j_full_factors(
         el.fitting_kind, el.outer_diameter_mm, el.wall_thickness_mm,
         el.branch_od_mm, el.branch_wall_mm, el.bend_radius_m, el.pad_thickness_mm, el.pressure_pa, e_mod,
     );
+    if let Some(a)=&el.physical_arc{factors.flexibility_k=a.in_plane_flexibility.max(a.out_of_plane_flexibility);factors.sif_in_plane_ii=a.sif_in_plane;factors.sif_out_plane_io=a.sif_out_of_plane;}
+
 
     let ei = (e_mod * i_bend) / factors.flexibility_k;
     let ea = e_mod * a_metal;
@@ -497,21 +508,32 @@ fn build_prepared_elem(
     let wx = dot3(w_glob, r3[0]);
     let wy = dot3(w_glob, r3[1]);
     let wz = dot3(w_glob, r3[2]);
-    let f_grav_loc = [
+    let mut f_grav_loc = [
         0.5 * wx * len, 0.5 * wy * len, 0.5 * wz * len, 0.0, -wz * l2 / 12.0, wy * l2 / 12.0,
         0.5 * wx * len, 0.5 * wy * len, 0.5 * wz * len, 0.0, wz * l2 / 12.0, -wy * l2 / 12.0,
     ];
-    let f_grav_glob = to_global_12(&f_grav_loc, &r3);
+
 
     // Equivalent thermal expansion axial nodal forces: F_th = E*A*alpha*dT (pushes node 0 in -ex, node 1 in +ex)
     let f_th_ax = ea * cfg.thermal_alpha_per_k * el.delta_temp_c;
-    let f_therm_loc = [-f_th_ax, 0.0, 0.0, 0.0, 0.0, 0.0, f_th_ax, 0.0, 0.0, 0.0, 0.0, 0.0];
-    let f_therm_glob = to_global_12(&f_therm_loc, &r3);
+    let mut f_therm_loc = [-f_th_ax, 0.0, 0.0, 0.0, 0.0, 0.0, f_th_ax, 0.0, 0.0, 0.0, 0.0, 0.0];
+
 
     // Pressure axial Bourdon/Poisson elongation force: F_p = P * A_i * (1 - 2*nu)
     let f_p_ax = el.pressure_pa * a_fluid * (1.0 - 2.0 * nu);
-    let f_press_loc = [-f_p_ax, 0.0, 0.0, 0.0, 0.0, 0.0, f_p_ax, 0.0, 0.0, 0.0, 0.0, 0.0];
-    let f_press_glob = to_global_12(&f_press_loc, &r3);
+    let mut f_press_loc = [-f_p_ax, 0.0, 0.0, 0.0, 0.0, 0.0, f_p_ax, 0.0, 0.0, 0.0, 0.0, 0.0];
+    let mut physical_length=None;
+    let mut kg=rotate_12x12(&kl,&r3);
+    if let Some(a)=&el.physical_arc{
+      let config=|q:[f64;3],strain:f64|PhysicalMemberConfig{path:PhysicalPathSpec::Arc{start_m:cfg.nodes_m[el.start_node],end_m:cfg.nodes_m[el.end_node],center_m:a.center_m,normal:a.normal,sweep_rad:a.sweep_rad},od_m:od,wall_m:t_nom,end_od_m:None,end_wall_m:None,youngs_modulus_pa:e_mod,shear_modulus_pa:g_mod,in_plane_flexibility:a.in_plane_flexibility,out_of_plane_flexibility:a.out_of_plane_flexibility,torsion_flexibility:a.torsion_flexibility,uniform_load_n_per_m:q,uniform_axial_strain:strain};
+      let gravity=physical_member_candidate(&config(w_glob,0.0))?;
+      let thermal=physical_member_candidate(&config([0.0;3],f_th_ax/ea))?;
+      let press=physical_member_candidate(&config([0.0;3],f_p_ax/ea))?;
+      kg=gravity.global_stiffness;let rt=std::array::from_fn(|i|std::array::from_fn(|j|r3[j][i]));
+      kl=rotate_12x12(&kg,&rt);physical_length=Some(gravity.physical_length_m);
+      f_grav_loc=to_local_12(&gravity.equivalent_load,&r3);f_therm_loc=to_local_12(&thermal.equivalent_load,&r3);f_press_loc=to_local_12(&press.equivalent_load,&r3);
+    }
+    let f_grav_glob=to_global_12(&f_grav_loc,&r3);let f_therm_glob=to_global_12(&f_therm_loc,&r3);let f_press_glob=to_global_12(&f_press_loc,&r3);
 
     Ok(PreparedPipeElem {
         start: el.start_node,
@@ -524,7 +546,8 @@ fn build_prepared_elem(
         t_eff_m: t_eff,
         factors,
         k_loc: kl,
-        k_glob: rotate_12x12(&kl, &r3),
+        physical_arc:el.physical_arc.clone(),physical_length,gravity:w_glob,
+        k_glob: kg,
         m_glob: rotate_12x12(&ml, &r3),
         f_grav_loc,
         f_grav_glob,
@@ -533,6 +556,19 @@ fn build_prepared_elem(
         f_press_loc,
         f_press_glob,
     })
+}
+
+fn physical_arc_wrenches(start:[f64;3],a:&PipePhysicalArc,root_chord:&[f64;12],r3:&[[f64;3];3],q:[f64;3])->Vec<[f64;6]>{
+ let global=to_global_12(root_chord,r3);let f0=[-global[0],-global[1],-global[2]];let m0=[-global[3],-global[4],-global[5]];
+ let sub=|a:[f64;3],b:[f64;3]|-> [f64;3]{std::array::from_fn(|i|a[i]-b[i])};
+ let add=|a:[f64;3],b:[f64;3]|-> [f64;3]{std::array::from_fn(|i|a[i]+b[i])};
+ let mul=|a:[f64;3],k:f64| a.map(|v|v*k);
+ let n=mul(a.normal,1.0/norm3(a.normal));let r=sub(start,a.center_m);let rv=cross3(n,r);let l=norm3(r)*a.sweep_rad.abs();
+ (0..=128).map(|i|{let s=l*i as f64/128.0;let theta=a.sweep_rad*s/l;let pos=add(a.center_m,add(mul(r,theta.cos()),mul(rv,theta.sin())));
+ let t=mul(add(mul(r,-theta.sin()),mul(rv,theta.cos())),a.sweep_rad/l);let y=cross3(n,t);
+ let im=add(mul(sub(a.center_m,pos),s),mul(add(mul(r,theta.sin()),mul(rv,1.0-theta.cos())),l/a.sweep_rad));
+ let f=sub(f0,mul(q,s));let m=sub(sub(m0,cross3(sub(pos,start),f0)),cross3(im,q));
+ [dot3(f,t),dot3(f,y),dot3(f,n),dot3(m,t),dot3(m,y),dot3(m,n)]}).collect()
 }
 
 struct SupportEval {
@@ -787,6 +823,10 @@ fn validate_pipe_config(cfg: &NonlinearPipeStressConfig) -> Result<(), String> {
     for e in &cfg.elements {
         if e.id.is_empty() || !ids.insert(&e.id) || e.start_node>=n || e.end_node>=n || e.start_node==e.end_node { return invalid("invalid member identity/endpoints"); }
         if !pos(e.outer_diameter_mm) || !pos(e.wall_thickness_mm) || 2.0*e.wall_thickness_mm>=e.outer_diameter_mm || !nonneg(e.corrosion_allowance_mm.unwrap_or(0.0)) || e.corrosion_allowance_mm.unwrap_or(0.0)>=e.wall_thickness_mm || !nonneg(e.pressure_pa) || !finite(e.delta_temp_c) || !nonneg(e.fluid_density_kg_m3) || !nonneg(e.insulation_mass_kg_m.unwrap_or(0.0)) { return invalid("invalid member physical properties"); }
+        if let Some(a)=&e.physical_arc{
+            if e.fitting_kind!=PipeFittingKind::WeldingElbow||!a.center_m.iter().all(|&v|finite(v))||!a.normal.iter().all(|&v|finite(v))||!finite(a.sweep_rad)||a.sweep_rad.abs()<1e-9||a.sweep_rad.abs()>PI+1e-8||![a.in_plane_flexibility,a.out_of_plane_flexibility,a.torsion_flexibility,a.sif_in_plane,a.sif_out_of_plane].iter().all(|&v|pos(v)){return invalid("invalid explicit physical arc");}
+            if cfg.seismic_accel_g.is_some_and(|g|g.iter().any(|&v|v!=0.0)){return invalid("physical arc inertia loading not yet qualified");}
+        }
         adj[e.start_node].push(e.end_node); adj[e.end_node].push(e.start_node);
     }
     let mut anchors=std::collections::HashSet::new();
@@ -1004,8 +1044,9 @@ pub fn solve_nonlinear_pipe_stress(
 
     // Extract Cold (SUS) and Hot Operating (OPE) active-support natural frequencies!
     let n_modes = cfg.num_modes.unwrap_or(4);
-    let cold_modes_hz = extract_linearized_modes(dof_count, &fixed_mask, &k_lower_base, &k_sup_cold, &m_lower_base, n_modes);
-    let hot_operating_modes_hz = extract_linearized_modes(dof_count, &fixed_mask, &k_lower_base, &k_sup_hot, &m_lower_base, n_modes);
+    let modal_held=elems.iter().any(|p|p.physical_arc.is_some());
+    let cold_modes_hz=if modal_held{vec![]}else{extract_linearized_modes(dof_count,&fixed_mask,&k_lower_base,&k_sup_cold,&m_lower_base,n_modes)};
+    let hot_operating_modes_hz=if modal_held{vec![]}else{extract_linearized_modes(dof_count,&fixed_mask,&k_lower_base,&k_sup_hot,&m_lower_base,n_modes)};
 
     // Helper: recover local element end forces [Fx0, Fy0, Fz0, Mx0, My0, Mz0, Fx1, Fy1, Fz1, Mx1, My1, Mz1]
     let elem_local_forces = |pe: &PreparedPipeElem, u_vec: &[f64], include_therm: bool, include_press: bool| -> [f64; 12] {
@@ -1070,7 +1111,7 @@ pub fn solve_nonlinear_pipe_stress(
         let io_sus = (0.75 * io).max(1.0);
         let s_p_long_mpa = ((el_spec.pressure_pa * pe.od_m) / (4.0 * pe.t_eff_m)) / 1e6;
 
-        let eval_b313_end = |fl: &[f64; 12], end_off: usize, s_p: f64, is_exp: bool| -> f64 {
+        let eval_b313_end = |fl: &[f64], end_off: usize, s_p: f64, is_exp: bool| -> f64 {
             let fax = fl[end_off].abs();
             let mt = fl[end_off + 3].abs();
             let mo = fl[end_off + 4].abs(); // local Y bending
@@ -1086,24 +1127,18 @@ pub fn solve_nonlinear_pipe_stress(
             }
         };
 
-        let sus_mpa = eval_b313_end(&f_loc_sus, 0, s_p_long_mpa, false)
-            .max(eval_b313_end(&f_loc_sus, 6, s_p_long_mpa, false));
-        let occ_mpa = eval_b313_end(&f_loc_occ, 0, s_p_long_mpa, false)
-            .max(eval_b313_end(&f_loc_occ, 6, s_p_long_mpa, false));
-
-        // Exact algebraic difference EXP = OPE - SUS for thermal expansion stress range!
-        let mut df_exp = [0.0; 12];
-        for k in 0..12 { df_exp[k] = f_loc_ope[k] - f_loc_sus[k]; }
-        let mut exp_mpa = eval_b313_end(&df_exp, 0, 0.0, true).max(eval_b313_end(&df_exp, 6, 0.0, true));
-        for (sc, ex, _) in &extra_ope_sols {
-            let mut f_ex = elem_local_forces(pe, &ex.u, false, true);
-            for k in 0..12 { f_ex[k] -= (*sc) * pe.f_therm_loc[k]; }
-            let mut df_a = [0.0; 12];
-            let mut df_b = [0.0; 12];
-            for k in 0..12 { df_a[k] = f_ex[k] - f_loc_sus[k]; df_b[k] = f_loc_ope[k] - f_ex[k]; }
-            exp_mpa = exp_mpa
-                .max(eval_b313_end(&df_a, 0, 0.0, true).max(eval_b313_end(&df_a, 6, 0.0, true)))
-                .max(eval_b313_end(&df_b, 0, 0.0, true).max(eval_b313_end(&df_b, 6, 0.0, true)));
+        let peak=|fl:&[f64;12],sp:f64,is_exp:bool|->f64{
+            if let Some(a)=&pe.physical_arc{
+                physical_arc_wrenches(cfg.nodes_m[pe.start],a,fl,&pe.r3,if is_exp{[0.0;3]}else{pe.gravity}).iter().map(|w|eval_b313_end(w,0,sp,is_exp)).fold(0.0_f64,f64::max)
+            }else{eval_b313_end(fl,0,sp,is_exp).max(eval_b313_end(fl,6,sp,is_exp))}
+        };
+        let sus_mpa=peak(&f_loc_sus,s_p_long_mpa,false);let occ_mpa=peak(&f_loc_occ,s_p_long_mpa,false);
+        let mut df_exp=[0.0;12];for k in 0..12{df_exp[k]=f_loc_ope[k]-f_loc_sus[k];}
+        let mut exp_mpa=peak(&df_exp,0.0,true);
+        for (sc,ex,_) in &extra_ope_sols{
+            let mut f_ex=elem_local_forces(pe,&ex.u,false,true);for k in 0..12{f_ex[k]-=*sc*pe.f_therm_loc[k];}
+            let mut da=[0.0;12];let mut db=[0.0;12];for k in 0..12{da[k]=f_ex[k]-f_loc_sus[k];db[k]=f_loc_ope[k]-f_ex[k];}
+            exp_mpa=exp_mpa.max(peak(&da,0.0,true)).max(peak(&db,0.0,true));
         }
 
         let sa_base = f_cyc * (1.25 * sc_mpa + 0.25 * sh_mpa);
@@ -1121,6 +1156,7 @@ pub fn solve_nonlinear_pipe_stress(
         max_occ_r = max_occ_r.max(r_occ);
 
         element_stresses.push(PipeElementStressResult {
+            physical_length_m:pe.physical_length,stress_recovery_basis:pe.physical_arc.as_ref().map(|_|"PHYSICAL_ARC_129_STATION_DIAGNOSTIC_NOT_CERTIFIED".into()),
             element_id: el_spec.id.clone(),
             fitting_kind: el_spec.fitting_kind,
             flexibility_k: pe.factors.flexibility_k,
@@ -1173,6 +1209,7 @@ pub fn solve_nonlinear_pipe_stress(
     }
 
     Ok(NonlinearPipeStressResult {
+        modal_status:if modal_held{Some("HOLD: physical arc consistent mass/modal qualification pending".into())}else{None},
         case_results, case_history,
         dof_count,
         sus_converged: sus_ok,

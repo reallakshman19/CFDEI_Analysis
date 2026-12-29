@@ -8,6 +8,12 @@ export type PipeFittingKind =
   | "forged_tee"
   | "weldolet";
 
+/** Explicit reviewed circular arc. Factors are physical inputs, not inferred from glyphs. */
+export interface PipeStressPhysicalArc {
+  centerM:Vec3; normal:Vec3; sweepRad:number;
+  inPlaneFlexibility:number; outOfPlaneFlexibility:number; torsionFlexibility:number;
+  sifInPlane:number; sifOutOfPlane:number;
+}
 export interface PipeStressElementSpec {
   id: string;
   startNode: number;
@@ -17,6 +23,7 @@ export interface PipeStressElementSpec {
   corrosionAllowanceMm?: number;
   fittingKind: PipeFittingKind;
   bendRadiusM?: number;
+  physicalArc?: PipeStressPhysicalArc;
   padThicknessMm?: number;
   branchOdMm?: number;
   branchWallMm?: number;
@@ -40,7 +47,7 @@ export interface OccasionalNodalForceSpec {
 
 export interface NonlinearPipeStressSpec {
   name?: string;
-  reviewedSource?: { networkId: string; nodeIds: string[]; supportRecordIds: string[]; excludedVisualMarkerIds?: string[] };
+  reviewedSource?: { networkId: string; nodeIds: string[]; supportRecordIds: string[]; excludedVisualMarkerIds?: string[]; reviewedArcProjectionIds?:string[] };
   nodesM: Vec3[];
   elements: PipeStressElementSpec[];
   supports: NonlinearPipeSupportSpec[];
@@ -96,6 +103,8 @@ export interface PipeElementStressResult {
   occStressMpa: number;
   occAllowableMpa: number;
   occRatio: number;
+  physicalLengthM?: number;
+  stressRecoveryBasis?: string;
 }
 
 export interface PipeStressHistoryStep {
@@ -110,6 +119,7 @@ export interface PipeStressCaseResult {
   equilibrium: { forceN: Vec3; momentNm: Vec3; forceRelative: number; momentRelative: number };
 }
 export interface NonlinearPipeStressResult {
+  modalStatus?: string;
   caseHistory?: PipeStressHistoryStep[];
   caseResults?: PipeStressCaseResult[];
   dofCount: number;
