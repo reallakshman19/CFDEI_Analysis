@@ -68,3 +68,4 @@ export {createSurgePressureHistoryReceipt,solveSurgePressureHistoryTs,deriveClos
 export {CoherentPipeStressClient} from "./coherentPipeStressClient";
 export {solveSurgeAxialTransientCandidate,type SurgeAxialTransientSettings} from "./surgeAxialTransientCandidate";
 export {solveReviewedPointForcePsd} from "./reviewedPointForcePsd";
+export {solveReviewedBranchedAcoustic} from "./reviewedBranchedAcoustic";

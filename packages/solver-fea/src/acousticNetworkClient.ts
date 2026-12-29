@@ -1,3 +1,5 @@
+import {solveReviewedBranchedAcoustic} from "./reviewedBranchedAcoustic";
+import type {ReviewedBranchedAcousticInput} from "@g3d/core-contracts";
 import {advancedWorkerAvailable,invokeAdvancedWasm,cancelAdvancedWasm} from "./multiPhysicsWorkerHost";
 import {assertWasmHeapSafe,estimateAcousticNetworkBytes} from "./wasmMemoryGuard";
 import type {
@@ -17,6 +19,7 @@ import { ensureRustFeaWasm } from "./wasmSolverWorker";
 export { solveBranchedAcousticNetworkTs, synthesizeCompressorHarmonicsTs };
 
 export class AcousticNetworkClient implements AcousticNetworkPort {
+  solveReviewedBranchedAcoustic(input:ReviewedBranchedAcousticInput){return solveReviewedBranchedAcoustic(input);}
   cancelAdvancedWasm():boolean{return cancelAdvancedWasm(this);}
   synthesizeCompressorHarmonics(spec: CompressorCylinderSpec): CompressorHarmonicResult {
     return synthesizeCompressorHarmonicsTs(spec);

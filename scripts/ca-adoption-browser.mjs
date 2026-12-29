@@ -192,6 +192,20 @@ await foam.getByRole("button",{name:"Close",exact:true}).click();
  evidence.reviewedForceSpectrum=spectrum;await shot("reviewed-force-cross-spectrum");
  await spectral.getByLabel("Force source ID / version",{exact:true}).fill("changed");await spectral.getByText(/Result stale/).waitFor();
  await fluid.getByRole("button",{name:"Close",exact:true}).click();
+
+ await page.getByRole("button",{name:/^Acoustic Net/}).first().click();
+ const acoustic=page.getByRole("dialog",{name:/Vertical 1 V1.1 Branched/});await acoustic.waitFor();
+ await acoustic.getByText("Reviewed branched acoustic phasor source",{exact:true}).click();
+ const branch=acoustic.getByRole("region",{name:"Reviewed branched acoustic source"});
+ await branch.getByRole("button",{name:"Load explicit 3D star benchmark"}).click();
+ await branch.getByRole("checkbox",{name:/Reviewed exact pipe geometry/}).check();
+ await branch.getByRole("button",{name:"Solve reviewed branched phasor"}).click();
+ await branch.getByText("HOLD_TOTAL_STRUCTURAL_TRANSFER",{exact:true}).waitFor();
+ const brEv=page.waitForEvent("download");await branch.getByRole("link",{name:"Download branched source receipt"}).click();const brReceipt=JSON.parse(await readFile(await (await brEv).path(),"utf8"));
+ assert(Math.abs(brReceipt.nodePressures[0].realPa-104.39527945236527)<1e-7);assert(brReceipt.maxRelativeFlowResidual<1e-8);assert.equal(brReceipt.capSources.length,3);
+ evidence.branchedSource=brReceipt;await shot("reviewed-branched-acoustic-source");
+ await branch.getByLabel("Coherent source frequency (Hz)",{exact:true}).fill("33");await branch.getByText(/Result stale/).waitFor();
+ await acoustic.getByRole("button",{name:"Close",exact:true}).click();
  evidence.workers=workers;assert.equal(errors.length,0,errors);
 }catch(err){
  evidence.error=String(err);evidence.visibleText=(await page.locator("body").innerText()).slice(-30000);await shot("adopt-held");throw err;

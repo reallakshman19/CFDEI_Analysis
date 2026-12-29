@@ -1,3 +1,4 @@
+import {ReviewedBranchedAcousticPanel} from "./ReviewedBranchedAcousticPanel";
 import type {
   AcousticNetworkPort,
   AcousticNetworkResult,
@@ -194,6 +195,7 @@ export function AcousticNetworkModal({ open, acousticPort, onPushForcesToPipeStr
         </div>
 
         <div className="grid grid-cols-1 gap-4 overflow-y-auto p-4 text-xs md:grid-cols-12">
+          <ReviewedBranchedAcousticPanel port={acousticPort}/>
           <div className="space-y-2.5 md:col-span-5">
             <div className="text-[11px] font-semibold uppercase tracking-wider text-indigo-400">Branched Network Topology &amp; Snubbers</div>
             <select value={preset} onChange={(e) => { setPreset(e.target.value as NetworkPresetId); setWasmRes(null); }}
