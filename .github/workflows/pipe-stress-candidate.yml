@@ -121,7 +121,9 @@ jobs:
         with:
           node-version: '24'
       - run: cargo install wasm-pack --version 0.13.1 --locked
-      - name: Build independent opt-in shell runtime from exact source
+      - name: Build independent opt-in shell runtime from exact source (sequential)
+        env:
+          RUSTFLAGS: "-C target-feature=+simd128 -C link-arg=--max-memory=1073741824"
         run: wasm-pack build crates/fea-kernel-rs --release --target web --out-dir "$PWD/shell-candidate-runtime" -- --features wasm
       - name: Actual WASM coherent cylinder pressure controls
         run: node scripts/ca-cylinder-harmonic-wasm.mjs shell-candidate-runtime
