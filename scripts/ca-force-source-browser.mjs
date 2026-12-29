@@ -19,8 +19,17 @@ try{
  await p.getByRole("checkbox",{name:/Reviewed full, synchronized record/}).check();
  await p.getByRole("button",{name:"Compute reviewed force spectrum"}).click();await p.getByText("HOLD_STRUCTURAL_TRANSFER",{exact:true}).waitFor();
  const ev=page.waitForEvent("download");await p.getByRole("link",{name:"Download force spectrum receipt"}).click();const d=await ev;
- const receipt=JSON.parse(await readFile(await d.path(),"utf8"));assert.deepEqual(receipt,expected);assert.equal(errors.length,0);
- await page.screenshot({path:resolve(out,"real-v2512-source-spectrum.png")});await writeFile(resolve(out,"actual-source-ui-receipt.json"),JSON.stringify({receipt,pageErrors:errors},null,2));
+ const receipt=JSON.parse(await readFile(await d.path(),"utf8"));
+ // Exact raw source identity; numerical parity across Node and Chromium trig implementations
+ // uses per-channel spectral scale (not a dominant global scale that could hide a component).
+ assert.deepEqual(receipt.source,expected.source);assert.equal(receipt.method,expected.method);assert.equal(receipt.status,expected.status);
+ assert.equal(receipt.segmentCount,expected.segmentCount);assert.equal(receipt.sampleRateHz,expected.sampleRateHz);assert.equal(receipt.frequencyResolutionHz,expected.frequencyResolutionHz);assert.equal(receipt.bins.length,expected.bins.length);
+ const fields=["autoN2Hz","crossRealN2Hz","crossImagN2Hz"],peak=Object.fromEntries(fields.map(k=>[k,[0,1,2].map(j=>Math.max(...expected.bins.map(b=>Math.abs(b[k][j]))))]));
+ let worstScaledError=0;for(let i=0;i<expected.bins.length;i++){const a=receipt.bins[i],b=expected.bins[i];assert.equal(a.frequencyHz,b.frequencyHz);assert.deepEqual(a.coherence,b.coherence);
+ for(const k of fields)for(let j=0;j<3;j++){const scale=Math.max(1e-40,peak[k][j]);const e=Math.abs(a[k][j]-b[k][j]);worstScaledError=Math.max(worstScaledError,e/scale);assert(e<=1e-10*scale+1e-40);}}
+ for(let i=0;i<3;i++)assert(Math.abs(receipt.integratedAutoPsdN2[i]-expected.integratedAutoPsdN2[i])<=1e-10*Math.abs(expected.integratedAutoPsdN2[i])+1e-40);
+ assert(receipt.relativeParsevalError<1e-9);assert.equal(errors.length,0);
+ await page.screenshot({path:resolve(out,"real-v2512-source-spectrum.png")});await writeFile(resolve(out,"actual-source-ui-receipt.json"),JSON.stringify({receipt,worstScaledError,pageErrors:errors},null,2));
  await fluid.getByRole("button",{name:"Cavitation / flash",exact:true}).click();
  const pressure=fluid.getByRole("region",{name:"Reviewed absolute pressure vapor map"});
  await pressure.getByLabel("Import pressure field JSON",{exact:true}).setInputFiles(resolve(root,"actual-pressure-source.json"));
