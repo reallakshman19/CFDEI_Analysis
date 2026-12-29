@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { resolve } from "node:path";
+import { readFile } from "node:fs/promises";
 const {chromium}=await import(process.env.PLAYWRIGHT_MODULE||"playwright");
 const browser=await chromium.launch({headless:true,executablePath:process.env.CHROMIUM_PATH||undefined,args:["--no-sandbox","--disable-dev-shm-usage","--use-gl=angle","--use-angle=swiftshader","--enable-unsafe-swiftshader"]});
 const page=await browser.newPage({viewport:{width:1440,height:900}});
@@ -36,6 +37,13 @@ try {
   await dialog.getByRole("button",{name:/Verify Full Nonlinear System in Rust WASM/}).click();
   await dialog.getByText(/· Rust WASM/).waitFor({timeout:60000});
   assert(await dialog.getByText(/Candidate ratios within limits/).count()===1);
+  await dialog.getByText("Accepted signed case results / CSV",{exact:true}).click();
+  await dialog.getByLabel("Case",{exact:true}).selectOption("OPE");
+  await dialog.getByLabel("Table",{exact:true}).selectOption("members");
+  await dialog.getByText(/Global residual/).waitFor();
+  const dl=page.waitForEvent("download");await dialog.getByRole("button",{name:"Export CSV"}).click();
+  const file=await dl;assert.equal(file.suggestedFilename(),"pipe-stress-members-OPE.csv");
+  const csv=await readFile(await file.path(),"utf8");const lines=csv.split("\n");assert.equal(lines.length,3);assert(lines[1].includes("pipe-source-stable"));assert(Math.abs(Math.abs(Number(lines[1].split(",").at(-1).replaceAll('"',"")))-13352.458894444242)<1e-5);
   if(process.env.SCREENSHOT_DIR) await page.screenshot({path:resolve(process.env.SCREENSHOT_DIR,"reviewed-cantilever-rust.png")});
   assert.deepEqual(errors,[]);
   console.log("PASS actual browser WT01 HOLD; reviewed authored beam transfers exact zero operating properties; real Rust worker candidate accepted; zero page errors.");

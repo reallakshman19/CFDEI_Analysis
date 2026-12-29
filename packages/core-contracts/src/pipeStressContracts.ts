@@ -98,7 +98,20 @@ export interface PipeElementStressResult {
   occRatio: number;
 }
 
+export interface PipeStressHistoryStep {
+  caseId: string; fraction: number; accepted: boolean; residual: number | null; iterations: number; reason?: string;
+}
+
+export interface PipeStressCaseResult {
+  caseId: string;
+  nodeDofs: number[][]; // translations in m; rotations in rad
+  supportReactions: Array<{ supportIndex: number; nodeIndex: number; status: string; forceN: Vec3; momentNm: Vec3 }>;
+  memberEndForces: Array<{ elementId: string; localEndForces: number[] }>; // N and Nm
+  equilibrium: { forceN: Vec3; momentNm: Vec3; forceRelative: number; momentRelative: number };
+}
 export interface NonlinearPipeStressResult {
+  caseHistory?: PipeStressHistoryStep[];
+  caseResults?: PipeStressCaseResult[];
   dofCount: number;
   susConverged: boolean;
   opeConverged: boolean;

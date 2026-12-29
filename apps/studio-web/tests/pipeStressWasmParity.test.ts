@@ -27,6 +27,19 @@ describe("actual candidate Rust WASM — exact client serialization and gravity 
     expect(rust.maxOpeDispMm).toBeCloseTo(ts.maxOpeDispMm,7);
     expect(rust.elementStresses[0].susStressMpa).toBeCloseTo(ts.elementStresses[0].susStressMpa,7);
   });
+  it("replays staged friction and matches all signed accepted case vectors",async()=>{
+    const q={...spec,elements:[{...spec.elements[0],deltaTempC:200,fluidDensityKgM3:1000}],supports:[...spec.supports,{kind:"rest_y" as const,nodeIndex:1,gapM:0,frictionMu:.3,stiffnessNm:1e9}]};
+    const ts=solveNonlinearPipeStressTs(q),rust=await client.solvePipeStressWasm(q);
+    expect(ts.caseHistory!.filter(x=>x.accepted).length).toBeGreaterThanOrEqual(24);
+    expect(rust.caseHistory!.filter(x=>x.accepted).length).toBeGreaterThanOrEqual(24);
+    for(const name of ["SUS","OPE","OCC"]){
+      const a=ts.caseResults!.find(c=>c.caseId===name)!,b=rust.caseResults!.find(c=>c.caseId===name)!;
+      expect(b.equilibrium.forceRelative).toBeLessThanOrEqual(1e-6);expect(b.equilibrium.momentRelative).toBeLessThanOrEqual(1e-6);
+      a.nodeDofs.flat().forEach((v,i)=>expect(b.nodeDofs.flat()[i]).toBeCloseTo(v,8));
+      a.supportReactions.forEach((v,i)=>{v.forceN.forEach((n,j)=>expect(b.supportReactions[i].forceN[j]).toBeCloseTo(n,4));v.momentNm.forEach((n,j)=>expect(b.supportReactions[i].momentNm[j]).toBeCloseTo(n,4));});
+      a.memberEndForces.forEach((v,i)=>v.localEndForces.forEach((n,j)=>expect(b.memberEndForces[i].localEndForces[j]).toBeCloseTo(n,4)));
+    }
+  });
   it("rejects topology and invalid inputs before invoking WASM",async()=>{
     await expect(client.solvePipeStressWasm({...spec,nodesM:[...spec.nodesM,[1,1,1]]})).rejects.toThrow(/isolated/);
     await expect(client.solvePipeStressWasm({...spec,supports:[]})).rejects.toThrow(/unanchored/);

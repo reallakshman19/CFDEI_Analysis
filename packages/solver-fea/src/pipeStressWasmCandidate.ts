@@ -33,6 +33,8 @@ export async function solvePipeStressWasmCandidate(spec: NonlinearPipeStressSpec
     });
     if (!raw.sus_converged || !raw.ope_converged || !raw.occ_converged) throw new Error("Pipe stress HOLD: WASM did not converge all required cases.");
     return {
+      caseResults: (raw.case_results ?? []).map((r: any)=>({caseId:r.case_id,nodeDofs:r.node_dofs,supportReactions:r.support_reactions.map((q:any)=>({supportIndex:q.support_index,nodeIndex:q.node_index,status:q.status,forceN:q.force_n,momentNm:q.moment_nm})),memberEndForces:r.member_end_forces.map((q:any)=>({elementId:q.element_id,localEndForces:q.local_end_forces})),equilibrium:{forceN:r.equilibrium.force_n,momentNm:r.equilibrium.moment_nm,forceRelative:r.equilibrium.force_relative,momentRelative:r.equilibrium.moment_relative}})),
+      caseHistory: (raw.case_history ?? []).map((s: Record<string,unknown>)=>({caseId:s.case_id as string, fraction:s.fraction as number, accepted:Boolean(s.accepted), residual:s.residual as number|null, iterations:s.iterations as number, reason:(s.reason??undefined) as string|undefined})),
       dofCount: raw.dof_count, susConverged: Boolean(raw.sus_converged), opeConverged: Boolean(raw.ope_converged),
       occConverged: Boolean(raw.occ_converged), maxSusRatio: raw.max_sus_ratio, maxExpRatio: raw.max_exp_ratio,
       maxOccRatio: raw.max_occ_ratio, passesB313: Boolean(raw.sus_converged && raw.ope_converged && raw.occ_converged && raw.passes_b313),

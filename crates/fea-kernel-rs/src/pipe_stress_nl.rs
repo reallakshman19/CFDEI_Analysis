@@ -182,7 +182,21 @@ pub struct PipeElementStressResult {
 }
 
 #[derive(Debug, Clone, Serialize)]
+pub struct PipeHistoryStep {
+    pub case_id: String, pub fraction: f64, pub accepted: bool, pub residual: Option<f64>, pub iterations: usize, pub reason: Option<String>,
+}
+#[derive(Debug, Clone, Serialize)]
+pub struct PipeCaseSupport {pub support_index:usize,pub node_index:usize,pub status:String,pub force_n:[f64;3],pub moment_nm:[f64;3]}
+#[derive(Debug, Clone, Serialize)]
+pub struct PipeCaseMember {pub element_id:String,pub local_end_forces:[f64;12]}
+#[derive(Debug, Clone, Serialize)]
+pub struct PipeCaseEquilibrium {pub force_n:[f64;3],pub moment_nm:[f64;3],pub force_relative:f64,pub moment_relative:f64}
+#[derive(Debug, Clone, Serialize)]
+pub struct PipeCaseResult {pub case_id:String,pub node_dofs:Vec<[f64;6]>,pub support_reactions:Vec<PipeCaseSupport>,pub member_end_forces:Vec<PipeCaseMember>,pub equilibrium:PipeCaseEquilibrium}
+#[derive(Debug, Clone, Serialize)]
 pub struct NonlinearPipeStressResult {
+    pub case_results: Vec<PipeCaseResult>,
+    pub case_history: Vec<PipeHistoryStep>,
     pub dof_count: usize,
     pub sus_converged: bool,
     pub ope_converged: bool,
@@ -529,6 +543,32 @@ struct SupportEval {
     lifted: bool,
 }
 
+struct PipeTrial {
+    u: Vec<f64>, converged: bool, sups: Vec<SupportEval>, k: Vec<Triplet<usize,usize,f64>>,
+    slip: Vec<[f64;2]>, residual: f64, iterations: usize
+}
+
+fn advance_pipe_path<F>(case_id:&str, from:&[f64], to:&[f64], initial:Option<&PipeTrial>, history:bool, solve:&F, receipts:&mut Vec<PipeHistoryStep>) -> Result<PipeTrial,String>
+where F: Fn(&[f64],Option<&PipeTrial>)->Result<PipeTrial,String> {
+    let mut state:Option<PipeTrial>=None; let mut fraction=0.0_f64;
+    let cap=if history {1.0/8.0} else {1.0}; let mut step=cap;
+    for _ in 0..512 {
+        if fraction>=1.0-1e-12 {return state.ok_or_else(||"No accepted state".into());}
+        let target=(fraction+step).min(1.0);
+        let f:Vec<f64>=from.iter().zip(to).map(|(a,b)|a+target*(b-a)).collect();
+        match solve(&f,state.as_ref().or(initial)) {
+            Ok(trial) => {
+                receipts.push(PipeHistoryStep{case_id:case_id.into(),fraction:target,accepted:trial.converged,residual:if trial.residual.is_finite(){Some(trial.residual)}else{None},iterations:trial.iterations,reason:if trial.converged{None}else{Some("Residual did not converge".into())}});
+                if trial.converged {state=Some(trial);fraction=target;step=(step*2.0).min(cap);continue;}
+            }
+            Err(e)=>receipts.push(PipeHistoryStep{case_id:case_id.into(),fraction:target,accepted:false,residual:None,iterations:0,reason:Some(e)}),
+        }
+        step/=2.0;
+        if step<1.0/1024.0 { return Err(format!("Pipe stress HOLD: {case_id} rejected near fraction {target}; no accepted final state.")); }
+    }
+    Err(format!("Pipe stress HOLD: {case_id} step limit."))
+}
+
 fn invert_lower(l: &Mat<f64>) -> Mat<f64> {
     let q = l.nrows();
     let mut inv = Mat::<f64>::zeros(q, q);
@@ -543,6 +583,29 @@ fn invert_lower(l: &Mat<f64>) -> Mat<f64> {
     inv
 }
 
+/// Trial friction return map. A rejected Newton/load step cannot change committed slip.
+fn friction_return(u:[f64;2],committed:[f64;2],k:f64,normal:f64,mu:f64)->([f64;2],[f64;2],bool,[f64;3]){
+    if normal<=0.0 || mu<=0.0{return ([0.0;2],u,false,[0.0;3]);}
+    let tx=-k*(u[0]-committed[0]);let tz=-k*(u[1]-committed[1]);let norm=tx.hypot(tz);let cap=mu*normal;
+    if norm<=cap{return ([tx,tz],committed,false,[k,k,0.0]);}
+    let sx=tx/norm;let sz=tz/norm;let rx=cap*sx;let rz=cap*sz;let ct=k*cap/norm;
+    ([rx,rz],[u[0]+rx/k,u[1]+rz/k],true,[ct*(1.0-sx*sx),ct*(1.0-sz*sz),-ct*sx*sz])
+}
+
+#[cfg(test)]
+#[test]
+fn nonlinear_pipe_friction_memory_reversal_and_liftoff() {
+    let (a,slip,_,_)=friction_return([0.1,0.0],[0.0,0.0],1000.0,100.0,0.3);
+    assert!((a[0]+30.0).abs()<1e-10);
+    let (b,slip,_,_)=friction_return([0.09,0.0],slip,1000.0,100.0,0.3);
+    assert!((b[0]+20.0).abs()<1e-10);
+    let (c,slip,_,_)=friction_return([0.02,0.0],slip,1000.0,100.0,0.3);
+    assert!((c[0]-30.0).abs()<1e-10);
+    let (open,slip,_,_)=friction_return([0.23,0.04],slip,1000.0,0.0,0.3);
+    assert_eq!(open,[0.0;2]);let (closed,_,_,_)=friction_return([0.23,0.04],slip,1000.0,100.0,0.3);
+    assert_eq!(closed,[0.0;2]);
+}
+
 /// Evaluates nonlinear support forces & symmetric tangent stiffness contributions at current displacement vector `u`.
 fn eval_supports(
     supports: &[NonlinearPipeSupport],
@@ -551,6 +614,7 @@ fn eval_supports(
     f_int: &mut [f64],
     extra_trips: &mut Vec<Triplet<usize, usize, f64>>,
     fixed_mask: &[bool],
+    committed_slip: &[[f64;2]], trial_slip: &mut [[f64;2]],
 ) -> Vec<SupportEval> {
     let mut out = Vec::with_capacity(supports.len());
     let mut add_k = |r: usize, c: usize, v: f64| {
@@ -559,7 +623,7 @@ fn eval_supports(
         else { extra_trips.push(Triplet::new(c, r, v)); }
     };
 
-    for sup in supports {
+    for (si,sup) in supports.iter().enumerate() {
         match sup {
             NonlinearPipeSupport::Anchor { node_index } => {
                 out.push(SupportEval {
@@ -573,7 +637,7 @@ fn eval_supports(
             }
             NonlinearPipeSupport::RestY { node_index, gap_m, friction_mu, stiffness_n_m } => {
                 let d0 = node_index * 6;
-                let ky = stiffness_n_m.unwrap_or(default_k).max(1e5);
+                let ky = stiffness_n_m.unwrap_or(default_k);
                 let kt = ky;
                 let g0 = gap_m.max(0.0);
                 let uy = u[d0 + 1];
@@ -583,46 +647,22 @@ fn eval_supports(
                     f_int[d0 + 1] -= ny;
                     add_k(d0 + 1, d0 + 1, ky);
 
-                    let mu = friction_mu.max(0.0);
-                    let mut rx = 0.0;
-                    let mut rz = 0.0;
-                    let mut fric_mag = 0.0;
-                    let mut st = "CLOSED";
-                    if mu > 1e-9 {
-                        let ux = u[d0];
-                        let uz = u[d0 + 2];
-                        let tx_tr = -kt * ux;
-                        let tz_tr = -kt * uz;
-                        let tn = tx_tr.hypot(tz_tr);
-                        let tmax = mu * ny;
-                        if tn <= tmax {
-                            rx = tx_tr; rz = tz_tr;
-                            fric_mag = tn;
-                            f_int[d0] -= rx; f_int[d0 + 2] -= rz;
-                            add_k(d0, d0, kt); add_k(d0 + 2, d0 + 2, kt);
-                            st = "STICK";
-                        } else {
-                            let inv = 1.0 / tn.max(1e-24);
-                            let sx = tx_tr * inv; let sz = tz_tr * inv;
-                            rx = tmax * sx; rz = tmax * sz;
-                            fric_mag = tmax;
-                            f_int[d0] -= rx; f_int[d0 + 2] -= rz;
-                            let ct = kt * (tmax * inv);
-                            add_k(d0, d0, ct * (1.0 - sx * sx));
-                            add_k(d0 + 2, d0 + 2, ct * (1.0 - sz * sz));
-                            add_k(d0 + 2, d0, -ct * sx * sz);
-                            st = "SLIDING";
-                        }
-                    }
-                    out.push(SupportEval { status: st.into(), reaction_n: [rx, ny, rz], moment_nm: [0.0; 3], friction_n: fric_mag, lifted: false });
+                    let (reaction,slip,sliding,tangent)=friction_return([u[d0],u[d0+2]],committed_slip[si],kt,ny,*friction_mu);
+                    trial_slip[si]=slip;
+                    let [rx,rz]=reaction;let [a,b,c]=tangent;
+                    f_int[d0]-=rx;f_int[d0+2]-=rz;
+                    add_k(d0,d0,a);add_k(d0+2,d0+2,b);add_k(d0+2,d0,c);
+                    let st=if *friction_mu<=0.0{"CLOSED"}else if sliding{"SLIDING"}else{"STICK"};
+                    out.push(SupportEval { status: st.into(), reaction_n: [rx, ny, rz], moment_nm: [0.0; 3], friction_n: rx.hypot(rz), lifted: false });
                 } else {
+                    trial_slip[si]=[u[d0],u[d0+2]];
                     out.push(SupportEval { status: "LIFT_OFF".into(), reaction_n: [0.0; 3], moment_nm: [0.0; 3], friction_n: 0.0, lifted: true });
                 }
             }
             NonlinearPipeSupport::GuideGap { node_index, direction, gap_m, stiffness_n_m } => {
                 let d0 = node_index * 6;
                 let dir = normalize3(*direction).unwrap_or([0.0, 0.0, 1.0]);
-                let kg = stiffness_n_m.unwrap_or(default_k).max(1e5);
+                let kg = stiffness_n_m.unwrap_or(default_k);
                 let g = gap_m.max(0.0);
                 let u_d = u[d0] * dir[0] + u[d0 + 1] * dir[1] + u[d0 + 2] * dir[2];
                 let excess = if u_d > g { u_d - g } else if u_d < -g { u_d + g } else { 0.0 };
@@ -646,7 +686,7 @@ fn eval_supports(
             NonlinearPipeSupport::LimitStop { node_index, direction, pos_gap_m, neg_gap_m, stiffness_n_m } => {
                 let d0 = node_index * 6;
                 let dir = normalize3(*direction).unwrap_or([1.0, 0.0, 0.0]);
-                let ks = stiffness_n_m.unwrap_or(default_k).max(1e5);
+                let ks = stiffness_n_m.unwrap_or(default_k);
                 let u_d = u[d0] * dir[0] + u[d0 + 1] * dir[1] + u[d0 + 2] * dir[2];
                 let excess = if u_d > pos_gap_m.max(0.0) {
                     u_d - pos_gap_m.max(0.0)
@@ -805,7 +845,7 @@ pub fn solve_nonlinear_pipe_stress(
     let mut f_sus = vec![0.0f64; dof_count];
     let mut f_ope = vec![0.0f64; dof_count];
     let mut diag_sum = 0.0;
-    let mut diag_cnt = 0usize;
+
 
     for pe in &elems {
         let dofs = [
@@ -822,7 +862,7 @@ pub fn solve_nonlinear_pipe_stress(
                 let mv = pe.m_glob[i][j];
                 if kv.abs() > 1e-24 {
                     k_full_trips.push(Triplet::new(ri, cj, kv));
-                    if ri == cj { diag_sum += kv; diag_cnt += 1; }
+                    if ri == cj { diag_sum += kv; }
                     if !fixed_mask[ri] && !fixed_mask[cj] && ri >= cj {
                         k_lower_base.push(Triplet::new(ri, cj, kv));
                     }
@@ -858,41 +898,46 @@ pub fn solve_nonlinear_pipe_stress(
 
     let k_full = SparseColMat::<usize, f64>::try_new_from_triplets(dof_count, dof_count, &k_full_trips)
         .map_err(|e| format!("Pipe K_full build failed: {e:?}"))?;
-    let default_sup_k = ((diag_sum / (diag_cnt.max(1) as f64)) * 20.0).clamp(1e8, 1e11);
+    let default_sup_k = ((diag_sum / (dof_count.max(1) as f64)) * 20.0).clamp(1e8, 1e11);
 
     // Nonlinear Newton-Raphson solver for a given load vector
-    let solve_case = |f_ext: &[f64], u_seed: Option<&[f64]>| -> Result<(Vec<f64>, bool, Vec<SupportEval>, Vec<Triplet<usize, usize, f64>>), String> {
-        let mut u = u_seed.map(|s| s.to_vec()).unwrap_or_else(|| vec![0.0; dof_count]);
+    let solve_case = |f_ext: &[f64], seed: Option<&PipeTrial>| -> Result<PipeTrial, String> {
+        let mut u = seed.map(|s| s.u.clone()).unwrap_or_else(|| vec![0.0; dof_count]);
+        let committed_slip=seed.map(|s|s.slip.clone()).unwrap_or_else(||vec![[0.0;2];cfg.supports.len()]);
+        let mut last_slip=committed_slip.clone();
+        let mut residual=f64::INFINITY;let mut iterations=0;
         for d in 0..dof_count { if fixed_mask[d] { u[d] = 0.0; } }
-        let mut f_ref_sq = 0.0;
-        for d in 0..dof_count { if !fixed_mask[d] { f_ref_sq += f_ext[d] * f_ext[d]; } }
-        let f_ref = f_ref_sq.sqrt().max(1.0);
+        let mut refs=[0.0_f64;2];
+        for d in 0..dof_count {if !fixed_mask[d]{refs[if d%6>=3{1}else{0}]+=f_ext[d]*f_ext[d];}}
+        let force_ref=refs[0].sqrt().max(1.0); let moment_ref=refs[1].sqrt().max(1.0);
 
         let mut converged = false;
         let mut last_evals = Vec::new();
         let mut last_sup_trips = Vec::new();
 
         for iter in 0..35 {
+            iterations=iter+1;let mut trial_slip=committed_slip.clone();
             let u_col = Col::<f64>::from_fn(dof_count, |i| u[i]);
             let fi_col = &k_full * &u_col;
             let mut f_int = vec![0.0; dof_count];
             for d in 0..dof_count { f_int[d] = fi_col[d]; }
 
             let mut sup_trips = Vec::new();
-            let evals = eval_supports(&cfg.supports, &u, default_sup_k, &mut f_int, &mut sup_trips, &fixed_mask);
-            last_evals = evals;
+            let evals = eval_supports(&cfg.supports, &u, default_sup_k, &mut f_int, &mut sup_trips, &fixed_mask,&committed_slip,&mut trial_slip);
+            last_evals = evals;last_slip=trial_slip;
             last_sup_trips = sup_trips.clone();
 
             let mut res = vec![0.0; dof_count];
-            let mut res_sq = 0.0;
+            let mut res_sq = [0.0_f64;2];
             for d in 0..dof_count {
                 if !fixed_mask[d] {
                     let rv = f_ext[d] - f_int[d];
                     res[d] = rv;
-                    res_sq += rv * rv;
+                    res_sq[if d%6>=3{1}else{0}] += rv * rv;
                 }
             }
-            if res_sq.sqrt() / f_ref <= 1e-6 && iter > 0 {
+            residual=(res_sq[0].sqrt()/force_ref).max(res_sq[1].sqrt()/moment_ref);
+            if residual <= 1e-6 && iter > 0 {
                 converged = true;
                 break;
             }
@@ -920,27 +965,28 @@ pub fn solve_nonlinear_pipe_stress(
         for (si, sup) in cfg.supports.iter().enumerate() {
             if let NonlinearPipeSupport::Anchor { node_index } = sup {
                 let d0 = node_index * 6;
-                last_evals[si].reaction_n = [
-                    fi_col[d0] - f_ext[d0],
-                    fi_col[d0 + 1] - f_ext[d0 + 1],
-                    fi_col[d0 + 2] - f_ext[d0 + 2],
-                ];
-                last_evals[si].moment_nm = [
-                    fi_col[d0 + 3] - f_ext[d0 + 3],
-                    fi_col[d0 + 4] - f_ext[d0 + 4],
-                    fi_col[d0 + 5] - f_ext[d0 + 5],
-                ];
+                let mut r = [fi_col[d0]-f_ext[d0],fi_col[d0+1]-f_ext[d0+1],fi_col[d0+2]-f_ext[d0+2]];
+                let mut m = [fi_col[d0+3]-f_ext[d0+3],fi_col[d0+4]-f_ext[d0+4],fi_col[d0+5]-f_ext[d0+5]];
+                for (j,q) in cfg.supports.iter().enumerate() {
+                    let idx=match q {NonlinearPipeSupport::Anchor{node_index}|NonlinearPipeSupport::RestY{node_index,..}|NonlinearPipeSupport::GuideGap{node_index,..}|NonlinearPipeSupport::LimitStop{node_index,..}|NonlinearPipeSupport::SpringHanger{node_index,..}=>*node_index};
+                    if j!=si&&idx==*node_index{for c in 0..3{r[c]-=last_evals[j].reaction_n[c];m[c]-=last_evals[j].moment_nm[c];}}
+                }
+                last_evals[si].reaction_n=r; last_evals[si].moment_nm=m;
             }
         }
 
-        Ok((u, converged, last_evals, last_sup_trips))
+        Ok(PipeTrial{u,converged,sups:last_evals,k:last_sup_trips,slip:last_slip,residual,iterations})
     };
 
-    let (u_sus, sus_ok, sus_sups, k_sup_cold) = solve_case(&f_sus, None)?;
-    let (u_ope, ope_ok, ope_sups, k_sup_hot) = solve_case(&f_ope, Some(&u_sus))?;
-    let (u_occ, occ_ok, _, _) = solve_case(&f_occ, Some(&u_sus))?;
-    if !(sus_ok && ope_ok && occ_ok) { return Err(format!("Pipe stress HOLD: SUS={sus_ok}, OPE={ope_ok}, OCC={occ_ok}; no accepted physical results.")); }
-    let mut extra_ope_sols: Vec<(f64, Vec<f64>)> = Vec::new();
+    let mut case_history=Vec::new();
+    let history=cfg.supports.iter().any(|s|matches!(s,NonlinearPipeSupport::RestY{friction_mu,..} if *friction_mu>0.0));
+    let sus=advance_pipe_path("SUS",&vec![0.0;dof_count],&f_sus,None,history,&solve_case,&mut case_history)?;
+    let ope=advance_pipe_path("OPE",&f_sus,&f_ope,Some(&sus),history,&solve_case,&mut case_history)?;
+    let occ=advance_pipe_path("OCC",&f_sus,&f_occ,Some(&sus),history,&solve_case,&mut case_history)?;
+    let (u_sus,sus_ok,sus_sups,k_sup_cold)=(&sus.u,sus.converged,&sus.sups,&sus.k);
+    let (u_ope,ope_ok,ope_sups,k_sup_hot)=(&ope.u,ope.converged,&ope.sups,&ope.k);
+    let (u_occ,occ_ok)=(&occ.u,occ.converged);
+    let mut extra_ope_sols: Vec<(f64, PipeTrial, Vec<f64>)> = Vec::new();
     if let Some(scales) = &cfg.extra_thermal_scale_cases {
         for &sc in scales {
             let mut f_t = f_sus.clone();
@@ -951,9 +997,8 @@ pub fn solve_nonlinear_pipe_stress(
                 ];
                 for i in 0..12 { f_t[dofs[i]] += sc * pe.f_therm_glob[i]; }
             }
-            let (u_ex, ok, _, _) = solve_case(&f_t, Some(&u_sus))?;
-            if !ok { return Err(format!("Pipe stress HOLD: thermal scale {sc} did not converge.")); }
-            extra_ope_sols.push((sc, u_ex));
+            let ex=advance_pipe_path(&format!("THERMAL_{sc}"),&f_sus,&f_t,Some(&sus),history,&solve_case,&mut case_history)?;
+            extra_ope_sols.push((sc,ex,f_t));
         }
     }
 
@@ -980,6 +1025,29 @@ pub fn solve_nonlinear_pipe_stress(
         }
         fl
     };
+
+    let case_result=|case_id:&str,state:&PipeTrial,f:&[f64],thermal_scale:f64|->Result<PipeCaseResult,String>{
+        let mut force=[0.0;3];let mut moment=[0.0;3];let mut force_scale=0.0;let mut moment_scale=0.0;
+        let mut add=|i:usize,v:[f64;3],m:[f64;3]|{
+            let r=[cfg.nodes_m[i][0]-cfg.nodes_m[0][0],cfg.nodes_m[i][1]-cfg.nodes_m[0][1],cfg.nodes_m[i][2]-cfg.nodes_m[0][2]];
+            let mr=cross3(r,v);
+            for j in 0..3{force[j]+=v[j];moment[j]+=m[j]+mr[j];}
+            force_scale+=norm3(v);moment_scale+=norm3(m)+norm3(r)*norm3(v);
+        };
+        for i in 0..n_nodes{add(i,[f[6*i],f[6*i+1],f[6*i+2]],[f[6*i+3],f[6*i+4],f[6*i+5]]);}
+        let support_reactions=state.sups.iter().enumerate().map(|(i,r)|{
+            let node_index=match &cfg.supports[i]{NonlinearPipeSupport::Anchor{node_index}|NonlinearPipeSupport::RestY{node_index,..}|NonlinearPipeSupport::GuideGap{node_index,..}|NonlinearPipeSupport::LimitStop{node_index,..}|NonlinearPipeSupport::SpringHanger{node_index,..}=>*node_index};
+            add(node_index,r.reaction_n,r.moment_nm);PipeCaseSupport{support_index:i,node_index,status:r.status.clone(),force_n:r.reaction_n,moment_nm:r.moment_nm}
+        }).collect();
+        drop(add);
+        let force_relative=norm3(force)/force_scale.max(1.0);let moment_relative=norm3(moment)/moment_scale.max(1.0);
+        if force_relative>1e-6||moment_relative>1e-6{return Err(format!("Pipe stress HOLD: {case_id} global equilibrium failed."));}
+        let node_dofs=(0..n_nodes).map(|i|{let mut d=[0.0;6];d.copy_from_slice(&state.u[6*i..6*i+6]);d}).collect();
+        let member_end_forces=elems.iter().enumerate().map(|(i,pe)|{let mut v=elem_local_forces(pe,&state.u,false,true);for k in 0..12{v[k]-=thermal_scale*pe.f_therm_loc[k];}PipeCaseMember{element_id:cfg.elements[i].id.clone(),local_end_forces:v}}).collect();
+        Ok(PipeCaseResult{case_id:case_id.into(),node_dofs,support_reactions,member_end_forces,equilibrium:PipeCaseEquilibrium{force_n:force,moment_nm:moment,force_relative,moment_relative}})
+    };
+    let mut case_results=vec![case_result("SUS",&sus,&f_sus,0.0)?,case_result("OPE",&ope,&f_ope,1.0)?,case_result("OCC",&occ,&f_occ,0.0)?];
+    for (sc,ex,f) in &extra_ope_sols{case_results.push(case_result(&format!("THERMAL_{sc}"),ex,f,*sc)?);}
 
     // Evaluate ASME B31.3 Sustained (SL), Expansion Range (SE = OPE - SUS), and Occasional (SOCC) stresses
     let sc_mpa = cfg.allowable_sc_pa / 1e6;
@@ -1027,8 +1095,8 @@ pub fn solve_nonlinear_pipe_stress(
         let mut df_exp = [0.0; 12];
         for k in 0..12 { df_exp[k] = f_loc_ope[k] - f_loc_sus[k]; }
         let mut exp_mpa = eval_b313_end(&df_exp, 0, 0.0, true).max(eval_b313_end(&df_exp, 6, 0.0, true));
-        for (sc, u_ex) in &extra_ope_sols {
-            let mut f_ex = elem_local_forces(pe, u_ex, false, true);
+        for (sc, ex, _) in &extra_ope_sols {
+            let mut f_ex = elem_local_forces(pe, &ex.u, false, true);
             for k in 0..12 { f_ex[k] -= (*sc) * pe.f_therm_loc[k]; }
             let mut df_a = [0.0; 12];
             let mut df_b = [0.0; 12];
@@ -1105,6 +1173,7 @@ pub fn solve_nonlinear_pipe_stress(
     }
 
     Ok(NonlinearPipeStressResult {
+        case_results, case_history,
         dof_count,
         sus_converged: sus_ok,
         ope_converged: ope_ok,

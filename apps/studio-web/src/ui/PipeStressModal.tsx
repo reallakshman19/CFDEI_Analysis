@@ -12,6 +12,7 @@ import {
   PipeStressPort,
 } from "@g3d/core-contracts";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { PipeStressCaseTable } from "./PipeStressCaseTable";
 import { B313UtilizationChart, ColdVsHotModesSvg } from "./PipeStressCharts";
 
 export interface PipeStressModalProps {
@@ -293,6 +294,10 @@ export function PipeStressModal({ open, pipeStressPort, savedSpec, unitSystem = 
                   <div>Max Disp: <span className="text-slate-200">{shown.maxOpeDispMm.toFixed(1)} mm</span></div>
                 </div>
 
+                {shown.caseHistory && <details className="rounded border border-slate-700 p-2"><summary>Accepted load history · {shown.caseHistory.filter(x=>x.accepted).length} accepted / {shown.caseHistory.filter(x=>!x.accepted).length} rejected</summary>
+                  <div className="max-h-40 overflow-auto"><table className="w-full text-left font-mono"><thead><tr><th>Case</th><th>Fraction</th><th>Status</th><th>Residual</th><th>Iterations</th></tr></thead><tbody>{shown.caseHistory.map((h,i)=><tr key={i}><td>{h.caseId}</td><td>{h.fraction.toFixed(4)}</td><td>{h.accepted?"Accepted":"Rejected"}</td><td>{h.residual==null?"—":h.residual.toExponential(2)}</td><td>{h.iterations}</td></tr>)}</tbody></table></div>
+                </details>}
+                {shown.caseResults?.length ? <PipeStressCaseTable spec={activeSpec} cases={shown.caseResults} stresses={shown.elementStresses}/> : null}
                 <B313UtilizationChart elements={shown.elementStresses} />
                 <ColdVsHotModesSvg coldHz={shown.coldModesHz} hotHz={shown.hotOperatingModesHz} />
                 {nozzleEval && (

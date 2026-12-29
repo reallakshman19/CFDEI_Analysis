@@ -4,10 +4,11 @@ import type {
   NonlinearPipeStressSpec,
   PipeElementStressResult,
   PipeFittingKind,
-  PipeStressPort,
+  PipeStressPort, PipeStressHistoryStep, PipeStressCaseResult,
   PipeSupportReactionResult,
   Vec3,
 } from "@g3d/core-contracts";
+import { advancePipePath, frictionReturn, type Slip2 } from "./pipeStressContactHistory";
 import { validatePipeStressSpec } from "./pipeStressValidation";
 import { parseCaesarCiiText } from "./caesarCiiParser";
 import {
@@ -143,18 +144,21 @@ export function solveNonlinearPipeStressTs(spec: NonlinearPipeStressSpec): Nonli
   for (let i = 0; i < dofCount; i += 1) diagSum += KBase[i * dofCount + i];
   const defaultK = Math.max(1e8, Math.min(1e11, (diagSum / Math.max(1, dofCount)) * 20));
 
-  const solveCase = (fExt: Float64Array, seed?: Float64Array) => {
-    const u = seed ? new Float64Array(seed) : new Float64Array(dofCount);
+  const solveCase = (fExt: Float64Array, seed?: { u: Float64Array; slip: Slip2[] }) => {
+    const u = seed ? new Float64Array(seed.u) : new Float64Array(dofCount);
+    const committedSlip: Slip2[] = seed?.slip.map(s=>[...s]) ?? spec.supports.map(()=>[0,0]);
+    let lastSlip=committedSlip.map(s=>[...s] as Slip2), residual=Infinity, iterations=0;
     for (let d = 0; d < dofCount; d += 1) if (fixedMask[d]) u[d] = 0;
-    let fRefSq = 0;
-    for (let d = 0; d < dofCount; d += 1) if (!fixedMask[d]) fRefSq += fExt[d] * fExt[d];
-    const fRef = Math.max(1, Math.sqrt(fRefSq));
+    const refs=[0,0];
+    for (let d = 0; d < dofCount; d += 1) if (!fixedMask[d]) refs[d%6>=3?1:0] += fExt[d] * fExt[d];
+    const forceRef=Math.max(1,Math.sqrt(refs[0])), momentRef=Math.max(1,Math.sqrt(refs[1]));
 
     let converged = false;
     let lastSups: Array<{ status: string; rx: Vec3; mom: Vec3; fric: number; lifted: boolean }> = [];
     let lastK = new Float64Array(KBase);
 
     for (let iter = 0; iter < 35; iter += 1) {
+      iterations=iter+1; const trialSlip=committedSlip.map(s=>[...s] as Slip2);
       const fInt = new Float64Array(dofCount);
       for (let r = 0; r < dofCount; r += 1) {
         let s = 0;
@@ -162,7 +166,7 @@ export function solveNonlinearPipeStressTs(spec: NonlinearPipeStressSpec): Nonli
         fInt[r] = s;
       }
       const Kt = new Float64Array(KBase);
-      const sups = spec.supports.map((sup) => {
+      const sups = spec.supports.map((sup,si) => {
         if (sup.kind === "anchor") return { status: "ANCHORED", rx: [0, 0, 0] as Vec3, mom: [0, 0, 0] as Vec3, fric: 0, lifted: false };
         if (sup.kind === "rest_y") {
           const d0 = sup.nodeIndex * 6;
@@ -172,26 +176,15 @@ export function solveNonlinearPipeStressTs(spec: NonlinearPipeStressSpec): Nonli
             const ny = ky * pen;
             fInt[d0 + 1] -= ny;
             Kt[(d0 + 1) * dofCount + (d0 + 1)] += ky;
-            let rx = 0, rz = 0, fric = 0, st = "CLOSED";
-            if (sup.frictionMu > 1e-9) {
-              const tx = -ky * u[d0], tz = -ky * u[d0 + 2], tn = Math.hypot(tx, tz), tmax = sup.frictionMu * ny;
-              if (tn <= tmax) {
-                rx = tx; rz = tz; fric = tn; st = "STICK";
-                fInt[d0] -= rx; fInt[d0 + 2] -= rz;
-                Kt[d0 * dofCount + d0] += ky; Kt[(d0 + 2) * dofCount + (d0 + 2)] += ky;
-              } else {
-                const sx = tx / tn, sz = tz / tn;
-                rx = tmax * sx; rz = tmax * sz; fric = tmax; st = "SLIDING";
-                fInt[d0] -= rx; fInt[d0 + 2] -= rz;
-                const ct = ky * (tmax / tn);
-                Kt[d0 * dofCount + d0] += ct * (1 - sx * sx);
-                Kt[(d0 + 2) * dofCount + (d0 + 2)] += ct * (1 - sz * sz);
-                Kt[d0 * dofCount + (d0 + 2)] -= ct * sx * sz;
-                Kt[(d0 + 2) * dofCount + d0] -= ct * sx * sz;
-              }
-            }
-            return { status: st, rx: [rx, ny, rz] as Vec3, mom: [0, 0, 0] as Vec3, fric, lifted: false };
+            const tr=frictionReturn([u[d0],u[d0+2]],committedSlip[si],ky,ny,sup.frictionMu);
+            trialSlip[si]=tr.slip;
+            const [rx,rz]=tr.reaction, [a,b,c]=tr.tangent;
+            fInt[d0]-=rx; fInt[d0+2]-=rz;
+            Kt[d0*dofCount+d0]+=a; Kt[(d0+2)*dofCount+d0+2]+=b;
+            Kt[d0*dofCount+d0+2]+=c; Kt[(d0+2)*dofCount+d0]+=c;
+            return { status: sup.frictionMu>0?(tr.sliding?"SLIDING":"STICK"):"CLOSED", rx:[rx,ny,rz] as Vec3, mom:[0,0,0] as Vec3,fric:Math.hypot(rx,rz),lifted:false };
           }
+          trialSlip[si]=[u[d0],u[d0+2]];
           return { status: "LIFT_OFF", rx: [0, 0, 0] as Vec3, mom: [0, 0, 0] as Vec3, fric: 0, lifted: true };
         }
         if (sup.kind === "guide_gap") {
@@ -230,15 +223,16 @@ export function solveNonlinearPipeStressTs(spec: NonlinearPipeStressSpec): Nonli
         Kt[(d0 + 1) * dofCount + (d0 + 1)] += sup.springRateNm;
         return { status: "SPRING", rx: [0, fy, 0] as Vec3, mom: [0, 0, 0] as Vec3, fric: 0, lifted: false };
       });
-      lastSups = sups;
+      lastSups = sups; lastSlip=trialSlip;
       lastK = Kt;
 
       const res = new Float64Array(dofCount);
-      let rSq = 0;
+      const rSq=[0,0];
       for (let d = 0; d < dofCount; d += 1) {
-        if (!fixedMask[d]) { res[d] = fExt[d] - fInt[d]; rSq += res[d] * res[d]; }
+        if (!fixedMask[d]) { res[d] = fExt[d] - fInt[d]; rSq[d%6>=3?1:0] += res[d] * res[d]; }
       }
-      if (Math.sqrt(rSq) / fRef <= 1e-6 && iter > 0) { converged = true; break; }
+      residual=Math.max(Math.sqrt(rSq[0])/forceRef,Math.sqrt(rSq[1])/momentRef);
+      if (residual <= 1e-6 && iter > 0) { converged = true; break; }
 
       const KSolv = new Float64Array(Kt);
       for (let d = 0; d < dofCount; d += 1) {
@@ -260,22 +254,26 @@ export function solveNonlinearPipeStressTs(spec: NonlinearPipeStressSpec): Nonli
         let ku = 0, km = 0;
         for (let j = 0; j < dofCount; j += 1) { ku += KBase[(d0 + c) * dofCount + j] * u[j]; km += KBase[(d0 + 3 + c) * dofCount + j] * u[j]; }
         rx[c] = ku - fExt[d0 + c]; mom[c] = km - fExt[d0 + 3 + c];
+        // Co-located explicit springs/contact forces are separately reported.
+        spec.supports.forEach((q,j)=>{if(j!==si && q.nodeIndex===sup.nodeIndex){rx[c]-=lastSups[j].rx[c];mom[c]-=lastSups[j].mom[c];}});
       }
       lastSups[si].rx = rx; lastSups[si].mom = mom;
     });
-    return { u, converged, sups: lastSups, Kt: lastK };
+    return { u, converged, sups: lastSups, Kt: lastK, slip:lastSlip, residual, iterations };
   };
 
-  const sus = solveCase(fSus);
-  const ope = solveCase(fOpe, sus.u);
-  const occ = solveCase(fOcc, sus.u);
+  const caseHistory: PipeStressHistoryStep[]=[];
+  const history=spec.supports.some(s=>s.kind==="rest_y" && s.frictionMu>0);
+  const sus = advancePipePath("SUS",new Float64Array(dofCount),fSus,undefined,history,solveCase,caseHistory);
+  const ope = advancePipePath("OPE",fSus,fOpe,sus,history,solveCase,caseHistory);
+  const occ = advancePipePath("OCC",fSus,fOcc,sus,history,solveCase,caseHistory);
   if (!sus.converged || !ope.converged || !occ.converged) throw new Error(`Pipe stress HOLD: SUS=${sus.converged}, OPE=${ope.converged}, OCC=${occ.converged}; no accepted physical results.`);
 
   const extra = (spec.extraThermalScaleCases ?? []).map(sc => {
     const f = Float64Array.from(fSus, (v, d) => v + sc * (fOpe[d] - v));
-    const sol = solveCase(f, sus.u);
+    const sol = advancePipePath(`THERMAL_${sc}`,fSus,f,sus,history,solveCase,caseHistory);
     if (!sol.converged) throw new Error(`Pipe stress HOLD: thermal scale ${sc} did not converge.`);
-    return { sc, u: sol.u };
+    return { sc, u: sol.u, sol, f };
   });
   const nModes = spec.numModes ?? 4;
   const coldModesHz = extractLowestPipeModesTs(dofCount, fixedMask, sus.Kt, MBase, nModes);
@@ -295,6 +293,25 @@ export function solveNonlinearPipeStressTs(spec: NonlinearPipeStressSpec): Nonli
     }
     return fl;
   };
+
+  const caseResult = (caseId:string, state:ReturnType<typeof solveCase>, f:Float64Array, thermalScale:number):PipeStressCaseResult=>{
+    const forceN:Vec3=[0,0,0], momentNm:Vec3=[0,0,0];let forceScale=0,momentScale=0;
+    const add=(i:number,v:Vec3,m:Vec3)=>{
+      const r=spec.nodesM[i].map((x,j)=>x-spec.nodesM[0][j]);
+      const mr:Vec3=[m[0]+r[1]*v[2]-r[2]*v[1],m[1]+r[2]*v[0]-r[0]*v[2],m[2]+r[0]*v[1]-r[1]*v[0]];
+      for(let j=0;j<3;j++){forceN[j]+=v[j];momentNm[j]+=mr[j];}
+      forceScale+=Math.hypot(...v);momentScale+=Math.hypot(...m)+Math.hypot(...r)*Math.hypot(...v);
+    };
+    for(let i=0;i<nNodes;i++) add(i,[f[6*i],f[6*i+1],f[6*i+2]],[f[6*i+3],f[6*i+4],f[6*i+5]]);
+    const supportReactions=state.sups.map((r,i)=>{const nodeIndex=spec.supports[i].nodeIndex;add(nodeIndex,r.rx,r.mom);return {supportIndex:i,nodeIndex,status:r.status,forceN:r.rx,momentNm:r.mom};});
+    const forceRelative=Math.hypot(...forceN)/Math.max(1,forceScale),momentRelative=Math.hypot(...momentNm)/Math.max(1,momentScale);
+    if(forceRelative>1e-6||momentRelative>1e-6)throw new Error(`Pipe stress HOLD: ${caseId} global equilibrium failed.`);
+    return {caseId,nodeDofs:spec.nodesM.map((_,i)=>Array.from(state.u.slice(i*6,i*6+6))),supportReactions,
+      memberEndForces:prepared.map(pe=>{const v=elemLocalF(pe,state.u,false,true);for(let k=0;k<12;k++)v[k]-=thermalScale*pe.fThermLoc[k];return {elementId:pe.el.id,localEndForces:Array.from(v)};}),
+      equilibrium:{forceN,momentNm,forceRelative,momentRelative}};
+  };
+  const caseResults=[caseResult("SUS",sus,fSus,0),caseResult("OPE",ope,fOpe,1),caseResult("OCC",occ,fOcc,0),
+    ...extra.map(e=>caseResult(`THERMAL_${e.sc}`,e.sol,e.f,e.sc))];
 
   const scMpa = spec.allowableScPa / 1e6, shMpa = spec.allowableShPa / 1e6;
   const fCyc = Math.max(0.1, Math.min(1.2, spec.cyclicFactorF ?? 1.0)), occAllow = 1.33 * shMpa;
@@ -361,7 +378,7 @@ export function solveNonlinearPipeStressTs(spec: NonlinearPipeStressSpec): Nonli
   }
 
   return {
-    dofCount, susConverged: sus.converged, opeConverged: ope.converged, occConverged: occ.converged,
+    caseResults, caseHistory, dofCount, susConverged: sus.converged, opeConverged: ope.converged, occConverged: occ.converged,
     maxSusRatio: maxSusR, maxExpRatio: maxExpR, maxOccRatio: maxOccR,
     passesB313: sus.converged && ope.converged && occ.converged && maxSusR <= 1 && maxExpR <= 1 && maxOccR <= 1,
     liftedSupportCountOpe: liftedCnt, maxOpeDispMm, coldModesHz, hotOperatingModesHz,
