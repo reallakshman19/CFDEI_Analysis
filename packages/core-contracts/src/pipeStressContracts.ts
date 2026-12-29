@@ -53,6 +53,7 @@ export interface PipeStressMaterialSpec {
   youngsModulusPa:number; poissonsRatio:number; metalDensityKgM3:number; thermalAlphaPerK:number; allowableScPa:number; allowableShPa:number;
 }
 /** Reviewed two-port rigid link; zero thermal strain is an explicit physical assumption, not inferred from its class. */
+export interface ReviewedMaterialReceipt{code:"3";number:number;name:string;ordinal:number;sourceRevision:string;temperatureC:number;evidenceRef:string;properties:PipeStressMaterialSpec;}
 export interface PipeStressRigidBodySpec {id:string;startNode:number;endNode:number;massKg:number;cogM:Vec3;zeroThermalStrainReviewed:true;evidenceRef?:string;}
 /** Explicit dimensioned local stiffness for coincident physical connection ports, in N/m and Nm/rad. */
 export interface PipeStressJunctionSpec {id:string;startNode:number;endNode:number;axis:Vec3;planeNormal:Vec3;stiffness:number[][];evidenceRef:string;}
@@ -64,7 +65,7 @@ export interface NonlinearPipeStressSpec {
   rigidBodies?:PipeStressRigidBodySpec[];
   name?: string;
   materialByElement?: Record<string,PipeStressMaterialSpec>;
-  reviewedSource?: { networkId: string; nodeIds: string[]; supportRecordIds: string[]; excludedVisualMarkerIds?: string[]; reviewedArcProjectionIds?:string[]; reviewedTeeProjectionIds?:string[]; reviewedOutletProjectionIds?:string[]; reviewedCiiIdentityProjectionIds?:string[]; reviewedCiiSectionProjectionIds?:string[]; excludedGraphicAnchorId?:string; originalOperatingBySegment?:Record<string,{pressurePa:number;deltaTempC:number}>; originalSpringPreloadByRecord?:Record<string,number> };
+  reviewedSource?: { networkId: string; nodeIds: string[]; supportRecordIds: string[]; excludedVisualMarkerIds?: string[]; reviewedArcProjectionIds?:string[]; reviewedTeeProjectionIds?:string[]; reviewedOutletProjectionIds?:string[]; reviewedCiiIdentityProjectionIds?:string[]; reviewedCiiSectionProjectionIds?:string[]; reviewedMaterialBySegment?:Record<string,ReviewedMaterialReceipt>; excludedGraphicAnchorId?:string; originalOperatingBySegment?:Record<string,{pressurePa:number;deltaTempC:number}>; originalSpringPreloadByRecord?:Record<string,number> };
   nodesM: Vec3[];
   elements: PipeStressElementSpec[];
   supports: NonlinearPipeSupportSpec[];

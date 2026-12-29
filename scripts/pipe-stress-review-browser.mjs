@@ -316,6 +316,22 @@ try {
   await dialog.getByText("Accepted signed case results / CSV",{exact:true}).click();await dialog.getByLabel("Case",{exact:true}).selectOption("W-CONTROL");await dialog.getByLabel("Table",{exact:true}).selectOption("supports");
   const crDl=page.waitForEvent("download");await dialog.getByRole("button",{name:"Export CSV"}).click();const crFile=await crDl;const crCsv=await readFile(await crFile.path(),"utf8");const crCols=crCsv.split("\n")[1].split(",");assert(Math.abs(Number(crCols[5].replaceAll('"',''))-(7850*Math.PI/4*(.2191**2-(.2191-2*.00818)**2)*9.80665+294.1995))<1e-6);
   if(process.env.SCREENSHOT_DIR)await page.screenshot({path:resolve(process.env.SCREENSHOT_DIR,"reviewed-cii-rigid-reference-rust.png")});
+  await dialog.getByRole("button",{name:"Close",exact:true}).click();
+  const materialRequests=[];page.on("request",r=>{if(r.url().includes("/materials/b313-code-3.json"))materialRequests.push(r.url());});
+  await page.locator('input[type=file][accept=".json"]').setInputFiles(resolve("apps/studio-web/tests/fixtures/pipe-stress/authored-cii-material-control.json"));if(!await panel.isVisible())await exp.click();
+  await panel.getByText(/Source material library · explicit cold reference/).waitFor({timeout:30000});assert.equal(materialRequests.length,0);
+  await panel.getByText("Named mechanical reference case (optional)",{exact:true}).click();
+  await panel.getByLabel("Reference formula").selectOption("W");await panel.getByLabel("Reference case identifier").fill("W-MAT");await panel.getByLabel("Reference authority").selectOption("OWNER_BENCHMARK_REFERENCE");await panel.getByLabel("Reference case evidence").fill("Fabricated independent mixed material source reference");await panel.getByRole("checkbox",{name:/Verified this exact formula/}).check();
+  await panel.getByText(/Source material library · explicit cold reference/).click();await panel.getByLabel("Source material code").selectOption("3");await panel.getByLabel("Cold material reference temperature").fill("21");
+  await panel.getByRole("button",{name:"Load and verify source library"}).click();await panel.getByText(/Exact source shard verified/).waitFor({timeout:30000});assert.equal(materialRequests.length,1);
+  await panel.getByText(/Preview 2\/2 exact material matches; 0 held/).waitFor();await panel.getByRole("checkbox",{name:/Explicitly review source code 3/}).check();await panel.getByRole("button",{name:"Stage matched cold material rows"}).click();await panel.getByText(/2 source material receipts staged/).waitFor();
+  await panel.getByText("Reviewed material / allowable basis",{exact:true}).click();await panel.locator('input[aria-label$="m:cyclicFactorF"]').fill("1");await panel.getByLabel("Liberal allowable").selectOption("no");
+  await panel.getByText("Reviewed operating conditions (2)",{exact:true}).click();for(const id of ["P1","P2"]){await panel.getByText(id+" source",{exact:true}).click();for(const key of ["pressurePa","deltaTempC","fluidDensityKgM3","insulationMassKgM","corrosionAllowanceMm"])await panel.locator('input[aria-label$="'+id+':'+key+'"]').fill("0");}
+  await panel.getByRole("checkbox",{name:/I reviewed all entered properties/}).check();await panel.getByRole("status").getByText(/INPUT READY/).waitFor();
+  await panel.getByRole("button",{name:"Transfer reviewed model to solver"}).click();await dialog.getByText(/NOT EVALUATED · reference only/).waitFor({timeout:30000});await dialog.getByRole("button",{name:/Verify Full Nonlinear System in Rust WASM/}).click();await dialog.getByText(/· Rust WASM/).waitFor({timeout:60000});
+  await dialog.getByText("Accepted signed case results / CSV",{exact:true}).click();await dialog.getByLabel("Case",{exact:true}).selectOption("W-MAT");await dialog.getByLabel("Table",{exact:true}).selectOption("supports");
+  const cmDl=page.waitForEvent("download");await dialog.getByRole("button",{name:"Export CSV"}).click();const cmFile=await cmDl;const cmCsv=await readFile(await cmFile.path(),"utf8");const cmCols=cmCsv.split("\n")[1].split(",");assert(Math.abs(Number(cmCols[5].replaceAll('"',''))-(7800+8000)*Math.PI/4*(.2191**2-(.2191-2*.00818)**2)*9.80665)<1e-6);
+  if(process.env.SCREENSHOT_DIR)await page.screenshot({path:resolve(process.env.SCREENSHOT_DIR,"reviewed-cii-material-rust.png")});
   assert.deepEqual(errors,[]);
   console.log("PASS actual browser WT01 HOLD; reviewed authored beam transfers exact zero operating properties; real Rust worker candidate accepted; zero page errors.");
 } catch(e) {

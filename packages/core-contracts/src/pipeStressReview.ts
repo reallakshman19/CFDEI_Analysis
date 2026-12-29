@@ -1,4 +1,5 @@
-import type { NonlinearPipeStressSpec, NonlinearPipeSupportSpec, PipeStressElementSpec, PipeStressPhysicalArc, PipeStressMaterialSpec,PipeStressRigidBodySpec,PipeStressPhysicalTaper,PipeStressJunctionSpec } from "./pipeStressContracts";
+import {MATERIAL_SOURCE_REVISION,materialIdentityMatches} from "./pipeStressMaterialLibrary";
+import type { NonlinearPipeStressSpec, NonlinearPipeSupportSpec, PipeStressElementSpec, PipeStressPhysicalArc, PipeStressMaterialSpec,PipeStressRigidBodySpec,PipeStressPhysicalTaper,PipeStressJunctionSpec,ReviewedMaterialReceipt } from "./pipeStressContracts";
 import type { Vec3 } from "./math3d";
 import {projectCiiIdentities} from "./pipeStressCiiIdentityProjection";
 import {exactCiiStiffnessNm,sourceSupportPhysicalDirection} from "./pipeStressCiiSupportReview";
@@ -31,6 +32,7 @@ export interface PipeStressReviewInput {
   outletByProjection?:Record<string,Pick<PipeStressJunctionSpec,"stiffness"|"evidenceRef">&{masslessOffsetReviewed:true;neckAnnulusReviewed:true}>;
   teeByProjection?:Record<string,Pick<PipeStressJunctionSpec,"stiffness"|"evidenceRef">>;
   materialBySegment?:Record<string,PipeStressMaterialSpec>;
+  reviewedMaterialBySegment?:Record<string,ReviewedMaterialReceipt>;
   rigidBySegment?:Record<string,Pick<PipeStressRigidBodySpec,"massKg"|"cogM"|"zeroThermalStrainReviewed"> & {evidenceRef:string}>;
   taperBySegment?:Record<string,{sifInPlane:number;sifOutOfPlane:number;reviewed:true}>;
   arcFactorsByComponent?: Record<string,Pick<PipeStressPhysicalArc,"inPlaneFlexibility"|"outOfPlaneFlexibility"|"torsionFlexibility"|"sifInPlane"|"sifOutOfPlane">>;
@@ -203,7 +205,7 @@ export function reviewNetworkForPipeStress(network: PipingNetworkSpec, review?: 
     if (!allowRank&&!group.some(n => anchorIndices.has(n))) add("UNRESTRAINED_GROUP", "node", network.nodes[i].id, "Connected component has no reviewed anchor for bounded beam solve.");
   }
   if (network.nodes.length < 2 || network.segments.length < 1) add("EMPTY_MODEL", "model", network.id, "No physical model.");
-  const distinctSourceMaterials = new Set(network.segments.map(s=>network.structuralSource?.operatingEvidence[s.sourceBinding?.componentId??""]?.materialId).filter(Boolean));
+  const distinctSourceMaterials = new Set(network.segments.filter(s=>!rigidSegs.has(s.id)).map(s=>{const e=network.structuralSource?.operatingEvidence[s.sourceBinding?.componentId??""];return e?.materialNumber!==undefined?String(e.materialNumber)+":"+String(e.materialId??""):e?.materialId;}).filter(Boolean));
   const distinctSourceTemperatures = new Set(network.segments.map(s=>network.structuralSource?.operatingEvidence[s.sourceBinding?.componentId??""]?.temperature1C).filter(v=>v!==undefined));
   for(const id of Object.keys(review?.rigidBySegment??{}))if(twoPorts.get(id)?.kind!=="rigid"||!rigidSegs.has(id))add("RIGID_REVIEW","segment",id,"Selected rigid body is not eligible for this exact source case.");
   for(const id of Object.keys(review?.taperBySegment??{}))if(!elements.some(e=>e.id===id&&e.physicalTaper))add("TAPER_REVIEW","segment",id,"Selected reducer is not eligible for this exact source case.");
@@ -219,7 +221,11 @@ export function reviewNetworkForPipeStress(network: PipingNetworkSpec, review?: 
   if (!m || !positive(m.youngsModulusPa) || !number(m.poissonsRatio) || m.poissonsRatio < 0 || m.poissonsRatio >= 0.5 ||
       !positive(m.metalDensityKgM3) || !number(m.thermalAlphaPerK) || !positive(m.allowableScPa) || !positive(m.allowableShPa) ||
       !positive(m.cyclicFactorF) || typeof m.useLiberalAllowable !== "boolean") add("MATERIAL_REVIEW", "model", network.id, "Review uniform material, allowables, cyclic factor and liberal allowable basis explicitly.");
-  const spec = issues.length === 0 && m ? { name: network.name, reviewedSource: { networkId: network.id, nodeIds: network.nodes.map(n => n.id), supportRecordIds, excludedVisualMarkerIds: projection.excludedIds, reviewedArcProjectionIds:arcProjection.applied.map(p=>p.id),reviewedTeeProjectionIds:teeProjection.applied.map(p=>p.id),reviewedOutletProjectionIds:outletProjection.applied.map(p=>p.id),reviewedCiiIdentityProjectionIds:identityProjection.applied.map(p=>p.id),reviewedCiiSectionProjectionIds:identityProjection.appliedSections.map(p=>p.id),excludedGraphicAnchorId:graphicFallbackId,...(referenceCase?{originalOperatingBySegment,originalSpringPreloadByRecord}:{}) }, referenceCase,supportStabilityProfile:allowRank?"ACTIVE_RIGID_MODE_RANK" as const:undefined,nodesM, elements, rigidBodies,junctions, supports, occasionalForces: [], materialByElement:materialMap, ...m, numModes: 4 } : null;
+  for(const [id,v] of Object.entries(review?.reviewedMaterialBySegment??{})){
+    const seg=network.segments.find(s=>s.id===id),ev=network.structuralSource?.operatingEvidence[seg?.sourceBinding?.componentId??""],m=materialMap?.[id];
+    if(!referenceCase||!seg||rigidSegs.has(id)||!ev||!materialIdentityMatches(ev,v)||v.code!=="3"||v.sourceRevision!==MATERIAL_SOURCE_REVISION||!number(v.temperatureC)||!v.evidenceRef?.trim()||!m||!v.properties||!Object.keys(m).every(k=>m[k as keyof PipeStressMaterialSpec]===v.properties[k as keyof PipeStressMaterialSpec]))add("MEMBER_MATERIAL_RECEIPT","segment",id,"Source library receipt is stale, mismatched, or outside an explicitly named cold reference.");
+  }
+  const spec = issues.length === 0 && m ? { name: network.name, reviewedSource: { networkId: network.id, nodeIds: network.nodes.map(n => n.id), supportRecordIds, excludedVisualMarkerIds: projection.excludedIds, reviewedArcProjectionIds:arcProjection.applied.map(p=>p.id),reviewedTeeProjectionIds:teeProjection.applied.map(p=>p.id),reviewedOutletProjectionIds:outletProjection.applied.map(p=>p.id),reviewedCiiIdentityProjectionIds:identityProjection.applied.map(p=>p.id),reviewedCiiSectionProjectionIds:identityProjection.appliedSections.map(p=>p.id),reviewedMaterialBySegment:review?.reviewedMaterialBySegment,excludedGraphicAnchorId:graphicFallbackId,...(referenceCase?{originalOperatingBySegment,originalSpringPreloadByRecord}:{}) }, referenceCase,supportStabilityProfile:allowRank?"ACTIVE_RIGID_MODE_RANK" as const:undefined,nodesM, elements, rigidBodies,junctions, supports, occasionalForces: [], materialByElement:materialMap, ...m, numModes: 4 } : null;
   return { issues, spec, nodeIds: network.nodes.map(n => n.id), supportRecordIds };
 }
 

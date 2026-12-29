@@ -1,7 +1,7 @@
 import type { UxmlAxisContract } from "./uxmlContracts";
 export type RawPipeSourceRecord=Record<string,unknown>;
 export interface PipeSourceOperatingEvidence {
-  componentId:string; componentKind:string; materialId?:string;
+  componentId:string; componentKind:string; materialId?:string; materialNumber?:number;
   outerDiameterMm?:number; wallThicknessMm?:number;
   installationTempC?:number; temperature1C?:number; temperature2C?:number; pressure1Pa?:number; pressure2Pa?:number;
   corrosionAllowanceMm?:number; fluidDensityKgM3?:number; metalDensityKgM3?:number;

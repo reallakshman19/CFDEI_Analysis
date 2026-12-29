@@ -1,6 +1,7 @@
 import { useState, useEffect, useMemo } from "react";
+import { PipeStressMaterialPackReview } from "./PipeStressMaterialPackReview";
 import { PipeStressArcPreview } from "./PipeStressArcPreview";
-import { reviewNetworkForPipeStress, projectReviewedVisualMarkers, reviewSourceArcs, reviewSourceFittings, reviewTwoPortFittings, projectReviewedArcs,projectReviewedTees,projectReviewedOutlets,validPipeStressReferenceCase,reviewCiiSupportProposals,projectCiiIdentities,type PipeStressReferenceCase, type PipeStressReviewInput, type PipingNetworkSpec, type NonlinearPipeSupportSpec, type Vec3 } from "@g3d/core-contracts";
+import { reviewNetworkForPipeStress, projectReviewedVisualMarkers, reviewSourceArcs, reviewSourceFittings, reviewTwoPortFittings, projectReviewedArcs,projectReviewedTees,projectReviewedOutlets,validPipeStressReferenceCase,reviewCiiSupportProposals,projectCiiIdentities,type ReviewedMaterialReceipt,type PipeStressReferenceCase, type PipeStressReviewInput, type PipingNetworkSpec, type NonlinearPipeSupportSpec, type Vec3 } from "@g3d/core-contracts";
 type Props = { network: PipingNetworkSpec; onTransfer: (r: PipeStressReviewInput) => void; onSelect: (kind: "node" | "segment", id: string) => void };
 const materialFields = [
   ["youngsModulusPa", "Young's modulus (Pa)"], ["poissonsRatio", "Poisson ratio"],
@@ -15,6 +16,7 @@ export function PipeStressReviewPanel({ network, onTransfer, onSelect }: Props) 
   const [fields, setFields] = useState<Record<string, string>>({});
   const [liberal, setLiberal] = useState("");
   const [perMemberMaterial,setPerMemberMaterial]=useState(false);
+  const [materialReceipts,setMaterialReceipts]=useState<Record<string,ReviewedMaterialReceipt>>({});
   const [rankProfile,setRankProfile]=useState(false);
   const [identitySelected,setIdentitySelected]=useState<string[]>([]),[identityPreview,setIdentityPreview]=useState<string[]|null>(null),[identityApplied,setIdentityApplied]=useState<string[]>([]);
   const [selectedCiiSupports,setSelectedCiiSupports]=useState<string[]>([]),[reviewZeroCiiGap,setReviewZeroCiiGap]=useState(false);
@@ -25,7 +27,7 @@ export function PipeStressReviewPanel({ network, onTransfer, onSelect }: Props) 
   const [outletSelected,setOutletSelected]=useState<string[]>([]),[outletPreview,setOutletPreview]=useState<string[]|null>(null),[outletApplied,setOutletApplied]=useState<string[]>([]),[offsetReviewed,setOffsetReviewed]=useState<string[]>([]),[neckReviewed,setNeckReviewed]=useState<string[]>([]);
   const [teeSelected,setTeeSelected]=useState<string[]>([]),[teePreview,setTeePreview]=useState<string[]|null>(null),[teeApplied,setTeeApplied]=useState<string[]>([]);
   const [selected,setSelected]=useState<string[]>([]),[preview,setPreview]=useState<string[]|null>(null),[applied,setApplied]=useState<string[]>([]);
-  useEffect(()=>{setFields({});setLiberal("");setAccepted(false);setPerMemberMaterial(false);setRankProfile(false);setSelectedCiiSupports([]);setReviewZeroCiiGap(false);setIdentitySelected([]);setIdentityPreview(null);setIdentityApplied([]);setRefFormula("");setRefAuthority("");setRefId("");setRefEvidence("");setRefVerified(false);setSelectedTwoPorts([]);setZeroStrainReviewed([]);setSelected([]);setPreview(null);setApplied([]);setArcSelected([]);setArcPreview(null);setArcApplied([]);setTeeSelected([]);setTeePreview(null);setTeeApplied([]);setOutletSelected([]);setOutletPreview(null);setOutletApplied([]);setOffsetReviewed([]);setNeckReviewed([]);},[network]);
+  useEffect(()=>{setFields({});setLiberal("");setAccepted(false);setPerMemberMaterial(false);setMaterialReceipts({});setRankProfile(false);setSelectedCiiSupports([]);setReviewZeroCiiGap(false);setIdentitySelected([]);setIdentityPreview(null);setIdentityApplied([]);setRefFormula("");setRefAuthority("");setRefId("");setRefEvidence("");setRefVerified(false);setSelectedTwoPorts([]);setZeroStrainReviewed([]);setSelected([]);setPreview(null);setApplied([]);setArcSelected([]);setArcPreview(null);setArcApplied([]);setTeeSelected([]);setTeePreview(null);setTeeApplied([]);setOutletSelected([]);setOutletPreview(null);setOutletApplied([]);setOffsetReviewed([]);setNeckReviewed([]);},[network]);
   const identityOptions=useMemo(()=>projectCiiIdentities(network),[network]);
   const identityWorking=useMemo(()=>projectCiiIdentities(network,identityApplied),[network,identityApplied]);
   const identityPreviewed=identityPreview?projectCiiIdentities(network,identityPreview):null;
@@ -77,7 +79,7 @@ export function PipeStressReviewPanel({ network, onTransfer, onSelect }: Props) 
   const materialBySegment=perMemberMaterial?Object.fromEntries(outletWorking.network.segments.filter(seg=>!rigidIds.has(seg.id)).map(seg=>[seg.id,Object.fromEntries(materialKeys.map(([k])=>[k,val("mat:"+seg.id+":"+k)]))])) as unknown as PipeStressReviewInput["materialBySegment"]:undefined;
   const teeByProjection=Object.fromEntries(teeWorking.applied.map(p=>[p.id,{evidenceRef:fields[p.id+":evidence"]??"",stiffness:Array.from({length:6},(_,i)=>Array.from({length:6},(_,j)=>val(p.id+":K"+Math.min(i,j)+":"+Math.max(i,j))))}]));
   const outletByProjection=Object.fromEntries(outletWorking.applied.map(p=>[p.id,{evidenceRef:fields[p.id+":evidence"]??"",stiffness:Array.from({length:6},(_,i)=>Array.from({length:6},(_,j)=>val(p.id+":K"+Math.min(i,j)+":"+Math.max(i,j)))),masslessOffsetReviewed:offsetReviewed.includes(p.id),neckAnnulusReviewed:neckReviewed.includes(p.id)}])) as PipeStressReviewInput["outletByProjection"];
-  const review = { referenceCase,supportStabilityProfile:rankProfile?"ACTIVE_RIGID_MODE_RANK" as const:undefined, material, materialBySegment,rigidBySegment,taperBySegment, operatingBySegment, supportsByRecord, excludedVisualMarkerProposalIds:applied,selectedCiiIdentityProjectionIds:identityApplied,selectedArcProjectionIds:arcApplied,arcFactorsByComponent,selectedTeeProjectionIds:teeApplied,teeByProjection,selectedOutletProjectionIds:outletApplied,outletByProjection };
+  const review = { referenceCase,supportStabilityProfile:rankProfile?"ACTIVE_RIGID_MODE_RANK" as const:undefined, material, materialBySegment,reviewedMaterialBySegment:materialReceipts,rigidBySegment,taperBySegment, operatingBySegment, supportsByRecord, excludedVisualMarkerProposalIds:applied,selectedCiiIdentityProjectionIds:identityApplied,selectedArcProjectionIds:arcApplied,arcFactorsByComponent,selectedTeeProjectionIds:teeApplied,teeByProjection,selectedOutletProjectionIds:outletApplied,outletByProjection };
   const result = reviewNetworkForPipeStress(network, review);
   return <section aria-label="Pipe stress source review" className="space-y-2 rounded border border-amber-700 p-2">
     <h3 className="font-semibold text-amber-200">B31.3 candidate · Review source model</h3>
@@ -192,10 +194,11 @@ export function PipeStressReviewPanel({ network, onTransfer, onSelect }: Props) 
         </li>;
       })}
     </ul></details>
+    <PipeStressMaterialPackReview network={outletWorking.network} rigidIds={rigidIds} enabled={coldReference} staged={Object.keys(materialReceipts).length} onStage={rows=>{setMaterialReceipts(rows);setPerMemberMaterial(true);setAccepted(false);setFields(old=>{const next={...old};for(const id of Object.keys(materialReceipts))for(const [k] of materialKeys)delete next["mat:"+id+":"+k];for(const [id,r] of Object.entries(rows))for(const [k,v] of Object.entries(r.properties))next["mat:"+id+":"+k]=String(v);const first=Object.values(rows)[0];if(first)for(const [k,v] of Object.entries(first.properties))next["m:"+k]=String(v);return next;});}} onClear={()=>{setFields(old=>{const next={...old};for(const id of Object.keys(materialReceipts))for(const [k] of materialKeys)delete next["mat:"+id+":"+k];return next;});setMaterialReceipts({});setAccepted(false);}}/>
     <details><summary>Reviewed material / allowable basis</summary>{materialFields.map(([k, label]) => input("m:" + k, label))}
       <label>Liberal allowable <select value={liberal} onChange={e => { setAccepted(false); setLiberal(e.target.value); }}><option value="">Select explicitly</option><option value="no">No</option><option value="yes">Yes</option></select></label>
       <label className="block"><input type="checkbox" checked={perMemberMaterial} onChange={e=>{setPerMemberMaterial(e.target.checked);setAccepted(false);}}/> Review material / allowable per member (required for mixed source grades or temperatures)</label>
-      {perMemberMaterial&&outletWorking.network.segments.filter(seg=>!rigidIds.has(seg.id)).map(seg=><details key={seg.id}><summary>{seg.label} · {network.structuralSource?.operatingEvidence[seg.sourceBinding?.componentId??""]?.materialId??"explicit review"}</summary>
+      {perMemberMaterial&&outletWorking.network.segments.filter(seg=>!rigidIds.has(seg.id)).map(seg=><details key={seg.id}><summary>{seg.label} · {network.structuralSource?.operatingEvidence[seg.sourceBinding?.componentId??""]?.materialId??network.structuralSource?.operatingEvidence[seg.sourceBinding?.componentId??""]?.materialNumber??"explicit review"}</summary>
         <button type="button" onClick={()=>{setAccepted(false);setFields(f=>({...f,...Object.fromEntries(materialKeys.map(([k])=>["mat:"+seg.id+":"+k,fields["m:"+k]??""]))}));}}>Copy reviewed uniform properties to this member</button>
         {materialKeys.map(([k,label])=>input("mat:"+seg.id+":"+k,label))}
       </details>)}
@@ -204,7 +207,7 @@ export function PipeStressReviewPanel({ network, onTransfer, onSelect }: Props) 
       const e=network.structuralSource?.operatingEvidence[seg.sourceBinding?.componentId??""];
       const sourceValues=e?{pressurePa:e.pressure1Pa,deltaTempC:e.temperature1C!==undefined&&e.installationTempC!==undefined?e.temperature1C-e.installationTempC:undefined,fluidDensityKgM3:e.fluidDensityKgM3,insulationMassKgM:e.insulationMassKgM,corrosionAllowanceMm:e.corrosionAllowanceMm}:undefined;
       return <details key={seg.id}><summary>{seg.label}</summary>
-        {e&&<div className="text-sky-200">Source {e.materialId??"material unknown"} · OD {e.outerDiameterMm??"?"} mm · wall {e.wallThicknessMm??"?"} mm · installation {e.installationTempC??"?"} °C · OPE1 {e.temperature1C??"?"} °C
+        {e&&<div className="text-sky-200">Source {e.materialId??e.materialNumber??"material unknown"} · OD {e.outerDiameterMm??"?"} mm · wall {e.wallThicknessMm??"?"} mm · installation {e.installationTempC??"?"} °C · OPE1 {e.temperature1C??"?"} °C
           <button type="button" onClick={()=>{setAccepted(false);setFields(f=>({...f,...Object.fromEntries(Object.entries(sourceValues??{}).filter(([,v])=>v!==undefined).map(([k,v])=>[seg.id+":"+k,String(v)]))}));}}>Use explicit source values for review</button></div>}
         {operatingFields.filter(([k])=>!rigidIds.has(seg.id)||k==="pressurePa"||k==="deltaTempC").map(([k,label])=>input(seg.id+":"+k,label,sourceValues?.[k]!==undefined?String(sourceValues[k]):k==="pressurePa"?String(seg.operatingPressurePa):k==="fluidDensityKgM3"?String(seg.fluidDensityKgM3):undefined))}
       </details>;
