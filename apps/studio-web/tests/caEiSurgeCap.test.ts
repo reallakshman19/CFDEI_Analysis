@@ -1,7 +1,8 @@
 import {readFileSync} from "node:fs";
 import {describe,it,expect,beforeAll} from "vitest";
 import type {NonlinearPipeStressSpec,SurgeNetworkSpec,Vec3} from "@g3d/core-contracts";
-import {SurgeNetworkClient,createSurgePressureHistoryReceipt,solveSurgePressureHistoryTs,deriveClosedCapSurgeHistory} from "@g3d/solver-fea";
+import {createSurgePressureHistoryReceipt,solveSurgePressureHistoryTs,deriveClosedCapSurgeHistory} from "@g3d/solver-fea";
+import {runSurgeNetworkWasmBridge} from "../../../packages/solver-fea/src/surgeNetworkWasmAdapter";
 import * as wasm from "../../../packages/solver-fea/src/wasm-pkg-seq/fea_kernel_rs.js";
 beforeAll(async()=>{await wasm.default({module_or_path:readFileSync(new URL("../../../packages/solver-fea/src/wasm-pkg-seq/fea_kernel_rs_bg.wasm",import.meta.url))});});
 function fixture(step=100000,axis:Vec3=[1,0,0]){
@@ -13,7 +14,7 @@ function fixture(step=100000,axis:Vec3=[1,0,0]){
 describe("CA-EI06 synchronous incremental blind-cap pressure force",()=>{
  it("actual TS and historical Rust WASM step reflection, signed forces and reversal",async()=>{
   const results=[];for(const [dp,axis] of [[100000,[1,0,0]],[-100000,[-1,0,0]],[100000,[0,0,1]]] as [number,Vec3][]){
-   const x=fixture(dp,axis),t=solveSurgePressureHistoryTs(x.source),w=createSurgePressureHistoryReceipt(x.source,await new SurgeNetworkClient().solveSurgeNetworkWasm(x.source),"Rust WASM");
+   const x=fixture(dp,axis),t=solveSurgePressureHistoryTs(x.source),w=createSurgePressureHistoryReceipt(x.source,await runSurgeNetworkWasmBridge(x.source,wasm),"Rust WASM");
    for(const pressure of [t,w]){const r=deriveClosedCapSurgeHistory(x.source,pressure,x.target,x.binding),a=r.history.find(s=>Math.abs(s.timeS-.05)<1e-8)!,b=r.history.find(s=>Math.abs(s.timeS-.15)<1e-8)!;
     expect(a.deltaPressurePa).toBeCloseTo(0,4);expect(b.deltaPressurePa).toBeCloseTo(2*dp,4);axis.forEach((v,i)=>expect(b.forceN[i]).toBeCloseTo(v*2*dp*Math.PI*.1**2/4,5));
     expect(r.history[0].forceN.map(Math.abs)).toEqual([0,0,0]);results.push({dp,axis,runtime:pressure.runtime,dt:r.dtS,first:a,reflected:b});}

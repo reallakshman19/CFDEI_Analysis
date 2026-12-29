@@ -1,8 +1,8 @@
 import type { SurgeNetworkResult, SurgeNetworkSpec, Vec3 } from "@g3d/core-contracts";
-import { ensureRustFeaWasm } from "./wasmSolverWorker";
+import { ensureRustFeaWasm, type RustFeaWasmExports } from "./wasmSolverWorker";
 
-export async function runSurgeNetworkWasmBridge(spec: SurgeNetworkSpec): Promise<SurgeNetworkResult> {
-  const wasm = await ensureRustFeaWasm();
+export async function runSurgeNetworkWasmBridge(spec: SurgeNetworkSpec, explicitRuntime?: Pick<RustFeaWasmExports,"run_branched_surge_network_wasm">): Promise<SurgeNetworkResult> {
+  const wasm = explicitRuntime ?? await ensureRustFeaWasm();
   const raw = wasm.run_branched_surge_network_wasm({
     fluid_density_kg_m3: spec.fluidDensityKgM3,
     fluid_bulk_modulus_pa: spec.fluidBulkModulusPa,
