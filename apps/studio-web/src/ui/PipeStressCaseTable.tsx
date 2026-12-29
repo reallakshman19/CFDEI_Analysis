@@ -16,18 +16,18 @@ export function PipeStressCaseTable({ spec, cases, stresses }: { spec:NonlinearP
     tab==="members"?["Member","End","FX (N)","FY (N)","FZ (N)","MX (Nm)","MY (Nm)","MZ (Nm)"]:
     tab==="rigid"?["Body","Action ON body · global","Node","FX (N)","FY (N)","FZ (N)","MX (Nm)","MY (Nm)","MZ (Nm)","Force residual","Moment residual"]:
     tab==="junctions"?["Junction","Source evidence","Relative UX (m)","UY (m)","UZ (m)","RX (rad)","RY (rad)","RZ (rad)","Local FX (N)","FY (N)","FZ (N)","MX (Nm)","MY (Nm)","MZ (Nm)","Energy (Nm)"]:
-    ["Member","SUS (MPa)","EXP (MPa)","OCC (MPa)","SUS ratio","EXP ratio","OCC ratio"];
+    spec.referenceCase?["Member","Mechanical reference stress (MPa)"]:["Member","SUS (MPa)","EXP (MPa)","OCC (MPa)","SUS ratio","EXP ratio","OCC ratio"];
   const rows:Array<Array<string|number>>=tab==="nodes"?c.nodeDofs.map((v,i)=>[node(i),...v]):
     tab==="supports"?c.supportReactions.map(q=>[support(q.supportIndex),node(q.nodeIndex),q.status,...q.forceN,...q.momentNm]):
     tab==="members"?c.memberEndForces.flatMap(q=>[[q.elementId,"I",...q.localEndForces.slice(0,6)],[q.elementId,"J",...q.localEndForces.slice(6)]]):
     tab==="rigid"?(c.rigidBodyPortLoads??[]).flatMap(b=>[[b.bodyId,"Start",node(b.startNode),...b.start.forceN,...b.start.momentNm,b.forceRelative,b.momentRelative],[b.bodyId,"End",node(b.endNode),...b.end.forceN,...b.end.momentNm,b.forceRelative,b.momentRelative],[b.bodyId,"Gravity about start",node(b.startNode),...b.gravity.forceN,...b.gravity.momentNm,b.forceRelative,b.momentRelative]]):
     tab==="junctions"?(c.junctionResults??[]).map(j=>[j.id,j.evidenceRef,...j.relativeLocalDof,...j.localWrench,j.energyNm]):
-    stresses.map(q=>[q.elementId,q.susStressMpa,q.expStressMpa,q.occStressMpa,q.susRatio,q.expRatio,q.occRatio]);
-  const download=()=>triggerTextDownload(`pipe-stress-${tab}-${c.caseId}.csv`,[["Case",...columns].map(quote).join(","),...rows.map(r=>[tab==="stress"?"SUS/EXP/OCC":c.caseId,...r].map(quote).join(","))].join("\n"),"text/csv;charset=utf-8");
+    spec.referenceCase?stresses.map(q=>[q.elementId,q.susStressMpa]):stresses.map(q=>[q.elementId,q.susStressMpa,q.expStressMpa,q.occStressMpa,q.susRatio,q.expRatio,q.occRatio]);
+  const download=()=>triggerTextDownload(`pipe-stress-${tab}-${c.caseId}.csv`,[["Case",...columns].map(quote).join(","),...rows.map(r=>[tab==="stress"&&!spec.referenceCase?"SUS/EXP/OCC":c.caseId,...r].map(quote).join(","))].join("\n"),"text/csv;charset=utf-8");
   return <details className="space-y-1 rounded border border-slate-700 p-2">
     <summary className="font-semibold text-sky-300">Accepted signed case results / CSV</summary>
     <div className="flex flex-wrap gap-2"><label>Case <select aria-label="Case" value={c.caseId} onChange={e=>setCaseId(e.target.value)}>{cases.map((q,i)=><option key={i} value={q.caseId}>{q.caseId}</option>)}</select></label>
-      <label>Table <select aria-label="Table" value={tab} onChange={e=>setTab(e.target.value as typeof tab)}><option value="nodes">Node displacements</option><option value="supports">Support reactions on pipe</option><option value="members">Local member-end actions</option>{!!c.rigidBodyPortLoads?.length&&<option value="rigid">Rigid body port actions</option>}{!!c.junctionResults?.length&&<option value="junctions">Physical junction actions</option>}<option value="stress">Code-stress candidate ratios</option></select></label>
+      <label>Table <select aria-label="Table" value={tab} onChange={e=>setTab(e.target.value as typeof tab)}><option value="nodes">Node displacements</option><option value="supports">Support reactions on pipe</option><option value="members">Local member-end actions</option>{!!c.rigidBodyPortLoads?.length&&<option value="rigid">Rigid body port actions</option>}{!!c.junctionResults?.length&&<option value="junctions">Physical junction actions</option>}<option value="stress">{spec.referenceCase?"Mechanical reference stress":"Code-stress candidate ratios"}</option></select></label>
       <button type="button" onClick={download} className="rounded bg-sky-800 px-2">Export CSV</button>
     </div>
     <div className="text-[10px]">Global residual · F {c.equilibrium.forceRelative.toExponential(2)} · M {c.equilibrium.momentRelative.toExponential(2)}. Local end forces use element local frame; source IDs retained where reviewed.</div>

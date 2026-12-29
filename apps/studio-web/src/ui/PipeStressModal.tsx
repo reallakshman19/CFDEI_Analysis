@@ -276,13 +276,14 @@ export function PipeStressModal({ open, pipeStressPort, savedSpec, unitSystem = 
               <>
                 <div className="flex items-center justify-between">
                   <span className="font-semibold text-slate-200">
-                    ASME B31.3 Code Check ({shown.dofCount} DOFs · Lifted Shoes: {shown.liftedSupportCountOpe} {validWasm ? "· Rust WASM" : "· Live"})
+                    {shown.referenceCase?"Named mechanical reference":"ASME B31.3 Code Check"} ({shown.dofCount} DOFs · Lifted Shoes: {shown.liftedSupportCountOpe} {validWasm ? "· Rust WASM" : "· Live"})
                   </span>
-                  <span className={`rounded px-2 py-0.5 font-mono text-[11px] font-bold ${shown.passesB313 ? "bg-emerald-950 text-emerald-300" : "bg-rose-950 text-rose-300"}`}>
-                    {shown.passesB313 ? "Candidate ratios within limits" : "Candidate ratio exceeds limit"}
+                  <span className={`rounded px-2 py-0.5 font-mono text-[11px] font-bold ${shown.passesB313===null?"bg-amber-950 text-amber-200":shown.passesB313 ? "bg-emerald-950 text-emerald-300" : "bg-rose-950 text-rose-300"}`}>
+                    {shown.passesB313===null?"NOT EVALUATED · reference only":shown.passesB313 ? "Candidate ratios within limits" : "Candidate ratio exceeds limit"}
                   </span>
                 </div>
 
+                {shown.referenceCase&&<div role="status" className="rounded border border-amber-700 p-2 text-amber-200">{shown.referenceCase.id} · {shown.referenceCase.formula} · {shown.referenceCase.authority} · {shown.referenceCase.evidenceRef}. Original source values retained; pressure, thermal, seismic and occasional not evaluated.</div>}
                 {!!activeSpec.junctions?.length&&<div role="status" className="rounded border border-amber-700 p-2 text-amber-200">HOLD: {activeSpec.junctions.length} explicit six-DOF junctions report local actions and relative motion. Junction stress/code evaluation, pressure and dynamic qualification not evaluated.</div>}
                 {!!activeSpec.rigidBodies?.length&&<div role="status" className="rounded border border-amber-700 p-2 text-amber-200">HOLD: {activeSpec.rigidBodies.length} reviewed rigid bodies contribute exact kinematics and COG mass only. Rigid-body port stress, pressure, modal and inertia qualification not evaluated. Displayed ratios apply only to flexible members.</div>}
                 {couplingLinks && couplingLinks.filter((l) => l.targetWorkspace === "pipe_stress").slice(0, 2).map((lnk) => (
@@ -291,9 +292,9 @@ export function PipeStressModal({ open, pipeStressPort, savedSpec, unitSystem = 
                   </div>
                 ))}
                 <div className="grid grid-cols-4 gap-1.5 rounded border border-slate-800 bg-slate-950/80 p-2 font-mono text-[10px]">
-                  <div>Max SUS: <span className={shown.maxSusRatio > 1 ? "text-rose-300" : "text-sky-300"}>{(shown.maxSusRatio * 100).toFixed(1)}%</span></div>
+                  {!shown.referenceCase&&<><div>Max SUS: <span className={shown.maxSusRatio > 1 ? "text-rose-300" : "text-sky-300"}>{(shown.maxSusRatio * 100).toFixed(1)}%</span></div>
                   <div>Max EXP: <span className={shown.maxExpRatio > 1 ? "text-rose-300" : "text-amber-300"}>{(shown.maxExpRatio * 100).toFixed(1)}%</span></div>
-                  <div>Max OCC: <span className={shown.maxOccRatio > 1 ? "text-rose-300" : "text-emerald-300"}>{(shown.maxOccRatio * 100).toFixed(1)}%</span></div>
+                  <div>Max OCC: <span className={shown.maxOccRatio > 1 ? "text-rose-300" : "text-emerald-300"}>{(shown.maxOccRatio * 100).toFixed(1)}%</span></div></>}
                   <div>Max Disp: <span className="text-slate-200">{shown.maxOpeDispMm.toFixed(1)} mm</span></div>
                 </div>
 
@@ -301,9 +302,9 @@ export function PipeStressModal({ open, pipeStressPort, savedSpec, unitSystem = 
                   <div className="max-h-40 overflow-auto"><table className="w-full text-left font-mono"><thead><tr><th>Case</th><th>Fraction</th><th>Status</th><th>Residual</th><th>Iterations</th></tr></thead><tbody>{shown.caseHistory.map((h,i)=><tr key={i}><td>{h.caseId}</td><td>{h.fraction.toFixed(4)}</td><td>{h.accepted?"Accepted":"Rejected"}</td><td>{h.residual==null?"—":h.residual.toExponential(2)}</td><td>{h.iterations}</td></tr>)}</tbody></table></div>
                 </details>}
                 {shown.caseResults?.length ? <PipeStressCaseTable spec={activeSpec} cases={shown.caseResults} stresses={shown.elementStresses}/> : null}
-                <B313UtilizationChart elements={shown.elementStresses} />
+                {!shown.referenceCase&&<B313UtilizationChart elements={shown.elementStresses} />}
                 {shown.modalStatus?<div role="status" className="text-amber-200">{shown.modalStatus}</div>:<ColdVsHotModesSvg coldHz={shown.coldModesHz} hotHz={shown.hotOperatingModesHz} />}
-                {nozzleEval && (
+                {!shown.referenceCase&&nozzleEval && (
                   <div className={`rounded border p-2 font-mono text-[10px] ${nozzleEval.passes ? "border-emerald-800 bg-emerald-950/30 text-emerald-200" : "border-rose-800 bg-rose-950/40 text-rose-200"}`}>
                     <div className="mb-1 flex items-center justify-between gap-2">
                       <strong>Illustrative nozzle check (first anchor): {nozzleEval.passes ? "Within candidate limit" : "Exceeds candidate limit"} ({(nozzleEval.utilizationRatio * 100).toFixed(0)}%)</strong>

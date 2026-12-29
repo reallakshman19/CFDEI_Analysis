@@ -1,3 +1,4 @@
+import type { PipeStressReferenceCase } from "./pipeStressReferenceCase";
 import type { Vec3 } from "./math3d";
 
 export type PipeFittingKind =
@@ -57,11 +58,12 @@ export interface PipeStressRigidBodySpec {id:string;startNode:number;endNode:num
 export interface PipeStressJunctionSpec {id:string;startNode:number;endNode:number;axis:Vec3;planeNormal:Vec3;stiffness:number[][];evidenceRef:string;}
 export interface PipeStressJunctionResult {id:string;relativeLocalDof:number[];localWrench:number[];energyNm:number;evidenceRef:string;}
 export interface NonlinearPipeStressSpec {
+  referenceCase?:PipeStressReferenceCase;
   junctions?:PipeStressJunctionSpec[];
   rigidBodies?:PipeStressRigidBodySpec[];
   name?: string;
   materialByElement?: Record<string,PipeStressMaterialSpec>;
-  reviewedSource?: { networkId: string; nodeIds: string[]; supportRecordIds: string[]; excludedVisualMarkerIds?: string[]; reviewedArcProjectionIds?:string[]; reviewedTeeProjectionIds?:string[]; reviewedOutletProjectionIds?:string[] };
+  reviewedSource?: { networkId: string; nodeIds: string[]; supportRecordIds: string[]; excludedVisualMarkerIds?: string[]; reviewedArcProjectionIds?:string[]; reviewedTeeProjectionIds?:string[]; reviewedOutletProjectionIds?:string[]; originalOperatingBySegment?:Record<string,{pressurePa:number;deltaTempC:number}>; originalSpringPreloadByRecord?:Record<string,number> };
   nodesM: Vec3[];
   elements: PipeStressElementSpec[];
   supports: NonlinearPipeSupportSpec[];
@@ -137,6 +139,8 @@ export interface PipeStressCaseResult {
   equilibrium: { forceN: Vec3; momentNm: Vec3; forceRelative: number; momentRelative: number };
 }
 export interface NonlinearPipeStressResult {
+  referenceCase?:PipeStressReferenceCase;
+  codeAssessmentStatus?:"NOT_EVALUATED_REFERENCE_CASE";
   modalStatus?: string;
   caseHistory?: PipeStressHistoryStep[];
   caseResults?: PipeStressCaseResult[];
@@ -147,7 +151,7 @@ export interface NonlinearPipeStressResult {
   maxSusRatio: number;
   maxExpRatio: number;
   maxOccRatio: number;
-  passesB313: boolean;
+  passesB313: boolean|null;
   liftedSupportCountOpe: number;
   maxOpeDispMm: number;
   coldModesHz: number[];

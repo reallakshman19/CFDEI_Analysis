@@ -8,6 +8,7 @@ export async function solvePipeStressWasmCandidate(spec: NonlinearPipeStressSpec
     await wasm.default();
     const raw = wasm.run_nonlinear_pipe_stress_wasm({
       nodes_m: spec.nodesM,
+      reference_case:spec.referenceCase?{id:spec.referenceCase.id,formula:spec.referenceCase.formula,authority:spec.referenceCase.authority,evidence_ref:spec.referenceCase.evidenceRef,verified:spec.referenceCase.verified}:null,
       junctions:(spec.junctions??[]).map(j=>({id:j.id,start_node:j.startNode,end_node:j.endNode,axis:j.axis,plane_normal:j.planeNormal,stiffness:j.stiffness,evidence_ref:j.evidenceRef})),
       rigid_bodies:(spec.rigidBodies??[]).map(b=>({id:b.id,start_node:b.startNode,end_node:b.endNode,mass_kg:b.massKg,cog_m:b.cogM,zero_thermal_strain_reviewed:b.zeroThermalStrainReviewed})),
       material_by_element:spec.materialByElement?Object.fromEntries(Object.entries(spec.materialByElement).map(([id,m])=>[id,{youngs_modulus_pa:m.youngsModulusPa,poissons_ratio:m.poissonsRatio,metal_density_kg_m3:m.metalDensityKgM3,thermal_alpha_per_k:m.thermalAlphaPerK,allowable_sc_pa:m.allowableScPa,allowable_sh_pa:m.allowableShPa}])):null,
@@ -38,12 +39,13 @@ export async function solvePipeStressWasmCandidate(spec: NonlinearPipeStressSpec
     });
     if (!raw.sus_converged || !raw.ope_converged || !raw.occ_converged) throw new Error("Pipe stress HOLD: WASM did not converge all required cases.");
     return {
+      referenceCase:raw.reference_case?{id:raw.reference_case.id,formula:raw.reference_case.formula,authority:raw.reference_case.authority,evidenceRef:raw.reference_case.evidence_ref,verified:raw.reference_case.verified}:undefined,codeAssessmentStatus:raw.code_assessment_status??undefined,
       modalStatus:raw.modal_status??undefined,
       caseResults: (raw.case_results ?? []).map((r: any)=>({caseId:r.case_id,junctionResults:(r.junction_results??[]).map((j:any)=>({id:j.id,relativeLocalDof:j.relative_local_dof,localWrench:j.local_wrench,energyNm:j.energy_nm,evidenceRef:j.evidence_ref})),rigidBodyPortLoads:(r.rigid_body_port_loads??[]).map((b:any)=>({bodyId:b.body_id,startNode:b.start_node,endNode:b.end_node,massKg:b.mass_kg,cogM:b.cog_m,start:{forceN:b.start.force_n,momentNm:b.start.moment_nm},end:{forceN:b.end.force_n,momentNm:b.end.moment_nm},gravity:{forceN:b.gravity.force_n,momentNm:b.gravity.moment_nm},forceRelative:b.force_relative,momentRelative:b.moment_relative})),nodeDofs:r.node_dofs,supportReactions:r.support_reactions.map((q:any)=>({supportIndex:q.support_index,nodeIndex:q.node_index,status:q.status,forceN:q.force_n,momentNm:q.moment_nm})),memberEndForces:r.member_end_forces.map((q:any)=>({elementId:q.element_id,localEndForces:q.local_end_forces})),equilibrium:{forceN:r.equilibrium.force_n,momentNm:r.equilibrium.moment_nm,forceRelative:r.equilibrium.force_relative,momentRelative:r.equilibrium.moment_relative}})),
       caseHistory: (raw.case_history ?? []).map((s: Record<string,unknown>)=>({caseId:s.case_id as string, fraction:s.fraction as number, accepted:Boolean(s.accepted), residual:s.residual as number|null, iterations:s.iterations as number, reason:(s.reason??undefined) as string|undefined})),
       dofCount: raw.dof_count, susConverged: Boolean(raw.sus_converged), opeConverged: Boolean(raw.ope_converged),
       occConverged: Boolean(raw.occ_converged), maxSusRatio: raw.max_sus_ratio, maxExpRatio: raw.max_exp_ratio,
-      maxOccRatio: raw.max_occ_ratio, passesB313: Boolean(raw.sus_converged && raw.ope_converged && raw.occ_converged && raw.passes_b313),
+      maxOccRatio: raw.max_occ_ratio, passesB313: raw.reference_case?null:Boolean(raw.sus_converged && raw.ope_converged && raw.occ_converged && raw.passes_b313),
       liftedSupportCountOpe: raw.lifted_support_count_ope, maxOpeDispMm: raw.max_ope_disp_mm,
       coldModesHz: raw.cold_modes_hz ?? [], hotOperatingModesHz: raw.hot_operating_modes_hz ?? [],
       supportReactions: (raw.support_reactions ?? []).map((r: Record<string, unknown>) => ({

@@ -1,3 +1,4 @@
+import { validPipeStressReferenceCase } from "@g3d/core-contracts";
 import { preparePipeJunction } from "./pipeStressJunction";
 import { createRigidProjection } from "./pipeStressRigidProjection";
 import type { NonlinearPipeStressSpec } from "@g3d/core-contracts";
@@ -16,6 +17,10 @@ export function validatePipeStressSpec(s: NonlinearPipeStressSpec): void {
   if(s.materialByElement){
     const ids=new Set(s.elements.map(e=>e.id));if(Object.keys(s.materialByElement).some(id=>!ids.has(id)))fail("material references unknown member.");
     for(const el of s.elements){const m=s.materialByElement[el.id];if(!m||!pos(m.youngsModulusPa)||!nonneg(m.poissonsRatio)||m.poissonsRatio>=.5||!pos(m.metalDensityKgM3)||!n(m.thermalAlphaPerK)||!pos(m.allowableScPa)||!pos(m.allowableShPa))fail("missing/invalid per-member material: "+el.id);}
+  }
+  if(s.referenceCase){
+    if(!validPipeStressReferenceCase(s.referenceCase))fail("incomplete named reference case authority.");
+    if(s.elements.some(e=>e.pressurePa!==0||e.deltaTempC!==0)||s.occasionalForces?.length||s.extraThermalScaleCases?.length||s.seismicAccelG?.some(x=>x!==0)||s.referenceCase.formula==="W"&&s.supports.some(q=>q.kind==="spring_hanger"&&q.coldLoadN!==0))fail("named W/W+H reference inputs must match verified formula: pressure, thermal, occasional and seismic omitted; W excludes H preload.");
   }
   const adjacency = s.nodesM.map(() => [] as number[]), ids = new Set<string>();
   for (const e of s.elements) {

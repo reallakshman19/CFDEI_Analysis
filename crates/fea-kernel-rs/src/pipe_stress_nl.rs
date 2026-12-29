@@ -112,8 +112,11 @@ pub struct OccasionalNodalForce {
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct PipeStressMaterialSpec {pub youngs_modulus_pa:f64,pub poissons_ratio:f64,pub metal_density_kg_m3:f64,pub thermal_alpha_per_k:f64,pub allowable_sc_pa:f64,pub allowable_sh_pa:f64}
+#[derive(Debug,Clone,Deserialize,Serialize)]
+pub struct PipeStressReferenceCase{pub id:String,pub formula:String,pub authority:String,pub evidence_ref:String,pub verified:bool}
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct NonlinearPipeStressConfig {
+    #[serde(default)]pub reference_case:Option<PipeStressReferenceCase>,
     #[serde(default)]pub junctions:Vec<PipeStressJunctionSpec>,
     #[serde(default)]pub rigid_bodies:Vec<PipeStressRigidBodySpec>,
     #[serde(default)]pub material_by_element:Option<std::collections::HashMap<String,PipeStressMaterialSpec>>,
@@ -213,6 +216,7 @@ pub struct PipeCaseEquilibrium {pub force_n:[f64;3],pub moment_nm:[f64;3],pub fo
 pub struct PipeCaseResult {pub case_id:String,pub junction_results:Vec<PipeJunctionResult>,pub rigid_body_port_loads:Vec<RigidBodyWrenchReceipt>,pub node_dofs:Vec<[f64;6]>,pub support_reactions:Vec<PipeCaseSupport>,pub member_end_forces:Vec<PipeCaseMember>,pub equilibrium:PipeCaseEquilibrium}
 #[derive(Debug, Clone, Serialize)]
 pub struct NonlinearPipeStressResult {
+    pub reference_case:Option<PipeStressReferenceCase>,pub code_assessment_status:Option<String>,
     pub modal_status: Option<String>,
     pub case_results: Vec<PipeCaseResult>,
     pub case_history: Vec<PipeHistoryStep>,
@@ -223,7 +227,7 @@ pub struct NonlinearPipeStressResult {
     pub max_sus_ratio: f64,
     pub max_exp_ratio: f64,
     pub max_occ_ratio: f64,
-    pub passes_b313: bool,
+    pub passes_b313: Option<bool>,
     pub lifted_support_count_ope: usize,
     pub max_ope_disp_mm: f64,
     pub cold_modes_hz: Vec<f64>,
@@ -599,6 +603,7 @@ fn physical_arc_wrenches(start:[f64;3],a:&PipePhysicalArc,root_chord:&[f64;12],r
  [dot3(f,t),dot3(f,y),dot3(f,n),dot3(m,t),dot3(m,y),dot3(m,n)]}).collect()
 }
 
+#[derive(Clone)]
 struct SupportEval {
     status: String,
     reaction_n: [f64; 3],
@@ -607,6 +612,7 @@ struct SupportEval {
     lifted: bool,
 }
 
+#[derive(Clone)]
 struct PipeTrial {
     u: Vec<f64>, converged: bool, sups: Vec<SupportEval>, k: Vec<Triplet<usize,usize,f64>>,
     slip: Vec<[f64;2]>, residual: f64, iterations: usize
@@ -854,6 +860,10 @@ fn validate_pipe_config(cfg: &NonlinearPipeStressConfig) -> Result<(), String> {
        if !pos(m.youngs_modulus_pa)||!nonneg(m.poissons_ratio)||m.poissons_ratio>=0.5||!pos(m.metal_density_kg_m3)||!finite(m.thermal_alpha_per_k)||!pos(m.allowable_sc_pa)||!pos(m.allowable_sh_pa){return invalid("invalid per-member material");}
       }
     }
+    if let Some(c)=&cfg.reference_case{
+      if c.id.trim().is_empty()||c.id.len()>100||!["W","W+H"].contains(&c.formula.as_str())||!["OWNER_BENCHMARK_REFERENCE","CAESAR_REPORTED_CASE"].contains(&c.authority.as_str())||c.evidence_ref.trim().is_empty()||!c.verified{return invalid("incomplete named reference case authority");}
+      if cfg.elements.iter().any(|e|e.pressure_pa!=0.0||e.delta_temp_c!=0.0)||!cfg.occasional_forces.is_empty()||cfg.extra_thermal_scale_cases.as_ref().is_some_and(|v|!v.is_empty())||cfg.seismic_accel_g.is_some_and(|g|g.iter().any(|&v|v!=0.0))||(c.formula=="W"&&cfg.supports.iter().any(|s|matches!(s,NonlinearPipeSupport::SpringHanger{cold_load_n,..} if *cold_load_n!=0.0))){return invalid("named W/W+H reference inputs must match verified formula");}
+    }
     let mut adj=vec![Vec::<usize>::new();n]; let mut ids=std::collections::HashSet::new();
     for e in &cfg.elements {
         if e.id.is_empty() || !ids.insert(&e.id) || e.start_node>=n || e.end_node>=n || e.start_node==e.end_node { return invalid("invalid member identity/endpoints"); }
@@ -1065,9 +1075,9 @@ pub fn solve_nonlinear_pipe_stress(
 
     let mut case_history=Vec::new();
     let history=cfg.supports.iter().any(|s|matches!(s,NonlinearPipeSupport::RestY{friction_mu,..} if *friction_mu>0.0));
-    let sus=advance_pipe_path("SUS",&vec![0.0;dof_count],&f_sus,None,history,&solve_case,&mut case_history)?;
-    let ope=advance_pipe_path("OPE",&f_sus,&f_ope,Some(&sus),history,&solve_case,&mut case_history)?;
-    let occ=advance_pipe_path("OCC",&f_sus,&f_occ,Some(&sus),history,&solve_case,&mut case_history)?;
+    let sus=advance_pipe_path(cfg.reference_case.as_ref().map(|c|c.id.as_str()).unwrap_or("SUS"),&vec![0.0;dof_count],&f_sus,None,history,&solve_case,&mut case_history)?;
+    let ope=if cfg.reference_case.is_some(){sus.clone()}else{advance_pipe_path("OPE",&f_sus,&f_ope,Some(&sus),history,&solve_case,&mut case_history)?};
+    let occ=if cfg.reference_case.is_some(){sus.clone()}else{advance_pipe_path("OCC",&f_sus,&f_occ,Some(&sus),history,&solve_case,&mut case_history)?};
     let (u_sus,sus_ok,sus_sups,k_sup_cold)=(&sus.u,sus.converged,&sus.sups,&sus.k);
     let (u_ope,ope_ok,ope_sups,k_sup_hot)=(&ope.u,ope.converged,&ope.sups,&ope.k);
     let (u_occ,occ_ok)=(&occ.u,occ.converged);
@@ -1089,7 +1099,7 @@ pub fn solve_nonlinear_pipe_stress(
 
     // Extract Cold (SUS) and Hot Operating (OPE) active-support natural frequencies!
     let n_modes = cfg.num_modes.unwrap_or(4);
-    let modal_held=rigid.is_some()||!joints.is_empty()||elems.iter().any(|p|p.physical_arc.is_some()||p.taper.is_some());
+    let modal_held=cfg.reference_case.is_some()||rigid.is_some()||!joints.is_empty()||elems.iter().any(|p|p.physical_arc.is_some()||p.taper.is_some());
     let cold_modes_hz=if modal_held{vec![]}else{extract_linearized_modes(dof_count,&fixed_mask,&k_lower_base,&k_sup_cold,&m_lower_base,n_modes)};
     let hot_operating_modes_hz=if modal_held{vec![]}else{extract_linearized_modes(dof_count,&fixed_mask,&k_lower_base,&k_sup_hot,&m_lower_base,n_modes)};
 
@@ -1138,7 +1148,7 @@ pub fn solve_nonlinear_pipe_stress(
         }else{vec![]};
         Ok(PipeCaseResult{case_id:case_id.into(),junction_results:joints.iter().map(|j|j.recover(&state.u)).collect(),rigid_body_port_loads,node_dofs,support_reactions,member_end_forces,equilibrium:PipeCaseEquilibrium{force_n:force,moment_nm:moment,force_relative,moment_relative}})
     };
-    let mut case_results=vec![case_result("SUS",&sus,&f_sus,0.0)?,case_result("OPE",&ope,&f_ope,1.0)?,case_result("OCC",&occ,&f_occ,0.0)?];
+    let mut case_results=if let Some(c)=&cfg.reference_case{vec![case_result(&c.id,&sus,&f_sus,0.0)?]}else{vec![case_result("SUS",&sus,&f_sus,0.0)?,case_result("OPE",&ope,&f_ope,1.0)?,case_result("OCC",&occ,&f_occ,0.0)?]};
     for (sc,ex,f) in &extra_ope_sols{case_results.push(case_result(&format!("THERMAL_{sc}"),ex,f,*sc)?);}
 
     // Evaluate ASME B31.3 Sustained (SL), Expansion Range (SE = OPE - SUS), and Occasional (SOCC) stresses
@@ -1269,7 +1279,8 @@ pub fn solve_nonlinear_pipe_stress(
     }
 
     Ok(NonlinearPipeStressResult {
-        modal_status:if modal_held{Some("HOLD: physical member consistent mass/modal qualification pending".into())}else{None},
+        reference_case:cfg.reference_case.clone(),code_assessment_status:cfg.reference_case.as_ref().map(|_|"NOT_EVALUATED_REFERENCE_CASE".into()),
+        modal_status:if cfg.reference_case.is_some(){Some("HOLD: named mechanical reference only; modal case not evaluated".into())}else if modal_held{Some("HOLD: physical member consistent mass/modal qualification pending".into())}else{None},
         case_results, case_history,
         dof_count,
         sus_converged: sus_ok,
@@ -1278,7 +1289,7 @@ pub fn solve_nonlinear_pipe_stress(
         max_sus_ratio: max_sus_r,
         max_exp_ratio: max_exp_r,
         max_occ_ratio: max_occ_r,
-        passes_b313: sus_ok && ope_ok && occ_ok && max_sus_r <= 1.0 && max_exp_r <= 1.0 && max_occ_r <= 1.0,
+        passes_b313: if cfg.reference_case.is_some(){None}else{Some(sus_ok && ope_ok && occ_ok && max_sus_r <= 1.0 && max_exp_r <= 1.0 && max_occ_r <= 1.0)},
         lifted_support_count_ope: lifted_cnt,
         max_ope_disp_mm,
         cold_modes_hz,

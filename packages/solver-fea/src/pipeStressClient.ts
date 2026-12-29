@@ -279,9 +279,9 @@ export function solveNonlinearPipeStressTs(spec: NonlinearPipeStressSpec): Nonli
 
   const caseHistory: PipeStressHistoryStep[]=[];
   const history=spec.supports.some(s=>s.kind==="rest_y" && s.frictionMu>0);
-  const sus = advancePipePath("SUS",new Float64Array(dofCount),fSus,undefined,history,solveCase,caseHistory);
-  const ope = advancePipePath("OPE",fSus,fOpe,sus,history,solveCase,caseHistory);
-  const occ = advancePipePath("OCC",fSus,fOcc,sus,history,solveCase,caseHistory);
+  const sus = advancePipePath(spec.referenceCase?.id??"SUS",new Float64Array(dofCount),fSus,undefined,history,solveCase,caseHistory);
+  const ope = spec.referenceCase?sus:advancePipePath("OPE",fSus,fOpe,sus,history,solveCase,caseHistory);
+  const occ = spec.referenceCase?sus:advancePipePath("OCC",fSus,fOcc,sus,history,solveCase,caseHistory);
   if (!sus.converged || !ope.converged || !occ.converged) throw new Error(`Pipe stress HOLD: SUS=${sus.converged}, OPE=${ope.converged}, OCC=${occ.converged}; no accepted physical results.`);
 
   const extra = (spec.extraThermalScaleCases ?? []).map(sc => {
@@ -291,7 +291,7 @@ export function solveNonlinearPipeStressTs(spec: NonlinearPipeStressSpec): Nonli
     return { sc, u: sol.u, sol, f };
   });
   const nModes = spec.numModes ?? 4;
-  const modalHeld=!!rigid||joints.length>0||prepared.some(p=>p.physical!==null);
+  const modalHeld=!!spec.referenceCase||!!rigid||joints.length>0||prepared.some(p=>p.physical!==null);
   const coldModesHz = modalHeld?[]:extractLowestPipeModesTs(dofCount, fixedMask, sus.Kt, MBase, nModes);
   const hotOperatingModesHz = modalHeld?[]:extractLowestPipeModesTs(dofCount, fixedMask, ope.Kt, MBase, nModes);
 
@@ -331,7 +331,7 @@ export function solveNonlinearPipeStressTs(spec: NonlinearPipeStressSpec): Nonli
       memberEndForces:prepared.map(pe=>{const v=elemLocalF(pe,state.u,false,true);for(let k=0;k<12;k++)v[k]-=thermalScale*pe.fThermLoc[k];return {elementId:pe.el.id,localEndForces:Array.from(v)};}),
       equilibrium:{forceN,momentNm,forceRelative,momentRelative}};
   };
-  const caseResults=[caseResult("SUS",sus,fSus,0),caseResult("OPE",ope,fOpe,1),caseResult("OCC",occ,fOcc,0),
+  const caseResults=spec.referenceCase?[caseResult(spec.referenceCase.id,sus,fSus,0)]:[caseResult("SUS",sus,fSus,0),caseResult("OPE",ope,fOpe,1),caseResult("OCC",occ,fOcc,0),
     ...extra.map(e=>caseResult(`THERMAL_${e.sc}`,e.sol,e.f,e.sc))];
 
   const fCyc = Math.max(0.1, Math.min(1.2, spec.cyclicFactorF ?? 1.0));
@@ -402,10 +402,11 @@ export function solveNonlinearPipeStressTs(spec: NonlinearPipeStressSpec): Nonli
   }
 
   return {
-    modalStatus: modalHeld?"HOLD: physical member consistent mass/modal qualification pending":undefined,
+    referenceCase:spec.referenceCase,codeAssessmentStatus:spec.referenceCase?"NOT_EVALUATED_REFERENCE_CASE":undefined,
+    modalStatus: spec.referenceCase?"HOLD: named mechanical reference only; modal case not evaluated":modalHeld?"HOLD: physical member consistent mass/modal qualification pending":undefined,
     caseResults, caseHistory, dofCount, susConverged: sus.converged, opeConverged: ope.converged, occConverged: occ.converged,
     maxSusRatio: maxSusR, maxExpRatio: maxExpR, maxOccRatio: maxOccR,
-    passesB313: sus.converged && ope.converged && occ.converged && maxSusR <= 1 && maxExpR <= 1 && maxOccR <= 1,
+    passesB313: spec.referenceCase?null:sus.converged && ope.converged && occ.converged && maxSusR <= 1 && maxExpR <= 1 && maxOccR <= 1,
     liftedSupportCountOpe: liftedCnt, maxOpeDispMm, coldModesHz, hotOperatingModesHz,
     supportReactions, elementStresses, opeDispM,
   };

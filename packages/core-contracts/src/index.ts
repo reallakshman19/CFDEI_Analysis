@@ -38,5 +38,6 @@ export * from "./pipeStressGeometryReview";
 export * from "./pipeStressTwoPortReview";
 export * from "./pipeStressTeeProjection";
 export * from "./pipeStressOutletProjection";
+export * from "./pipeStressReferenceCase";
 export * from "./pipePhysicalMemberContracts";
 export * from "./pipeStressArcProjection";

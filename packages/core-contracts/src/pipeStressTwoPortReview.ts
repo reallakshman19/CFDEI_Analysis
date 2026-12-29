@@ -10,7 +10,7 @@ const obj=(v:unknown):Record<string,unknown>=>v&&typeof v==="object"?v as Record
 const num=(v:unknown):number|undefined=>typeof v==="number"&&Number.isFinite(v)?v:typeof v==="string"&&v.trim()&&Number.isFinite(Number(v))?Number(v):undefined;
 const near=(a:Vec3,b:Vec3)=>Math.hypot(...a.map((x,i)=>x-b[i]))<1e-8;
 /** Match actual physical port IDs and coordinates, never by component labels or proximity alone. */
-export function reviewTwoPortFittings(net:PipingNetworkSpec):TwoPortReview[]{
+export function reviewTwoPortFittings(net:PipingNetworkSpec,explicitColdReference=false):TwoPortReview[]{
  const src=net.structuralSource, byComponent=new Map<string,PipingSegmentSpec[]>();
  for(const s of net.segments)if(s.sourceBinding){const a=byComponent.get(s.sourceBinding.componentId)??[];a.push(s);byComponent.set(s.sourceBinding.componentId,a);}
  const comps=new Map((src?.components??[]).map(c=>[String(c.id),c])),anchors=new Map((src?.anchors??[]).map(a=>[String(a.id),a])),nodes=new Map(net.nodes.map(n=>[n.id,n])),geometry=new Map((src?reviewSourceFittings(src):[]).map(g=>[g.componentId,g]));
@@ -51,7 +51,7 @@ export function reviewTwoPortFittings(net:PipingNetworkSpec):TwoPortReview[]{
     reason.push(...(g?.geometryIssues??[]).filter(x=>!x.includes("COG/inertia")&&!x.includes("dry body mass")));
    }
    result.sourcePressurePa=src.operatingEvidence[result.componentId]?.pressure1Pa;
-   if(result.sourcePressurePa!==undefined&&result.sourcePressurePa!==0)reason.push("Original source has nonzero pressure; pressure thrust ownership remains HOLD.");
+   if(!explicitColdReference&&result.sourcePressurePa!==undefined&&result.sourcePressurePa!==0)reason.push("Original source has nonzero pressure; pressure thrust ownership remains HOLD.");
   }else if(kind==="taper")reason.push("Authored reducer outlet geometry not yet reviewed from source.");
   else{
    const a=nodes.get(s.startNodeId),b=nodes.get(s.endNodeId);if(!a||!b||Math.hypot(...a.positionM.map((x,i)=>x-b.positionM[i]))<1e-9)reason.push("Authored rigid body physical ports must be distinct.");
