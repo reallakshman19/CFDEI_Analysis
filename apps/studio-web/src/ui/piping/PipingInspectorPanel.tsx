@@ -246,7 +246,7 @@ export function PipingInspectorPanel(props: PipingInspectorPanelProps) {
 
             <div className="grid grid-cols-2 gap-1.5 text-[11px]">
               <label className="space-y-0.5"><span className="text-[10px] text-slate-400">Node Kind</span>
-                <select value={node.kind} onChange={(e) => props.onUpdateNode({ ...node, kind: e.target.value as PipingNodeKind })}
+                <select aria-label="Node Kind" value={node.kind} onChange={(e) => props.onUpdateNode({ ...node, kind: e.target.value as PipingNodeKind })}
                   className="w-full rounded border border-slate-700 bg-slate-950 px-1.5 py-0.5">
                   {(["anchor", "guide", "elbow", "tee", "reducer", "valve", "psv", "flange", "dead_leg", "sbc", "free"] as const).map((k) => <option key={k} value={k}>{k}</option>)}
                 </select>

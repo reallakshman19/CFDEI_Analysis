@@ -6,3 +6,5 @@ export { generateOpenFoamCaseBundle, OpenFoamCaseExporter } from "./openFoamCase
 export { computeMeshBoundsAndStl } from "./stlWriter";
 export type { StlBounds } from "./stlWriter";
 export { packOpenFoamCaseToTar } from "./tarPacker";
+export {buildConformalInternalFlowSurface} from "./internalFlowSurface";
+export type {InternalFlowSurface, InternalFlowSurfaceSpec} from "./internalFlowSurface";
