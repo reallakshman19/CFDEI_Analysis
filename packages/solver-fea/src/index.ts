@@ -62,3 +62,4 @@ export { evalSuter4QuadrantTs } from "./surgeHydraulicHelpers";
 export * from "./pipePhysicalMemberCandidate";
 
 export {preparePriorColdProjection,type PriorColdMechanicalProjection} from "@g3d/core-contracts";
+export {solveAcousticPhasorAtFrequencyTs,deriveReviewedClosedCapHarmonicForces,type AcousticPressurePhasorReceipt,type ReviewedClosedCapBinding} from "./acousticCapCandidate";

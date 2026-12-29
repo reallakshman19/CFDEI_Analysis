@@ -11,6 +11,18 @@ def ccx_number(v):
  value=float(v); token=f"{value:.12E}"
  assert len(token)<=20 and math.isclose(float(token),value,rel_tol=1e-12,abs_tol=1e-18),(v,token)
  return token
+def vector_sub(a,b):return [x-y for x,y in zip(a,b)]
+def cross(a,b):return [a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]]
+def quality(nodes,elements):
+ points={int(n["id"]):list(map(float,(n["x"],n["y"],n["z"]))) for n in nodes}; angles=[];aspect=[]
+ for e in elements:
+  a,b,c,d=[points[int(e[k])] for k in ("n1","n2","n3","n4")]
+  n1,n2=cross(vector_sub(b,a),vector_sub(c,a)),cross(vector_sub(c,a),vector_sub(d,a))
+  cosine=sum(x*y for x,y in zip(n1,n2))/(math.hypot(*n1)*math.hypot(*n2))
+  angles.append(math.degrees(math.acos(max(-1,min(1,cosine)))))
+  lengths=[math.dist(a,b),math.dist(b,c),math.dist(c,d),math.dist(d,a)];aspect.append(max(lengths)/min(lengths))
+ angles.sort();aspect.sort()
+ return {"warpageMaxDeg":max(angles),"warpageP95Deg":angles[math.ceil(.95*len(angles))-1],"warpageAbove20":sum(x>20 for x in angles),"aspectMax":max(aspect)}
 results=[]
 for case in sorted(root.glob("tee_*")):
  nodes=rows(case/"nodes.csv");elements=rows(case/"elements.csv");bc=rows(case/"constraints.csv");loads=rows(case/"loads.csv")
@@ -38,8 +50,12 @@ for case in sorted(root.glob("tee_*")):
  native_tip=sum(ref[i][1] for i in tips)/len(tips);ccx_tip=sum(vals[i][1] for i in tips)/len(tips)
  rel=100*abs(native_tip-ccx_tip)/abs(ccx_tip)
  rms=100*math.sqrt(sum((a-b)**2 for i in ref for a,b in zip(ref[i],vals[i]))/sum(b*b for x in vals.values() for b in x))
- out={"case":case.name,"nativeTipUyM":native_tip,"ccxTipUyM":ccx_tip,"tipErrorPct":rel,"nodalDisplacementRmsPct":rms,"sameMesh":True,"method":"native MITC4 vs CalculiX S4, signed axial branch load","status":"WITHIN" if rel<=5 and rms<=5 else "HOLD_DIFFERENCE"}
+ reaction=re.search(r"total force[^\n]*\n\s*\n\s*([^\n]+)",dat,flags=re.I)
+ assert reaction is not None,case.name
+ rf=[float(x) for x in reaction.group(1).split()]
+ assert len(rf)==3 and abs(rf[1]+1000)<1,(case.name,rf)
+ out={"meshQuality":quality(nodes,elements),"ccxSignedReactionN":rf,"case":case.name,"nativeTipUyM":native_tip,"ccxTipUyM":ccx_tip,"tipErrorPct":rel,"nodalDisplacementRmsPct":rms,"sameMesh":True,"method":"native MITC4 vs CalculiX S4, signed axial branch load","status":"WITHIN" if rel<=5 and rms<=5 else "HOLD_DIFFERENCE"}
  print(json.dumps(out));results.append(out)
-assert len(results)==6
+assert len(results)==8
 (root/"tee-ccx-comparison.json").write_text(json.dumps(results,indent=2))
 # Every difference is retained. Execution success is not numerical qualification; explicit case-status ledger governs adoption.

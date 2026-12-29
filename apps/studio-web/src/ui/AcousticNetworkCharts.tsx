@@ -56,7 +56,7 @@ export function BranchedPulsationSpectrumSvg({
       <path d={pulsPath} fill="none" stroke="#38bdf8" strokeWidth="2" />
       <text x={padL} y={h - 6} fill="#94a3b8" fontSize="8.5" fontFamily="monospace">{fMin.toFixed(0)} Hz</text>
       <text x={w * 0.5} y={h - 6} textAnchor="middle" fill="#94a3b8" fontSize="8.5" fontFamily="monospace">
-        Branched Network Max Pulsation (% Line P) vs API 618 Limit
+        Branched Network Max Pulsation (% Line P) vs screening threshold
       </text>
       <text x={w - padR} y={h - 6} textAnchor="end" fill="#94a3b8" fontSize="8.5" fontFamily="monospace">{fMax.toFixed(0)} Hz</text>
     </svg>

@@ -96,7 +96,9 @@ fn generate_tee_mesh(cfg: &TeeShellMeshConfig, extended: bool) -> Result<TeeShel
     let l_h = cfg.header_length_m.max(r_b * 5.0);
     let l_b = cfg.branch_length_m.max(r_b * 2.0);
 
-    let n_circ_raw = cfg.n_circ.unwrap_or(24).clamp(16, 64);
+    // Extended native geometry candidate only: extra circumferential resolution for
+    // warped equal-tee junction controls. Legacy geometry retains its original cap.
+    let n_circ_raw = cfg.n_circ.unwrap_or(24).clamp(16, if use_extended { 128 } else { 64 });
     let n_circ = ((n_circ_raw + 7) / 8) * 8; // Enforce multiple of 8 so O-grid corners sit at 45/135/225/315 deg
     let q = n_circ / 4;
     let m = n_circ / 8;

@@ -186,7 +186,7 @@ export function AcousticNetworkModal({ open, acousticPort, onPushForcesToPipeStr
           <div>
             <span className="font-semibold text-white">Vertical 1 (V1.1): Branched &amp; Looped 3D Acoustic Network — Y(ω)P = Q</span>
             <span className="ml-2 rounded bg-indigo-950 px-1.5 py-0.5 font-mono text-[10px] text-indigo-300">
-              API 618 · Multi-Throw Harmonics · 3D Shaking Forces
+              Reduced-order acoustic screening · Multi-Throw Harmonics · Peak reach amplitudes
             </span>
           </div>
           {busy&&acousticPort?.cancelAdvancedWasm&&<button type="button" onClick={()=>acousticPort.cancelAdvancedWasm?.()} className="rounded bg-rose-700 px-2 py-1 text-white">Cancel solve</button>}
@@ -234,7 +234,7 @@ export function AcousticNetworkModal({ open, acousticPort, onPushForcesToPipeStr
               </div>
               <label className="flex items-center gap-2 text-amber-300">
                 <input type="checkbox" checked={runSpeedSweep} onChange={(e) => setRunSpeedSweep(e.target.checked)} />
-                API 618 Approach 3 Variable-Speed Sweep (80–115% RPM)
+                Variable-Speed Screening Sweep (80–115% RPM)
               </label>
               <label className="flex items-center gap-2 text-slate-300">
                 <input type="checkbox" checked={doubleActing} onChange={(e) => { setDoubleActing(e.target.checked); setWasmRes(null); }} />
@@ -264,22 +264,23 @@ export function AcousticNetworkModal({ open, acousticPort, onPushForcesToPipeStr
                     Global Admittance Solution ({shownRes.nodeCount} nodes · {shownRes.pipeCount} reaches {wasmRes ? "· Rust WASM" : "· Live"})
                   </span>
                   <span className={`rounded px-2 py-0.5 font-mono text-[11px] font-bold ${shownRes.passesApi618 ? "bg-emerald-950 text-emerald-300" : "bg-rose-950 text-rose-300"}`}>
-                    {shownRes.passesApi618 ? "PASS API 618" : "EXCEEDS API 618"}
+                    {shownRes.passesApi618 ? "BELOW SCREENING THRESHOLD" : "EXCEEDS SCREENING THRESHOLD"}
                   </span>
                 </div>
 
+                <div className="text-[10px] text-amber-200">Historical API 618-style threshold is a screening heuristic; edition/clause qualification is not established.</div>
                 <BranchedPulsationSpectrumSvg spectrum={shownRes.spectrum} compressorHarmonics={compOut?.harmonics} />
                 {compOut && <CompressorHarmonicsBarSvg harmonics={compOut.harmonics} />}
 
                 <div className="grid grid-cols-3 gap-2 rounded border border-slate-800 bg-slate-950/80 p-2.5 font-mono text-[10px]">
                   <div>Max Pulsation: <span className="text-sky-300">{shownRes.peakPulsationPct.toFixed(2)}% ({(shownRes.peakPulsationPpPa / 1e5).toFixed(2)} bar)</span></div>
                   <div>Peak Freq: <span className="text-amber-300">{shownRes.peakFrequencyHz.toFixed(1)} Hz</span></div>
-                  <div>Max 3D Force: <span className="text-rose-300">{shownRes.peakShakingForceN.toFixed(0)} N</span></div>
+                  <div>Max reach amplitude: <span className="text-rose-300">{shownRes.peakShakingForceN.toFixed(0)} N</span></div>
                 </div>
 
                 {speedSweepRes && (
                   <div className={`rounded border p-2 font-mono text-[10px] ${speedSweepRes.passesAllSpeeds ? "border-emerald-800 bg-emerald-950/30 text-emerald-200" : "border-rose-800 bg-rose-950/40 text-rose-200"}`}>
-                    <strong>API 618 Variable-Speed Sweep ({speedSweepRes.sweep[0]?.rpm}–{speedSweepRes.sweep[speedSweepRes.sweep.length - 1]?.rpm} RPM):</strong> Worst {speedSweepRes.worstPulsationPct.toFixed(2)}% @ <strong>{speedSweepRes.worstRpm} RPM ({speedSweepRes.worstOrder}x)</strong> · Peak Force {speedSweepRes.worstShakingForceN.toFixed(0)} N · {speedSweepRes.passesAllSpeeds ? "PASS ALL SPEEDS" : `${speedSweepRes.criticalRpms.length} CRITICAL SPEED(S)`}
+                    <strong>Variable-Speed Screening Sweep ({speedSweepRes.sweep[0]?.rpm}–{speedSweepRes.sweep[speedSweepRes.sweep.length - 1]?.rpm} RPM):</strong> Worst {speedSweepRes.worstPulsationPct.toFixed(2)}% @ <strong>{speedSweepRes.worstRpm} RPM ({speedSweepRes.worstOrder}x)</strong> · Peak reach amplitude {speedSweepRes.worstShakingForceN.toFixed(0)} N · {speedSweepRes.passesAllSpeeds ? "BELOW SCREENING THRESHOLD AT ALL SAMPLED SPEEDS" : `${speedSweepRes.criticalRpms.length} CRITICAL SPEED(S)`}
                   </div>
                 )}
                 <ReachShakingForcesBarSvg reaches={shownRes.reachPeakForces} />

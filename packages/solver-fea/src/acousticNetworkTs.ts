@@ -124,7 +124,7 @@ export function synthesizeCompressorHarmonicsTs(spec: CompressorCylinderSpec): C
 }
 
 /** Exact TypeScript mirror of global branched/looped acoustic nodal admittance solver Y(w)*P = Q. */
-export function solveBranchedAcousticNetworkTs(spec: AcousticNetworkSpec): AcousticNetworkResult {
+export function solveBranchedAcousticNetworkTs(spec: AcousticNetworkSpec, observePhasors?: (frequencyHz:number, pressures:readonly {re:number;im:number}[])=>void): AcousticNetworkResult {
   const nNodes = spec.nodes.length;
   const rho = Math.max(0.1, spec.fluidDensityKgM3);
   const c = Math.max(20, spec.speedOfSoundMs);
@@ -234,6 +234,7 @@ export function solveBranchedAcousticNetworkTs(spec: AcousticNetworkSpec): Acous
     }
 
     const pNodes = solveComplexDenseTs(nNodes, Y, Q);
+    observePhasors?.(f,pNodes);
     const nodePpPa = pNodes.map((p) => 2 * cAbs(p));
     const maxPp = Math.max(...nodePpPa);
     const maxPct = (maxPp / pLine) * 100;
