@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import {execFileSync} from "node:child_process";
 import {resolve} from "node:path";
 import {readFile,writeFile} from "node:fs/promises";
 import {chromium} from "playwright";
@@ -100,6 +101,16 @@ try{
  assert.deepEqual(afterDynamic.engineering.couplingLinks,beforeDynamic.engineering.couplingLinks);
  evidence.dynamicEnvelopeGuard={unchangedStructuralModel:true,unchangedCouplingLinks:true,receipts:dynamicReceipts.map(r=>({kind:r.kind,disposition:r.disposition,runtime:r.runtime}))};
  await writeFile(resolve(out,"dynamic-envelope-receipts.json"),JSON.stringify(dynamicReceipts,null,2));
+ // Author an actual physical parametric elbow through the CFD UI and inspect its downloaded deck.
+ await page.getByRole("button",{name:/OpenFOAM \(V3\)|Live CFD \(V3\)/}).first().click();const foam=page.getByRole("dialog",{name:/Vertical 3 Live WSL2 OpenFOAM CFD Daemon/});await foam.waitFor();
+ await foam.getByLabel("Case name",{exact:true}).fill("bodyfit_elbow_UI");await foam.getByLabel("Domain Topology",{exact:true}).selectOption("internal_pipe_bend");
+ await foam.getByLabel("Elbow mesh method",{exact:true}).selectOption("body_fitted_elbow");
+ for(const [label,val] of [["Pipe ID (mm)","40"],["Bend R/D","1.5"],["Section cells","12"],["Radial cells","6"],["Total axial divisions","76"],["Inlet Ux (m/s)","0.05"],["FVM kinematic viscosity","0.00001"],["FVM fluid density","1000"],["Maximum FVM iterations","1600"]])await foam.getByLabel(label,{exact:true}).fill(val);
+ await foam.getByLabel("OpenFOAM Solver",{exact:true}).selectOption("simpleFoam");await foam.getByLabel("Turbulence Model",{exact:true}).selectOption("laminar");
+ const ev=page.waitForEvent("download");await foam.getByRole("button",{name:".tar",exact:true}).click();const tar=await ev,tarPath=await tar.path();const contents=execFileSync("tar",["-tf",tarPath],{encoding:"utf8"});
+ assert(!contents.includes("snappyHexMeshDict"));assert(contents.includes("bodyFitReceipt.json"));const member=contents.split("\n").find(x=>x.endsWith("bodyFitReceipt.json"));const body=JSON.parse(execFileSync("tar",["-xOf",tarPath,member],{encoding:"utf8"}));
+ assert.equal(body.cells,32832);assert.equal(body.method,"PARAMETRIC_ELBOW_STRUCTURED_OGRID_CANDIDATE");const block=contents.split("\n").find(x=>x.endsWith("blockMeshDict"));assert(execFileSync("tar",["-xOf",tarPath,block],{encoding:"utf8"}).includes("arc "));
+ evidence.bodyfitUiExport={cells:body.cells,analyticalVolumeM3:body.analyticalVolumeM3,method:body.method,snappyAbsent:true};await shot("bodyfit-elbow-user-authored-export");await writeFile(resolve(out,"bodyfit-elbow-UI.tar"),await readFile(tarPath));await foam.getByRole("button",{name:"Close",exact:true}).click();
  evidence.workers=workers;assert.equal(errors.length,0,errors);
 }catch(err){
  evidence.error=String(err);evidence.visibleText=(await page.locator("body").innerText()).slice(-30000);await shot("adopt-held");throw err;

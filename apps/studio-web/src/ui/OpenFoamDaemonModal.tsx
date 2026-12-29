@@ -42,6 +42,7 @@ export function OpenFoamDaemonModal({
   const [connError, setConnError] = useState<string | null>(null);
 
   const [domainMode, setDomainMode] = useState<OpenFoamDomainMode>("external_tunnel");
+  const [bodyFit,setBodyFit]=useState({enabled:false,ratio:1.5,section:12,radial:6,axial:76});
   const [channel,setChannel]=useState({kind:"poiseuille" as "couette"|"poiseuille",lengthM:2,gapM:.1,nx:40,ny:16});
   const [pipeIdMm, setPipeIdMm] = useState(154.1);
   const [branchIdMm, setBranchIdMm] = useState(77.9);
@@ -96,6 +97,7 @@ export function OpenFoamDaemonModal({
       setCustomCaseName(seedFoamSpec.caseName);
       if((seedFoamSpec.domainMode==="laminar_channel"||seedFoamSpec.domainMode==="laminar_round_pipe"))setChannel({kind:seedFoamSpec.channelKind??"poiseuille",lengthM:seedFoamSpec.channelLengthM??2,gapM:seedFoamSpec.channelGapM??.1,nx:seedFoamSpec.channelNx??40,ny:seedFoamSpec.channelNy??16});
       setDomainMode(seedFoamSpec.domainMode ?? "external_tunnel");
+      setBodyFit({enabled:seedFoamSpec.internalMeshMethod==="body_fitted_elbow",ratio:seedFoamSpec.bendRadiusRatio??1.5,section:seedFoamSpec.bodyFitSectionCells??12,radial:seedFoamSpec.bodyFitRadialCells??6,axial:seedFoamSpec.baseCellCountX??76});
       setSolver(seedFoamSpec.solver);
       setTurbulence(seedFoamSpec.turbulence);
       setInletUx(seedFoamSpec.inletVelocityMs[0]);
@@ -122,6 +124,7 @@ export function OpenFoamDaemonModal({
   const buildCurrentSpec = (): OpenFoamCaseSpec => ({
     caseName: (customCaseName || caseName || "cad_wind_tunnel").replace(/[^A-Za-z0-9_-]/g, "_"),
     domainMode,
+    ...(domainMode==="internal_pipe_bend"&&bodyFit.enabled?{internalMeshMethod:"body_fitted_elbow" as const,bendRadiusRatio:bodyFit.ratio,bodyFitSectionCells:bodyFit.section,bodyFitRadialCells:bodyFit.radial,baseCellCountX:bodyFit.axial}:{}),
     ...((domainMode==="laminar_channel"||domainMode==="laminar_round_pipe")?{channelKind:channel.kind,channelLengthM:channel.lengthM,channelGapM:channel.gapM,channelNx:channel.nx,channelNy:channel.ny}:{}),
     solver,
     turbulence,
@@ -267,6 +270,7 @@ export function OpenFoamDaemonModal({
 
             <div className="grid grid-cols-2 gap-1.5 border-t border-slate-800 pt-2">
               <label>Case name<input aria-label="Case name" value={customCaseName} onChange={e=>setCustomCaseName(e.target.value)} className="w-full bg-slate-950 rounded p-1"/></label>
+              <label>Fluid density (kg/m³)<input aria-label="FVM fluid density" type="number" step="any" value={fluidDensity} onChange={e=>setFluidDensity(Number(e.target.value))} className="w-full bg-slate-950 rounded p-1"/></label>
               <label>Kinematic viscosity (m²/s)<input aria-label="FVM kinematic viscosity" type="number" step="any" value={kinematicVisc} onChange={e=>setKinematicVisc(Number(e.target.value))} className="w-full bg-slate-950 rounded p-1"/></label>
               <label className="col-span-2 space-y-0.5"><span className="text-slate-400">Domain Topology</span>
                 <select value={domainMode} onChange={(e) => {setDomainMode(e.target.value as OpenFoamDomainMode);if(e.target.value==="laminar_channel"){setSolver("simpleFoam");setTurbulence("laminar");setInletUx(.1);setKinematicVisc(.001);setFluidDensity(1);setMaxIters(2000);setNumProcs(1);}if(e.target.value==="laminar_round_pipe"){setSolver("simpleFoam");setTurbulence("laminar");setPipeIdMm(40);setInletUx(.05);setKinematicVisc(1e-5);setFluidDensity(1000);setChannel(v=>({...v,lengthM:2,nx:40,ny:32}));setMaxIters(2000);setNumProcs(1);}}} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono text-[11px]">
@@ -276,6 +280,7 @@ export function OpenFoamDaemonModal({
                   <option value="internal_pipe_bend">Internal 90° Pipe Bend (FIT / Slug)</option>
                   <option value="internal_deadleg_tee">Internal Closed Dead-Leg Tee (FIP)</option>
                 </select></label>
+              {domainMode==="internal_pipe_bend"&&<><label>Elbow mesh method<select aria-label="Elbow mesh method" value={bodyFit.enabled?"body_fitted_elbow":"snappy"} onChange={e=>setBodyFit(v=>({...v,enabled:e.target.value==="body_fitted_elbow"}))} className="w-full bg-slate-950 p-1"><option value="snappy">Surface snappy (mesh qualification held)</option><option value="body_fitted_elbow">Parametric body-fit O-grid (candidate)</option></select></label>{bodyFit.enabled&&<>{([['Bend R/D','ratio'],['Section cells','section'],['Radial cells','radial'],['Total axial divisions','axial']] as const).map(([l,k])=><label key={k}>{l}<input aria-label={l} type="number" step="any" value={bodyFit[k]} onChange={e=>setBodyFit(v=>({...v,[k]:Number(e.target.value)}))} className="w-full bg-slate-950 p-1"/></label>)}<p className="text-sky-300">Body-fitted parametric elbow only. No snappy/prism settings applied. Strict mesh check before flow.</p></>}</>}
               {(domainMode==="internal_pipe_bend"||domainMode==="internal_deadleg_tee")&&<p role="status" className="text-amber-300">Conformal fluid boundary is a geometry candidate; CAD-domain flow and self-intersection qualification require separate checkMesh / actual FVM evidence.</p>}
               {domainMode==="laminar_channel"&&<><label>Channel benchmark<select aria-label="Channel benchmark" value={channel.kind} onChange={e=>setChannel({...channel,kind:e.target.value as "poiseuille"|"couette"})}><option value="poiseuille">Plane Poiseuille</option><option value="couette">Plane Couette</option></select></label>{([["Channel length (m)","lengthM"],["Channel gap (m)","gapM"],["Channel Nx","nx"],["Channel Ny","ny"]] as const).map(([label,key])=><label key={key}>{label}<input aria-label={label} type="number" step="any" value={channel[key]} onChange={e=>setChannel({...channel,[key]:Number(e.target.value)})} className="w-full bg-slate-950 px-2 py-1"/></label>)}</>}
               {domainMode==="laminar_round_pipe"&&<><p className="col-span-2 text-sky-300">Hagen–Poiseuille axisymmetric wedge, pressure-gradient driven. 40 mm, Re 200 benchmark. Independent numerical qualification pending.</p>{([["Pipe length (m)","lengthM"],["Axial divisions","nx"],["Radial divisions","ny"]] as const).map(([label,key])=><label key={key}>{label}<input aria-label={label} type="number" step="any" value={channel[key]} onChange={e=>setChannel({...channel,[key]:Number(e.target.value)})} className="w-full bg-slate-950 px-2 py-1"/></label>)}</>}

@@ -1,6 +1,7 @@
 import type { PipeStressReferenceCase } from "./pipeStressReferenceCase";
 import type { Vec3 } from "./math3d";
 import type {CoherentHarmonicInput,CoherentHarmonicReceipt} from "./coherentHarmonicContracts";
+import type {CoherentSurgeInput,CoherentSurgeReceipt} from "./coherentSurgeContracts";
 
 export type PipeFittingKind =
   | "straight"
@@ -190,4 +191,5 @@ export interface PipeStressPort {
   solvePipeStressWasm(spec: NonlinearPipeStressSpec): Promise<NonlinearPipeStressResult>;
   cancelPipeStressWasm?(): void;
   solveCoherentHarmonicCandidate?(spec:NonlinearPipeStressSpec,input:CoherentHarmonicInput):CoherentHarmonicReceipt;
+  solveCoherentSurgeCandidate?(spec:NonlinearPipeStressSpec,input:CoherentSurgeInput):Promise<CoherentSurgeReceipt>;
 }

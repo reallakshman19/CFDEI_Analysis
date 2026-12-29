@@ -1,7 +1,10 @@
-import type {CoherentHarmonicInput,CoherentHarmonicReceipt,NonlinearPipeStressSpec} from "@g3d/core-contracts";
+import type {CoherentHarmonicInput,CoherentHarmonicReceipt,NonlinearPipeStressSpec,CoherentSurgeInput,CoherentSurgeReceipt} from "@g3d/core-contracts";
 import {PipeStressClient} from "./pipeStressClient";
 import {deriveReviewedClosedCapHarmonicForces,solveAcousticPhasorAtFrequencyTs} from "./acousticCapCandidate";
 import {solveStraightPipeHarmonicCandidate} from "./straightPipeHarmonicCandidate";
+import {createSurgePressureHistoryReceipt,deriveClosedCapSurgeHistory} from "./surgeClosedCapCandidate";
+import {solveSurgeAxialTransientCandidate} from "./surgeAxialTransientCandidate";
+import {SurgeNetworkClient} from "./surgeNetworkClient";
 /** Composition adapter: preserve existing solver, expose separate bounded dynamic candidate. */
 export class CoherentPipeStressClient extends PipeStressClient {
  solveCoherentHarmonicCandidate(spec:NonlinearPipeStressSpec,input:CoherentHarmonicInput):CoherentHarmonicReceipt {
@@ -10,5 +13,9 @@ export class CoherentPipeStressClient extends PipeStressClient {
   const source=input.source,sourcePressure=solveAcousticPhasorAtFrequencyTs(source,input.frequencyHz),cap=deriveReviewedClosedCapHarmonicForces(source,sourcePressure,spec,[input.binding]),f=cap.loads[0];
   const load={nodeId:f.nodeId,frequencyHz:cap.frequencyHz,peakForceRealN:f.peakForceRealN,peakForceImagN:f.peakForceImagN,evidenceRef:f.evidenceRef};
   return {source,sourcePressure,cap,load,settings,result:solveStraightPipeHarmonicCandidate(spec,load,settings)};
+ }
+ async solveCoherentSurgeCandidate(spec:NonlinearPipeStressSpec,input:CoherentSurgeInput):Promise<CoherentSurgeReceipt>{
+  const source=input.source;const sourcePressure=createSurgePressureHistoryReceipt(source,await new SurgeNetworkClient().solveSurgeNetworkWasm(source),"Rust WASM"),cap=deriveClosedCapSurgeHistory(source,sourcePressure,spec,input.binding);
+  return {source,sourcePressure,cap,result:solveSurgeAxialTransientCandidate(spec,cap,input.settings)};
  }
 }

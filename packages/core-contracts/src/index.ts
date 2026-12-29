@@ -54,3 +54,4 @@ export * from "./pipeStressReferenceReceipt";
 export * from "./caesarNeutralReview";
 export * from "./schemaMigrations";
 export * from "./coherentHarmonicContracts";
+export * from "./coherentSurgeContracts";

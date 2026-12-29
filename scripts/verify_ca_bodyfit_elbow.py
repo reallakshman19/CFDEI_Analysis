@@ -18,9 +18,10 @@ for case in sorted(root.glob('bodyfit_elbow_*')):
  try:
   spec=json.loads((case/'case-input.json').read_text());meta=json.loads((case/'bodyFitReceipt.json').read_text())
   log=(case/'log.checkMesh').read_text();assert 'Mesh OK' in log and '***Concave cells' not in log, 'strict mesh check not cleared'
-  volume=float(re.search(r'Total volume\s*=\s*([0-9.eE+-]+)',log).group(1));cells=int(re.search(r'^\s*cells:\s+(\d+)',log,re.M).group(1));D=spec['pipeIdMm']/1000;r=D/2;R=D*spec['bendRadiusRatio'];ref_volume=math.pi*r*r*(7*D+math.pi/2*R)
-  volume_error=100*abs(volume-ref_volume)/ref_volume;assert cells==meta['cells'] and volume_error<=1,(cells,volume,ref_volume)
-  rec.update(cells=cells,volumeM3=volume,referenceVolumeM3=ref_volume,volumeErrorPct=volume_error)
+  volume=float(re.search(r'Total volume\s*=\s*([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)',log).group(1));cells=int(re.search(r'^\s*cells:\s+(\d+)',log,re.M).group(1));D=spec['pipeIdMm']/1000;r=D/2;R=D*spec['bendRadiusRatio'];ref_volume=math.pi*r*r*(7*D+math.pi/2*R)
+  volume_error=100*abs(volume-ref_volume)/ref_volume;rec.update(cells=cells,volumeM3=volume,referenceVolumeM3=ref_volume,volumeErrorPct=volume_error)
+  assert cells==meta['cells'],(cells,meta['cells'])
+  if volume_error>1:rec['status']='HOLD_GEOMETRIC_VOLUME';raise ValueError(f'Independent volume error {volume_error:.6f}% > 1%')
   assert (case/'qualification-status.txt').read_text().strip()=='FLOW_EXECUTED','flow not executed'
   ti,qi=last_value(case,'signedInletFlux');to,qo=last_value(case,'signedOutletFlux');tp,pi=last_value(case,'meanInletPressure');tq,po=last_value(case,'meanOutletPressure');assert ti==to==tp==tq and qi<0<qo,'non-synchronous or wrong sign'
   qref=math.pi*r*r*math.sqrt(sum(v*v for v in spec['inletVelocityMs']));imbalance=100*abs(qi+qo)/qref;fluxerr=100*abs(abs(qi)-qref)/qref;dp=(pi-po)*spec['fluidDensityKgM3'];assert imbalance<=1 and fluxerr<=1 and dp>0,(imbalance,fluxerr,dp)
@@ -28,4 +29,4 @@ for case in sorted(root.glob('bodyfit_elbow_*')):
  except Exception as e:rec['reason']=str(e)
  ledger.append(rec);print(json.dumps(rec))
 (root/'bodyfit-qualification.json').write_text(json.dumps(ledger,indent=2)+'\n')
-assert len(ledger)==3 and all(x['status']=='PASS_MESH_AND_MASS_CONTROLS_ONLY' for x in ledger), 'One or more body-fit physical controls held'
+assert len(ledger)==4 and all(x['status']==('HOLD_GEOMETRIC_VOLUME' if x['case']=='bodyfit_elbow_6' else 'PASS_MESH_AND_MASS_CONTROLS_ONLY') for x in ledger), 'Coarse falsifier or qualified body-fit control did not meet expected outcome'

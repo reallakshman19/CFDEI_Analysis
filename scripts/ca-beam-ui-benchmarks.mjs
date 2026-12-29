@@ -100,6 +100,19 @@ async function runCase(fixed,fluidDensity=0){
   await harmonic.getByLabel("Sound speed (m/s)",{exact:true}).fill("1390");assert.equal(await harmonic.getByRole("region",{name:"Harmonic result receipt"}).count(),0);
   evidence.harmonicReceipts={mech:{actual:mech.result,reference:[1000*axial,200*bend,100*bend]},cap:{actual:cap.result,referenceForce:[refR,refI],referenceTip:[refR*axial2,refI*axial2]},staleInvalidated:true};
   await writeFile(resolve(out,"ca-ei-coherent-harmonic-receipts.json"),JSON.stringify({mech,cap},null,2));
+  await dialog.getByText("Coherent surge response · bounded axial transient FEA",{exact:true}).click();
+  const surge=dialog.getByRole("region",{name:"Coherent surge response"});
+  await surge.getByRole("button",{name:"Stage CA-EI06 example inputs"}).click();await surge.getByRole("checkbox",{name:/I reviewed the physical closed cap/}).check();
+  await surge.getByRole("button",{name:"Solve coherent surge candidate"}).click();await surge.getByRole("region",{name:"Surge transient result receipt"}).waitFor({timeout:120000});
+  const ev=page.waitForEvent("download");await surge.getByRole("button",{name:"Export coherent surge receipt"}).click();const surgeReceipt=JSON.parse(await readFile(await (await ev).path(),"utf8"));
+  const sr=surgeReceipt.result,forces=sr.cap.history.map(h=>h.forceN[0]),times=sr.cap.history.map(h=>h.timeS),dt=sr.cap.dtS,modalMass=7850*A*L/2,refHistory=new Float64Array(forces.length);
+  for(let mode=0;mode<512;mode++){const wn=(mode+.5)*Math.PI/L*Math.sqrt(E/7850),c0=Math.cos(wn*dt),s0=Math.sin(wn*dt);let q=0,v=0;for(let j=1;j<forces.length;j++){const ff=forces[j-1]/modalMass,sl=(forces[j]-forces[j-1])/(modalMass*dt),next=q*c0+v*s0/wn+ff*(1-c0)/wn**2+sl*(dt-s0/wn)/wn**2;v=-q*wn*s0+v*c0+ff*s0/wn+sl*(1-c0)/wn**2;q=next;refHistory[j]+=q;}}
+  assert.equal(sr.sourcePressure.runtime,"Rust WASM");assert.equal(sr.result.history.length,refHistory.length);
+  const surgeRmsPct=100*Math.sqrt(sr.result.history.reduce((a,x,i)=>a+(x.tipAxialM-refHistory[i])**2,0)/refHistory.reduce((a,x)=>a+x*x,0));assert(surgeRmsPct<5);
+  assert(Math.abs(sr.cap.history.find(h=>Math.abs(h.timeS-.012)<1e-9).deltaPressurePa-200000)<1e-4);
+  evidence.surgeAxial={rmsErrorPct:surgeRmsPct,actualPeakM:sr.result.peakTipAxialM,referenceSamplePeakM:Math.max(...refHistory.map(Math.abs)),runtime:sr.sourcePressure.runtime,sourceNodeId:sr.cap.nodeId};
+  await writeFile(resolve(out,"ca-ei-surge-axial-receipt.json"),JSON.stringify({...surgeReceipt,referenceTimeS:times,referenceTipM:Array.from(refHistory),rmsErrorPct:surgeRmsPct},null,2));await shot("CA-EI06-coherent-surge-axial");
+  await surge.getByLabel("Reservoir pressure step Pa",{exact:true}).fill("-100000");assert.equal(await surge.getByRole("region",{name:"Surge transient result receipt"}).count(),0);
  }
  await dialog.getByRole("button",{name:"Close",exact:true}).click();
 }

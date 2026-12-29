@@ -1,14 +1,12 @@
-import type {NonlinearPipeStressSpec,Vec3} from "@g3d/core-contracts";
-import type {deriveClosedCapSurgeHistory} from "./surgeClosedCapCandidate";
-export interface SurgeAxialTransientSettings {meshElements:number;substepsPerHydraulicStep:number;massModel:"AXIAL_METAL_ONLY_NO_FSI";}
-type CapHistory=ReturnType<typeof deriveClosedCapSurgeHistory>;
+import type {NonlinearPipeStressSpec,Vec3,SurgeAxialTransientSettings,SurgeAxialTransientResult,SurgeCapHistory} from "@g3d/core-contracts";
+export type {SurgeAxialTransientSettings} from "@g3d/core-contracts";
 const dot=(a:Vec3,b:Vec3)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
 function triApply(diag:Float64Array,off:Float64Array,x:Float64Array){return Float64Array.from(diag,(d,i)=>d*x[i]+(i>0?off[i-1]*x[i-1]:0)+(i+1<diag.length?off[i]*x[i+1]:0));}
 function triFactor(diag:Float64Array,off:Float64Array){const d=diag.slice(),l=off.slice();for(let i=1;i<d.length;i++){if(d[i-1]<=0)throw Error("Nonpositive transient system pivot");l[i-1]/=d[i-1];d[i]-=l[i-1]*off[i-1];}if(d[d.length-1]<=0)throw Error("Nonpositive transient system pivot");return (b:Float64Array)=>{const x=b.slice();for(let i=1;i<d.length;i++)x[i]-=l[i-1]*x[i-1];for(let i=0;i<d.length;i++)x[i]/=d[i];for(let i=d.length-2;i>=0;i--)x[i]-=l[i]*x[i+1];return x;};}
 /** Direct axial bar FE + average-acceleration Newmark. Same reviewed straight member and full
  * simultaneous pressure-increment history; no bending, mean-pressure prestress, FSI or fatigue.
  * Piecewise-linear interpolation between actual hydraulic samples, explicit substeps. */
-export function solveSurgeAxialTransientCandidate(spec:NonlinearPipeStressSpec,cap:CapHistory,settings:SurgeAxialTransientSettings){
+export function solveSurgeAxialTransientCandidate(spec:NonlinearPipeStressSpec,cap:SurgeCapHistory,settings:SurgeAxialTransientSettings):SurgeAxialTransientResult{
  const n=settings.meshElements,sub=settings.substepsPerHydraulicStep;
  if(!Number.isInteger(n)||n<2||n>64||!Number.isInteger(sub)||sub<1||sub>32||settings.massModel!=="AXIAL_METAL_ONLY_NO_FSI"||cap.disposition!=="PRESSURE_ONLY_TRANSIENT_CAP_CANDIDATE")throw Error("Bounded explicit axial transient settings required");
  if(!spec.reviewedSource||spec.reviewedSource.networkId!==cap.structuralNetworkId||spec.nodesM.length!==2||spec.elements.length!==1||spec.supports.length!==1||spec.supports[0].kind!=="anchor"||spec.referenceCase||spec.junctions?.length||spec.rigidBodies?.length||spec.kinematicLinks?.length)throw Error("Reviewed straight fixed-free structural model required");
