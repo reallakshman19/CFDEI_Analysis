@@ -5,20 +5,12 @@ import type {
   PipeStressElementSpec,
   Vec3,
 } from "@g3d/core-contracts";
+import { decodeNeutralCii, isNeutralCiiFormat, parseCiiFloats } from "./caesarNeutralDecoder";
+import type { ParsedCaesarCiiMetadata } from "./caesarNeutralDecoder";
+export type { ParsedCaesarCiiMetadata } from "./caesarNeutralDecoder";
 
 function parseNums(line: string): number[] {
-  return line
-    .trim()
-    .split(/\s+/)
-    .map((t) => Number(t))
-    .filter((n) => Number.isFinite(n));
-}
-
-export interface ParsedCaesarCiiMetadata {
-  rigidElementCount: number;
-  reducerCount: number;
-  nozzleNodes: Array<{ nodeIndex: number; tag: string; npsHint: string }>;
-  thermalScaleCases: number[];
+  return parseCiiFloats(line);
 }
 
 /**
@@ -32,6 +24,9 @@ export function parseCaesarCiiText(
 ): NonlinearPipeStressSpec & { ciiMeta?: ParsedCaesarCiiMetadata } {
   const lines = ciiText.split(/\r?\n/);
   const upperAll = ciiText.toUpperCase();
+  if (isNeutralCiiFormat(lines)) {
+    return decodeNeutralCii(lines, name, upperAll);
+  }
   const isImperial = upperAll.includes("UNITS=ENGLISH") || upperAll.includes("ENGLISH.FIL");
   const lenScaleM = isImperial ? 0.0254 : 0.001;
   const diamScaleMm = isImperial ? 25.4 : 1.0;
