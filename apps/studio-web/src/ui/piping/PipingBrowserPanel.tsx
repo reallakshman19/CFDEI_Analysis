@@ -1,6 +1,6 @@
 import type {
   LofBand,
-  PipingNetworkSpec, PipeStressReviewInput,
+  PipingNetworkSpec, PipeStressReviewInput,PriorColdMechanicalProjection,PriorColdScheduleReceipt,
   PipingScreeningReport,
 } from "@g3d/core-contracts";
 import { useState } from "react";
@@ -25,6 +25,7 @@ export interface PipingBrowserPanelProps {
   onTriggerUxmlImport?: () => void;
   onTriggerJsonImport: () => void;
   onPushToPipeStress?: (review: PipeStressReviewInput) => void;
+  onPushPriorToPipeStress?:(p:PriorColdMechanicalProjection,s:PriorColdScheduleReceipt)=>void;
 }
 
 export function PipingBrowserPanel(props: PipingBrowserPanelProps) {
@@ -88,7 +89,7 @@ export function PipingBrowserPanel(props: PipingBrowserPanelProps) {
       </div>
 
       <div className="flex-1 space-y-3 overflow-y-auto p-2">
-        {reviewOpen && props.onPushToPipeStress && <PipeStressReviewPanel key={network.id} network={network} onTransfer={props.onPushToPipeStress} onSelect={onSelect} />}
+        {reviewOpen && props.onPushToPipeStress && <PipeStressReviewPanel key={network.id} network={network} onTransfer={props.onPushToPipeStress} onPriorTransfer={props.onPushPriorToPipeStress} onSelect={onSelect} />}
         <section className="space-y-1">
           <div className="px-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400">Nodes &amp; Discontinuities</div>
           {network.nodes.map((n) => {

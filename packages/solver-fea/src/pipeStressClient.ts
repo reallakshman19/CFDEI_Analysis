@@ -34,6 +34,7 @@ const G_ACCEL = 9.80665;
 
 /** Exact TypeScript mirror of Rust `solve_nonlinear_pipe_stress` for instant UI interactivity & Vitest V&V. */
 export function solveNonlinearPipeStressTs(spec: NonlinearPipeStressSpec): NonlinearPipeStressResult {
+  if(spec.referenceCase?.precisionMethod==="DOUBLE_DOUBLE_SPARSE_REFERENCE")throw Error("Exact source high-precision reference requires the Rust WASM worker; no lower-precision fallback.");
   validatePipeStressSpec(spec);
   const nNodes = spec.nodesM.length;
   if (nNodes > 60) throw new Error("Pipe stress HOLD: dense TS diagnostic restricted to 60 nodes; use qualified sparse candidate.");

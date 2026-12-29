@@ -1,7 +1,7 @@
 import {
   applyAcousticForcesToPipeStress,
   applySurgeThrustsToPipeStress,
-  reviewNetworkForPipeStress,
+  reviewNetworkForPipeStress,buildPriorColdMechanicalSpec,type PriorColdMechanicalProjection,type PriorColdScheduleReceipt,
   type PipeStressReviewInput,
   buildTeeSubmodelFromEiNode,
   type AcousticNetworkResult,
@@ -80,6 +80,10 @@ export function handoffEiNetworkToPipeStress(
   if (!result.spec) return { ok: false, message: `Pipe Stress HOLD: ${result.issues.length} unresolved review issues.` };
   commitEngineeringPatch(doc, { pipingNetwork: network, pipeStressSpec: result.spec }, `Reviewed EI -> B31.3 Stress (${network.name})`);
   return { ok: true, message: `Transferred ${result.spec.elements.length} reviewed members and ${result.spec.supports.length} exact restraint records. Candidate only.` };
+}
+
+export function handoffPriorColdMechanicalReference(doc:Generic3dDocument,p:PriorColdMechanicalProjection,s:PriorColdScheduleReceipt):{ok:boolean;message:string}{
+  try{const spec=buildPriorColdMechanicalSpec(p,s,"DOUBLE_DOUBLE_SPARSE_REFERENCE");commitEngineeringPatch(doc,{pipeStressSpec:spec},"Reviewed prior cold reference → high precision (drawing unchanged)");return {ok:true,message:"Reviewed exact prior source reference transferred. Original drawing unchanged; explicit Rust solve required."};}catch(e){return {ok:false,message:String(e)};}
 }
 
 export function handoffAcousticForcesToPipeStress(

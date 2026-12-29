@@ -79,11 +79,11 @@ export function preparePriorColdProjection(evidence:unknown,inventory:PriorEvide
 /** Assemble a separate mechanical-only reference spec. Caller must retain the source preview/accept gate.
  * Does not solve; no fabricated code allowable or expansion coefficient is inserted.
  */
-export function buildPriorColdMechanicalSpec(p:PriorColdMechanicalProjection,s:import("./pipeStressPriorSchedule").PriorColdScheduleReceipt):NonlinearPipeStressSpec{
+export function buildPriorColdMechanicalSpec(p:PriorColdMechanicalProjection,s:import("./pipeStressPriorSchedule").PriorColdScheduleReceipt,precisionMethod?:"DOUBLE_DOUBLE_SPARSE_REFERENCE"):NonlinearPipeStressSpec{
  need(p.sourceSha256===s.sourceSha256&&p.inputSha256===s.inputSha256,"stale source and prior schedule");
  const first=p.mechanicalMaterial[p.elements[0]?.id];need(first&&p.elements.length>0,"no reviewed elastic source properties");
  return {
-  name:"Reviewed prior cold mechanical reference",referenceCase:{id:s.caseId,formula:p.caseFormula,authority:"OWNER_BENCHMARK_REFERENCE",evidenceRef:"Canonical source "+p.inputSha256+" · prior accepted receipt "+s.receiptSha256,verified:true,beamTheory:"EULER_BERNOULLI_SOURCE_REFERENCE",loadFractions:[...s.fractions]},
+  name:"Reviewed prior cold mechanical reference",referenceCase:{id:s.caseId,formula:p.caseFormula,authority:"OWNER_BENCHMARK_REFERENCE",evidenceRef:"Canonical source "+p.inputSha256+" · prior accepted receipt "+s.receiptSha256,verified:true,beamTheory:"EULER_BERNOULLI_SOURCE_REFERENCE",loadFractions:[...s.fractions],...(precisionMethod?{precisionMethod}:{})},
   supportStabilityProfile:"EXACT_NORMAL_REFERENCE",nodesM:p.nodesM.map(x=>[...x] as Vec3),elements:structuredClone(p.elements),supports:structuredClone(p.supports),rigidBodies:structuredClone(p.rigidBodies),kinematicLinks:structuredClone(p.kinematicLinks),mechanicalReferenceMaterialByElement:structuredClone(p.mechanicalMaterial),
   ...first,reviewedSource:{networkId:"prior-cold:"+p.inputSha256,nodeIds:[...p.nodeIds],supportRecordIds:[...p.supportIds],priorCanonical:{sourceSha256:p.sourceSha256,inputSha256:p.inputSha256,priorResultSha256:s.priorResultSha256,scheduleReceiptSha256:s.receiptSha256,precisionManifestSha256:s.precisionManifestSha256,coordinateTransform:"X_Z_MINUS_Y_MM_TO_M",sourceMemberIds:[...p.sourceMemberIds],materialBasisByMember:{...p.sourceMaterials}}}
  };

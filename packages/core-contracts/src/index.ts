@@ -50,3 +50,4 @@ export * from "./pipeStressPriorSchedule";
 
 export * from "./pipeStressChordReference";
 export * from "./pipeStressPriorColdProjection";
+export * from "./pipeStressReferenceReceipt";

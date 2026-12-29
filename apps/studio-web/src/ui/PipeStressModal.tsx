@@ -1,3 +1,4 @@
+import {PipeStressReferenceReceipt} from "./PipeStressReferenceReceipt";
 import {PipeStressExactContactHistory} from "./PipeStressExactContactHistory";
 import {
   ASME_MATERIALS_DB,
@@ -142,6 +143,7 @@ export function PipeStressModal({ open, pipeStressPort, savedSpec, unitSystem = 
   useEffect(() => () => { pipeStressPort?.cancelPipeStressWasm?.(); }, [pipeStressPort, specKey]);
   const live = useMemo(() => {
     if (!pipeStressPort) return { result: null, error: null };
+    if(activeSpec.referenceCase?.precisionMethod==="DOUBLE_DOUBLE_SPARSE_REFERENCE")return {result:null,error:null};
     try { return { result: pipeStressPort.solvePipeStressFastTs(activeSpec), error: null }; }
     catch (e) { return { result: null, error: e instanceof Error ? e.message : String(e) }; }
   }, [pipeStressPort, activeSpec]);
@@ -267,6 +269,7 @@ export function PipeStressModal({ open, pipeStressPort, savedSpec, unitSystem = 
               className="w-full rounded bg-amber-600 py-2 font-semibold text-white hover:bg-amber-500 disabled:opacity-40">
               {busy ? "Solving Nonlinear B31.3 in Rust WASM..." : "Verify Full Nonlinear System in Rust WASM"}
             </button>
+            {activeSpec.referenceCase?.precisionMethod==="DOUBLE_DOUBLE_SPARSE_REFERENCE"&&!validWasm&&<p role="status">High precision reference is ready. Explicitly run the Rust WASM worker; no lower-precision fallback.</p>}
             {live.error && !validWasm && <div role="alert" className="rounded border border-rose-800 bg-rose-950 p-2">{live.error}</div>}
             {currentResult && !shown && <div role="alert" className="rounded border border-rose-800 bg-rose-950 p-2">HOLD: one or more cases did not converge. Physical results withheld.</div>}
             {errText && <div className="rounded border border-rose-800 bg-rose-950/60 p-2 font-mono text-[10px] text-rose-200">{errText}</div>}
@@ -285,7 +288,8 @@ export function PipeStressModal({ open, pipeStressPort, savedSpec, unitSystem = 
                 </div>
 
                 {activeSpec.supportStabilityProfile==="ACTIVE_RIGID_MODE_RANK"&&<div role="status" className="rounded border border-sky-700 p-2 text-sky-200">Explicit active-restraint stability profile: accepted rigid-mode check; equilibrated stiffness solution; no artificial anchor. Modal qualification held.</div>}
-                {shown.referenceCase&&<div role="status" className="rounded border border-amber-700 p-2 text-amber-200">{shown.referenceCase.id} · {shown.referenceCase.formula} · {shown.referenceCase.authority} · {shown.referenceCase.evidenceRef}{shown.referenceCase.beamTheory?" · Euler–Bernoulli source reference; nominal extreme-fiber stress (not code)":""}. Original source values retained; pressure, thermal, seismic and occasional not evaluated.</div>}
+                {shown.referenceCase&&validWasm&&<PipeStressReferenceReceipt spec={activeSpec} result={shown}/>}
+                {shown.referenceCase&&<div role="status" className="rounded border border-amber-700 p-2 text-amber-200">{shown.referenceCase.id} · {shown.referenceCase.formula} · {shown.referenceCase.authority} · {shown.referenceCase.evidenceRef}{shown.referenceCase.beamTheory?" · Euler–Bernoulli source reference; nominal extreme-fiber stress (not code)":""}{shown.referenceCase.precisionMethod?" · double-double sparse reference":""}. Original source values retained; pressure, thermal, seismic and occasional not evaluated.</div>}
                 {!!activeSpec.junctions?.length&&<div role="status" className="rounded border border-amber-700 p-2 text-amber-200">HOLD: {activeSpec.junctions.length} explicit six-DOF junctions report local actions and relative motion. Junction stress/code evaluation, pressure and dynamic qualification not evaluated.</div>}
                 {!!activeSpec.rigidBodies?.length&&<div role="status" className="rounded border border-amber-700 p-2 text-amber-200">HOLD: {activeSpec.rigidBodies.length} reviewed rigid bodies contribute exact kinematics and COG mass only. Rigid-body port stress, pressure, modal and inertia qualification not evaluated. Displayed ratios apply only to flexible members.</div>}
                 {couplingLinks && couplingLinks.filter((l) => l.targetWorkspace === "pipe_stress").slice(0, 2).map((lnk) => (

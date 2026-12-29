@@ -2414,7 +2414,7 @@ fn nonlinear_pipe_coincident_joint_exact_series_compliance() {
 #[test]
 fn nonlinear_pipe_named_reference_case_exact_hanger_authority() {
     use crate::pipe_stress_nl::PipeStressReferenceCase;
-    let mut cfg=NonlinearPipeStressConfig{support_stability_profile:None,reference_case:Some(PipeStressReferenceCase{id:"W+H-control".into(),formula:"W+H".into(),authority:"OWNER_BENCHMARK_REFERENCE".into(),evidence_ref:"Independent cold control".into(),verified:true,load_fractions:None,beam_theory:None}),junctions:vec![],kinematic_links:vec![],rigid_bodies:vec![],material_by_element:None,mechanical_reference_material_by_element:None,
+    let mut cfg=NonlinearPipeStressConfig{support_stability_profile:None,reference_case:Some(PipeStressReferenceCase{id:"W+H-control".into(),formula:"W+H".into(),authority:"OWNER_BENCHMARK_REFERENCE".into(),evidence_ref:"Independent cold control".into(),verified:true,load_fractions:None,beam_theory:None,precision_method:None}),junctions:vec![],kinematic_links:vec![],rigid_bodies:vec![],material_by_element:None,mechanical_reference_material_by_element:None,
       nodes_m:vec![[0.,0.,0.],[2.,0.,0.]],
       elements:vec![PipeStressElementSpec{id:"E1".into(),start_node:0,end_node:1,outer_diameter_mm:219.1,wall_thickness_mm:8.18,corrosion_allowance_mm:None,
         fitting_kind:PipeFittingKind::Straight,bend_radius_m:None,physical_arc:None,physical_taper:None,source_chord:None,pad_thickness_mm:None,branch_od_mm:None,branch_wall_mm:None,

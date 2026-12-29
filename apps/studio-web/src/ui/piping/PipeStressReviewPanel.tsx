@@ -2,8 +2,8 @@ import { useState, useEffect, useMemo } from "react";
 import { PipeStressPriorEvidencePanel } from "./PipeStressPriorEvidencePanel";
 import { PipeStressMaterialPackReview } from "./PipeStressMaterialPackReview";
 import { PipeStressArcPreview } from "./PipeStressArcPreview";
-import { reviewNetworkForPipeStress, projectReviewedVisualMarkers, reviewSourceArcs, reviewSourceFittings, reviewTwoPortFittings, projectReviewedArcs,projectReviewedTees,projectReviewedOutlets,validPipeStressReferenceCase,reviewCiiSupportProposals,projectCiiIdentities,type ReviewedMaterialReceipt,type PipeStressReferenceCase, type PipeStressReviewInput, type PipingNetworkSpec, type NonlinearPipeSupportSpec, type Vec3 } from "@g3d/core-contracts";
-type Props = { network: PipingNetworkSpec; onTransfer: (r: PipeStressReviewInput) => void; onSelect: (kind: "node" | "segment", id: string) => void };
+import { reviewNetworkForPipeStress, projectReviewedVisualMarkers, reviewSourceArcs, reviewSourceFittings, reviewTwoPortFittings, projectReviewedArcs,projectReviewedTees,projectReviewedOutlets,validPipeStressReferenceCase,reviewCiiSupportProposals,projectCiiIdentities,type ReviewedMaterialReceipt,type PipeStressReferenceCase, type PipeStressReviewInput, type PipingNetworkSpec, type NonlinearPipeSupportSpec,type PriorColdMechanicalProjection,type PriorColdScheduleReceipt, type Vec3 } from "@g3d/core-contracts";
+type Props = { network: PipingNetworkSpec; onTransfer: (r: PipeStressReviewInput) => void; onPriorTransfer?:(p:PriorColdMechanicalProjection,s:PriorColdScheduleReceipt)=>void; onSelect: (kind: "node" | "segment", id: string) => void };
 const materialFields = [
   ["youngsModulusPa", "Young's modulus (Pa)"], ["poissonsRatio", "Poisson ratio"],
   ["metalDensityKgM3", "Metal density (kg/m³)"], ["thermalAlphaPerK", "Thermal expansion (1/K)"],
@@ -13,7 +13,7 @@ const operatingFields = [
   ["pressurePa", "Gauge pressure (Pa)"], ["deltaTempC", "ΔT (°C)"], ["fluidDensityKgM3", "Fluid density (kg/m³)"],
   ["insulationMassKgM", "Insulation (kg/m)"], ["corrosionAllowanceMm", "Corrosion (mm)"]
 ] as const;
-export function PipeStressReviewPanel({ network, onTransfer, onSelect }: Props) {
+export function PipeStressReviewPanel({ network, onTransfer, onPriorTransfer, onSelect }: Props) {
   const [fields, setFields] = useState<Record<string, string>>({});
   const [liberal, setLiberal] = useState("");
   const [perMemberMaterial,setPerMemberMaterial]=useState(false);
@@ -22,7 +22,7 @@ export function PipeStressReviewPanel({ network, onTransfer, onSelect }: Props) 
   const [exactNormalProfile,setExactNormalProfile]=useState(false);
   const [identitySelected,setIdentitySelected]=useState<string[]>([]),[identityPreview,setIdentityPreview]=useState<string[]|null>(null),[identityApplied,setIdentityApplied]=useState<string[]>([]);
   const [selectedCiiSupports,setSelectedCiiSupports]=useState<string[]>([]),[reviewZeroCiiGap,setReviewZeroCiiGap]=useState(false);
-  const [refFormula,setRefFormula]=useState(""),[refAuthority,setRefAuthority]=useState(""),[refId,setRefId]=useState(""),[refEvidence,setRefEvidence]=useState(""),[refVerified,setRefVerified]=useState(false),[refFractions,setRefFractions]=useState(""),[sourceBeam,setSourceBeam]=useState(false);
+  const [refFormula,setRefFormula]=useState(""),[refAuthority,setRefAuthority]=useState(""),[refId,setRefId]=useState(""),[refEvidence,setRefEvidence]=useState(""),[refVerified,setRefVerified]=useState(false),[refFractions,setRefFractions]=useState(""),[sourceBeam,setSourceBeam]=useState(false),[sourcePrecision,setSourcePrecision]=useState(false);
   const [selectedTwoPorts,setSelectedTwoPorts]=useState<string[]>([]),[zeroStrainReviewed,setZeroStrainReviewed]=useState<string[]>([]);
   const [accepted, setAccepted] = useState(false);
   const [arcSelected,setArcSelected]=useState<string[]>([]),[arcPreview,setArcPreview]=useState<string[]|null>(null),[arcApplied,setArcApplied]=useState<string[]>([]);
@@ -71,7 +71,7 @@ export function PipeStressReviewPanel({ network, onTransfer, onSelect }: Props) 
     else if (kind === "spring_hanger") supportsByRecord[k] = {kind:"spring_hanger",nodeIndex,coldLoadN:val(k+":cold"),springRateNm:val(k+":rate")};
   }
   const arcFactorsByComponent=Object.fromEntries(arcWorking.applied.map(p=>[p.geometry.componentId,Object.fromEntries(arcFactorKeys.map(k=>[k,val(p.id+":"+k)]))])) as PipeStressReviewInput["arcFactorsByComponent"];
-  const referenceCase=refFormula?{id:refId,formula:refFormula,authority:refAuthority,evidenceRef:refEvidence,verified:refVerified,...(sourceBeam?{beamTheory:"EULER_BERNOULLI_SOURCE_REFERENCE" as const}:{}),...(refFractions.trim()?{loadFractions:refFractions.split(",").map(x=>x.trim()?Number(x):NaN)}:{})} as PipeStressReferenceCase:undefined;
+  const referenceCase=refFormula?{id:refId,formula:refFormula,authority:refAuthority,evidenceRef:refEvidence,verified:refVerified,...(sourceBeam?{beamTheory:"EULER_BERNOULLI_SOURCE_REFERENCE" as const}:{}),...(sourceBeam&&exactNormalProfile&&sourcePrecision?{precisionMethod:"DOUBLE_DOUBLE_SPARSE_REFERENCE" as const}:{}),...(refFractions.trim()?{loadFractions:refFractions.split(",").map(x=>x.trim()?Number(x):NaN)}:{})} as PipeStressReferenceCase:undefined;
   const coldReference=validPipeStressReferenceCase(referenceCase);
   const twoPorts=useMemo(()=>reviewTwoPortFittings(outletWorking.network,coldReference),[outletWorking.network,coldReference]);
   const ciiRigidOptions=twoPorts.filter(p=>p.geometryEligible&&p.ciiRigid);
@@ -87,7 +87,7 @@ export function PipeStressReviewPanel({ network, onTransfer, onSelect }: Props) 
   const result = reviewNetworkForPipeStress(network, review);
   return <section aria-label="Pipe stress source review" className="space-y-2 rounded border border-amber-700 p-2">
     <h3 className="font-semibold text-amber-200">B31.3 candidate · Review source model</h3>
-    <PipeStressPriorEvidencePanel/>
+    <PipeStressPriorEvidencePanel onTransfer={onPriorTransfer}/>
     <label className="block"><input type="checkbox" checked={rankProfile} onChange={e=>{setRankProfile(e.target.checked);setExactNormalProfile(false);setAccepted(false);}}/> Explicit active-restraint stability review (permit components without anchors only if all six rigid modes are constrained; no artificial anchor; equilibrated stiffness solve)</label>
     <label className="block"><input type="checkbox" checked={exactNormalProfile} onChange={e=>{setExactNormalProfile(e.target.checked);setRankProfile(false);setAccepted(false);}}/> Exact normal cold reference profile (explicit ideal/finite normal, ideal friction and zero-DOF laws)</label>
     <details><summary>Named mechanical reference case (optional)</summary>
@@ -95,6 +95,7 @@ export function PipeStressReviewPanel({ network, onTransfer, onSelect }: Props) 
       <label>Reference formula <select aria-label="Reference formula" value={refFormula} onChange={e=>{setRefFormula(e.target.value);setRefVerified(false);setAccepted(false);}}><option value="">Existing cases (unchanged)</option><option value="W">W</option><option value="W+H">W+H</option></select></label>
       {!!refFormula&&<>
         <label className="block"><input type="checkbox" aria-label="Source Euler-Bernoulli reference" checked={sourceBeam} onChange={e=>{setSourceBeam(e.target.checked);setRefVerified(false);setAccepted(false);}}/> Source Euler–Bernoulli cold beam reference (nominal stress only; reviewed chord mesh required for bends)</label>
+        {sourceBeam&&exactNormalProfile&&<label className="block"><input type="checkbox" aria-label="Source high precision Rust reference" checked={sourcePrecision} onChange={e=>{setSourcePrecision(e.target.checked);setRefVerified(false);setAccepted(false);}}/> Explicit source double-double sparse reference (Rust worker only; no lower-precision fallback)</label>}
         <label>Case identifier<input className="block bg-slate-950 border border-slate-600 p-1" aria-label="Reference case identifier" value={refId} onChange={e=>{setRefId(e.target.value);setRefVerified(false);setAccepted(false);}} /></label>
         <label>Authority <select aria-label="Reference authority" value={refAuthority} onChange={e=>{setRefAuthority(e.target.value);setRefVerified(false);setAccepted(false);}}><option value="">Select explicitly</option><option value="OWNER_BENCHMARK_REFERENCE">Owner-defined benchmark reference</option><option value="CAESAR_REPORTED_CASE">Verified CAESAR case report</option></select></label>
         <label>Source reference<input className="block bg-slate-950 border border-slate-600 p-1" aria-label="Reference case evidence" value={refEvidence} onChange={e=>{setRefEvidence(e.target.value);setRefVerified(false);setAccepted(false);}} /></label>

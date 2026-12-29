@@ -47,6 +47,7 @@ export function validatePipeStressSpec(s: NonlinearPipeStressSpec): void {
       !nonneg(e.pressurePa) || !n(e.deltaTempC) || !nonneg(e.fluidDensityKgM3) || !nonneg(e.insulationMassKgM ?? 0)) fail("invalid member properties: " + e.id);
   }
   const anchors = new Set<number>(),exact=s.supportStabilityProfile==="EXACT_NORMAL_REFERENCE";
+  if(s.referenceCase?.precisionMethod&&(!exact||s.junctions?.length||s.elements.some(e=>e.physicalArc||!["straight","reducer"].includes(e.fittingKind))))fail("high precision source reference requires exact straight/chord/taper physical assembly; arbitrary junction held");
   if(s.referenceCase?.loadFractions&&!exact)fail("reviewed source load fractions require exact reference profile");
   if(exact&&!s.referenceCase)fail("exact normal constraint profile requires explicitly named cold reference");
   if(exact&&s.supports.some(q=>!["anchor","spring_hanger","normal_constraint","fixed_dof"].includes(q.kind)))fail("exact normal profile cannot mix legacy penalty or unqualified support laws");

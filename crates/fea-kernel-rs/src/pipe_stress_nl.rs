@@ -7,6 +7,7 @@ use std::f64::consts::PI;
 use crate::pipe_stress_support_rank::{support_rigid_groups,assert_support_rigid_mode_rank,assert_mixed_support_rigid_mode_rank,friction_tangent_directions,ActiveSupportDirection};
 use crate::pipe_junction::{PipeStressJunctionSpec,PreparedPipeJunction,PipeJunctionResult};
 use crate::pipe_rigid_projection::{RigidProjection,PipeStressRigidBodySpec,rigid_body_load,RigidBodyWrenchReceipt,recover_rigid_body_port_wrenches};
+use crate::pipe_dd_reference::{Dd,DdEntry,dd_product,relative_member_lower,lower_dd_entries};
 use crate::pipe_physical_member::{physical_member_candidate, PhysicalMemberConfig, PhysicalPathSpec};
 
 const G_ACCEL: f64 = 9.80665;
@@ -124,7 +125,7 @@ pub struct PipeStressMechanicalMaterialSpec {pub youngs_modulus_pa:f64,pub poiss
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct PipeStressMaterialSpec {pub youngs_modulus_pa:f64,pub poissons_ratio:f64,pub metal_density_kg_m3:f64,pub thermal_alpha_per_k:f64,pub allowable_sc_pa:f64,pub allowable_sh_pa:f64}
 #[derive(Debug,Clone,Deserialize,Serialize)]
-pub struct PipeStressReferenceCase{pub id:String,pub formula:String,pub authority:String,pub evidence_ref:String,pub verified:bool,#[serde(default,skip_serializing_if="Option::is_none")]pub load_fractions:Option<Vec<f64>>,#[serde(default,skip_serializing_if="Option::is_none")]pub beam_theory:Option<String>}
+pub struct PipeStressReferenceCase{pub id:String,pub formula:String,pub authority:String,pub evidence_ref:String,pub verified:bool,#[serde(default,skip_serializing_if="Option::is_none")]pub load_fractions:Option<Vec<f64>>,#[serde(default,skip_serializing_if="Option::is_none")]pub beam_theory:Option<String>,#[serde(default,skip_serializing_if="Option::is_none")]pub precision_method:Option<String>}
 #[derive(Debug,Clone,Deserialize,Serialize)]
 pub struct PipeStressKinematicLinkSpec{pub id:String,pub start_node:usize,pub end_node:usize,pub evidence_ref:String}
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -636,7 +637,7 @@ struct SupportEval {
 
 #[derive(Clone)]
 struct PipeTrial {
-    u: Vec<f64>, converged: bool, sups: Vec<SupportEval>, k: Vec<Triplet<usize,usize,f64>>,
+    u: Vec<f64>, u_low:Vec<f64>, converged: bool, sups: Vec<SupportEval>, k: Vec<Triplet<usize,usize,f64>>,
     slip: Vec<[f64;2]>, residual: f64, iterations: usize,exact_contacts:Option<Vec<ExactContactHistoryReceipt>>,kinematic_link_loads:Vec<PipeKinematicLinkLoad>
 }
 
@@ -889,7 +890,7 @@ fn validate_pipe_config(cfg: &NonlinearPipeStressConfig) -> Result<(), String> {
       }
     }
     if let Some(c)=&cfg.reference_case{
-      if c.id.trim().is_empty()||c.id.len()>100||!["W","W+H"].contains(&c.formula.as_str())||!["OWNER_BENCHMARK_REFERENCE","CAESAR_REPORTED_CASE"].contains(&c.authority.as_str())||c.evidence_ref.trim().is_empty()||!c.verified||c.beam_theory.as_deref().is_some_and(|v|v!="EULER_BERNOULLI_SOURCE_REFERENCE"){return invalid("incomplete named reference case authority");}
+      if c.id.trim().is_empty()||c.id.len()>100||!["W","W+H"].contains(&c.formula.as_str())||!["OWNER_BENCHMARK_REFERENCE","CAESAR_REPORTED_CASE"].contains(&c.authority.as_str())||c.evidence_ref.trim().is_empty()||!c.verified||c.beam_theory.as_deref().is_some_and(|v|v!="EULER_BERNOULLI_SOURCE_REFERENCE")||c.precision_method.as_deref().is_some_and(|v|v!="DOUBLE_DOUBLE_SPARSE_REFERENCE"||c.beam_theory.as_deref()!=Some("EULER_BERNOULLI_SOURCE_REFERENCE")){return invalid("incomplete named reference case authority");}
       if cfg.elements.iter().any(|e|e.pressure_pa!=0.0||e.delta_temp_c!=0.0)||!cfg.occasional_forces.is_empty()||cfg.extra_thermal_scale_cases.as_ref().is_some_and(|v|!v.is_empty())||cfg.seismic_accel_g.is_some_and(|g|g.iter().any(|&v|v!=0.0))||(c.formula=="W"&&cfg.supports.iter().any(|s|matches!(s,NonlinearPipeSupport::SpringHanger{cold_load_n,..} if *cold_load_n!=0.0))){return invalid("named W/W+H reference inputs must match verified formula");}
     }
     let mut adj=vec![Vec::<usize>::new();n]; let mut ids=std::collections::HashSet::new();
@@ -914,6 +915,7 @@ fn validate_pipe_config(cfg: &NonlinearPipeStressConfig) -> Result<(), String> {
     let mut anchors=std::collections::HashSet::new();
     let dir_ok=|d:&[f64;3]| d.iter().all(|&v| finite(v)) && norm3(*d)>1e-12;
     let exact=cfg.support_stability_profile.as_deref()==Some("EXACT_NORMAL_REFERENCE");
+    if cfg.reference_case.as_ref().and_then(|c|c.precision_method.as_deref()).is_some()&&(!exact||!cfg.junctions.is_empty()||cfg.elements.iter().any(|e|e.physical_arc.is_some()||![PipeFittingKind::Straight,PipeFittingKind::Reducer].contains(&e.fitting_kind))){return invalid("high precision source reference requires exact straight/chord/taper physical assembly; arbitrary junction held");}
     if let Some(v)=cfg.reference_case.as_ref().and_then(|c|c.load_fractions.as_ref()){if !exact||v.is_empty()||v.len()>256||v.last()!=Some(&1.)||v.iter().enumerate().any(|(i,x)|!x.is_finite()||*x<=0.||*x>1.||i>0&&*x<=v[i-1]){return invalid("invalid reviewed source load fractions");}}
     if exact&&cfg.reference_case.is_none(){return invalid("exact normal constraint profile requires explicitly named cold reference");}
     if exact&&cfg.supports.iter().any(|s|!matches!(s,NonlinearPipeSupport::Anchor{..}|NonlinearPipeSupport::SpringHanger{..}|NonlinearPipeSupport::NormalConstraint{..}|NonlinearPipeSupport::FixedDof{..})){return invalid("exact normal profile cannot mix legacy penalty or unqualified support laws");}
@@ -964,20 +966,20 @@ fn exact_contact_tangent_basis(n:[f64;3])->[[f64;3];2]{
  if let Some(axis)=n.iter().position(|v|v.abs()==1.){let a=(0..3).filter(|i|*i!=axis).collect::<Vec<_>>();return [a[0],a[1]].map(|i|[0,1,2].map(|j|if i==j{1.}else{0.}));}
  let t=cross3(if n[2].abs()<0.9{[0.,0.,1.]}else{[0.,1.,0.]},n);let l=norm3(t);let a=t.map(|v|v/l);[a,cross3(n,a)]
 }
-fn solve_exact_normal_pipe_case(cfg:&NonlinearPipeStressConfig,full:&[Triplet<usize,usize,f64>],f_ext:&[f64],seed:Option<&PipeTrial>,fraction:f64)->Result<PipeTrial,String>{
+fn solve_exact_normal_pipe_case(cfg:&NonlinearPipeStressConfig,full:&[Triplet<usize,usize,f64>],full_dd:Option<&[DdEntry]>,f_ext:&[f64],seed:Option<&PipeTrial>,fraction:f64)->Result<PipeTrial,String>{
  use crate::pipe_exact_constraints::ExactConstraintRow;
- use crate::pipe_ideal_normal::{IdealNormalContact,IdealFrictionState,solve_exact_normal_contacts};
- let n=f_ext.len();let mut k=full.iter().filter(|t|t.row>=t.col).cloned().collect::<Vec<_>>();let mut f=f_ext.to_vec();let mut base=Vec::new();let mut contacts=Vec::new();let mut by_support=std::collections::HashMap::new();let mut contact_by_support=std::collections::HashMap::new();
+ use crate::pipe_ideal_normal::{IdealNormalContact,IdealFrictionState,solve_exact_normal_contacts_precision};
+ let n=f_ext.len();let mut k=full.iter().filter(|t|t.row>=t.col).cloned().collect::<Vec<_>>();let mut kdd=full_dd.map(|v|v.to_vec());let mut f=f_ext.to_vec();let mut base=Vec::new();let mut contacts=Vec::new();let mut by_support=std::collections::HashMap::new();let mut contact_by_support=std::collections::HashMap::new();
  for(i,s)in cfg.supports.iter().enumerate(){match s{
   NonlinearPipeSupport::Anchor{node_index}|NonlinearPipeSupport::FixedDof{node_index,..}=>{let ds=match s{NonlinearPipeSupport::FixedDof{dof,..}=>vec![*dof],_=>vec![0,1,2,3,4,5]};let mut ids=Vec::new();for d in ds{ids.push((d,base.len()));base.push(ExactConstraintRow{id:format!("support:{i}:{d}"),terms:vec![(6*node_index+d,1.)],value:0.});}by_support.insert(i,ids);}
   NonlinearPipeSupport::NormalConstraint{node_index,direction,gap_m,bilateral,stiffness_n_m,friction_mu,..}=>{contact_by_support.insert(i,contacts.len());let terms=|d:[f64;3]|d.iter().enumerate().filter(|(_,v)|**v!=0.).map(|(j,v)|(6*node_index+j,*v)).collect::<Vec<_>>();let basis=exact_contact_tangent_basis(*direction);let friction=if *friction_mu>0.{Some(IdealFrictionState{mu:*friction_mu,tangents:basis.map(terms),reference_m:seed.map(|s|s.slip[i]).unwrap_or([0.;2]),initial_force_n:basis.map(|t|dot3(t,seed.map(|s|s.sups[i].reaction_n).unwrap_or([0.;3])))})}else{None};contacts.push(IdealNormalContact{id:format!("support:{i}"),terms:terms(*direction),gap_m:*gap_m,bilateral:*bilateral,stiffness_nm:*stiffness_n_m,friction});}
-  NonlinearPipeSupport::SpringHanger{node_index,cold_load_n,spring_rate_n_m}=>{let d=6*node_index+1;k.push(Triplet::new(d,d,*spring_rate_n_m));f[d]+=cold_load_n*fraction;}
+  NonlinearPipeSupport::SpringHanger{node_index,cold_load_n,spring_rate_n_m}=>{let d=6*node_index+1;k.push(Triplet::new(d,d,*spring_rate_n_m));if let Some(v)=&mut kdd{v.push(DdEntry{row:d,col:d,value:Dd::new(*spring_rate_n_m)});}f[d]+=cold_load_n*fraction;}
   _=>return Err("Exact normal HOLD: legacy penalty support".into()),
  }}
  for b in &cfg.rigid_bodies{let(a,z)=(6*b.start_node,6*b.end_node);let r=[0,1,2].map(|j|cfg.nodes_m[b.end_node][j]-cfg.nodes_m[b.start_node][j]);let q=[[0.,r[2],-r[1]],[-r[2],0.,r[0]],[r[1],-r[0],0.]];for j in 0..3{let mut t=vec![(z+j,1.),(a+j,-1.)];for i in 0..3{if q[j][i]!=0.{t.push((a+i+3,-q[j][i]));}}base.push(ExactConstraintRow{id:format!("{}:u{}",b.id,j),terms:t,value:0.});base.push(ExactConstraintRow{id:format!("{}:r{}",b.id,j),terms:vec![(z+j+3,1.),(a+j+3,-1.)],value:0.});}}
  let link_rows=cfg.kinematic_links.iter().map(|l|{let indices=(0..6).map(|j|{let i=base.len();base.push(ExactConstraintRow{id:format!("{}:{j}",l.id),terms:vec![(6*l.end_node+j,1.),(6*l.start_node+j,-1.)],value:0.});i}).collect::<Vec<_>>();(l,indices)}).collect::<Vec<_>>();
  let prior=seed.map(|s|contacts.iter().map(|c|c.bilateral||c.gap_m+c.terms.iter().map(|&(i,v)|v*s.u[i]).sum::<f64>()<=1e-10).collect::<Vec<_>>());
- let result=solve_exact_normal_contacts(n,&k,&f,&base,&contacts,prior.as_deref())?;let u=result.linear.displacements.clone();
+ let result=solve_exact_normal_contacts_precision(n,&k,kdd.as_deref(),&f,&base,&contacts,prior.as_deref())?;let u=result.linear.displacements.clone();let u_low=result.linear.displacement_low.clone();
  let mut rank=Vec::new();let mut rot_rank=Vec::new();for(i,s) in cfg.supports.iter().enumerate(){match s{
  NonlinearPipeSupport::NormalConstraint{node_index,direction,bilateral,..}=>{let c=&result.contacts[contact_by_support[&i]];if c.active&&(*bilateral||c.normal_force_n>0.){rank.push((*node_index,*direction));let basis=exact_contact_tangent_basis(*direction);if c.mode=="STICK"{for t in basis{rank.push((*node_index,t));}}else if c.mode=="SLIP"{let v=c.relative_tangent_m;let l=v[0].hypot(v[1]);if l>0.{rank.push((*node_index,[0,1,2].map(|j|(-v[1]*basis[0][j]+v[0]*basis[1][j])/l)));}}}}
  NonlinearPipeSupport::FixedDof{node_index,dof}=>{let d=[0,1,2].map(|j|if j==dof%3{1.}else{0.});if *dof>=3{rot_rank.push((*node_index,d));}else{rank.push((*node_index,d));}}
@@ -993,7 +995,7 @@ fn solve_exact_normal_pipe_case(cfg:&NonlinearPipeStressConfig,full:&[Triplet<us
  }};sups.push(SupportEval{status:status.into(),reaction_n:rx,moment_nm:mom,friction_n,lifted});}
  let kinematic_link_loads=link_rows.iter().map(|(l,ids)|{let end=ids.iter().map(|&i|result.linear.constraint_reactions[i]).collect::<Vec<_>>();let z=crate::pipe_rigid_projection::RigidPortWrench{force_n:[end[0],end[1],end[2]],moment_nm:[end[3],end[4],end[5]]};let a=crate::pipe_rigid_projection::RigidPortWrench{force_n:z.force_n.map(|x|-x),moment_nm:z.moment_nm.map(|x|-x)};PipeKinematicLinkLoad{id:l.id.clone(),start_node:l.start_node,end_node:l.end_node,start:a,end:z}}).collect();
  let exact_contacts=cfg.supports.iter().enumerate().filter_map(|(i,s)|if let NonlinearPipeSupport::NormalConstraint{node_index,bilateral,friction_mu,stiffness_n_m,bilinear,..}=s{let c=&result.contacts[contact_by_support[&i]];let cap=friction_mu*if *bilateral{c.normal_force_n.abs()}else{c.normal_force_n.max(0.)};let slip=c.relative_tangent_m[0].hypot(c.relative_tangent_m[1]);Some(ExactContactHistoryReceipt{support_index:i,node_index:*node_index,status:c.mode.clone(),normal_force_n:c.normal_force_n,friction_n:c.friction_n,clearance_m:c.clearance_m,relative_tangent_m:c.relative_tangent_m,committed_reference_m:c.reference_m,friction_limit_n:cap,normal_closure_residual_m:if c.active{(c.clearance_m+stiffness_n_m.map(|v|c.normal_force_n/v).unwrap_or(0.)).abs()}else{(-c.clearance_m).max(0.)},coulomb_residual_n:(c.friction_n[0].hypot(c.friction_n[1])-cap).max(0.),slip_opposition_residual_n:if c.mode=="SLIP"&&slip>0.{let v=[0,1].map(|j|c.friction_n[j]+cap*c.relative_tangent_m[j]/slip);v[0].hypot(v[1])}else{0.},bilinear_yield_force_n:bilinear.as_ref().map(|b|b.yield_force_n),bilinear_yield_margin_n:bilinear.as_ref().map(|b|b.yield_force_n-c.normal_force_n.abs()),bilinear_law_status:bilinear.as_ref().map(|_|if c.active{"ELASTIC".into()}else{"OPEN".into()})})}else{None}).collect::<Vec<_>>();
- Ok(PipeTrial{u,converged:true,sups,k:vec![],exact_contacts:Some(exact_contacts),kinematic_link_loads,slip:cfg.supports.iter().enumerate().map(|(i,s)|if matches!(s,NonlinearPipeSupport::NormalConstraint{..}){result.contacts[contact_by_support[&i]].reference_m}else{[0.;2]}).collect(),residual:result.free_residual,iterations:result.iterations})
+ Ok(PipeTrial{u,u_low,converged:true,sups,k:vec![],exact_contacts:Some(exact_contacts),kinematic_link_loads,slip:cfg.supports.iter().enumerate().map(|(i,s)|if matches!(s,NonlinearPipeSupport::NormalConstraint{..}){result.contacts[contact_by_support[&i]].reference_m}else{[0.;2]}).collect(),residual:result.free_residual,iterations:result.iterations})
 }
 
 pub fn solve_nonlinear_pipe_stress(
@@ -1023,6 +1025,8 @@ pub fn solve_nonlinear_pipe_stress(
     let solve_fixed=rigid.as_ref().map(|p|p.fixed.as_slice()).unwrap_or(&fixed_mask);
     let stability_profile=cfg.support_stability_profile.as_deref()==Some("ACTIVE_RIGID_MODE_RANK");let groups=if stability_profile{support_rigid_groups(cfg)}else{vec![]};
     // Assemble linear pipe beam stiffness K_base, consistent mass M_base, and load vectors
+    let precise=cfg.reference_case.as_ref().and_then(|c|c.precision_method.as_deref())==Some("DOUBLE_DOUBLE_SPARSE_REFERENCE");
+    let mut dd_full=if precise{Some(Vec::new())}else{None};
     let mut k_full_trips: Vec<Triplet<usize, usize, f64>> = Vec::with_capacity(elems.len() * 144);
     let mut k_lower_base: Vec<Triplet<usize, usize, f64>> = Vec::with_capacity(elems.len() * 80);
     let mut m_lower_base: Vec<Triplet<usize, usize, f64>> = Vec::with_capacity(elems.len() * 80);
@@ -1036,6 +1040,7 @@ pub fn solve_nonlinear_pipe_stress(
             pe.start * 6, pe.start * 6 + 1, pe.start * 6 + 2, pe.start * 6 + 3, pe.start * 6 + 4, pe.start * 6 + 5,
             pe.end * 6, pe.end * 6 + 1, pe.end * 6 + 2, pe.end * 6 + 3, pe.end * 6 + 4, pe.end * 6 + 5,
         ];
+        if let Some(v)=&mut dd_full{let delta=std::array::from_fn(|i|cfg.nodes_m[pe.end][i]-cfg.nodes_m[pe.start][i]);v.extend(relative_member_lower(dofs,delta,&pe.k_glob));}
         for i in 0..12 {
             let ri = dofs[i];
             f_sus[ri] += pe.f_grav_glob[i] + pe.f_press_glob[i];
@@ -1058,6 +1063,7 @@ pub fn solve_nonlinear_pipe_stress(
         }
     }
 
+    if let Some(v)=dd_full.take(){dd_full=Some(lower_dd_entries(dof_count,v)?);}
     let joints=cfg.junctions.iter().map(|j|PreparedPipeJunction::prepare(j,&cfg.nodes_m)).collect::<Result<Vec<_>,_>>()?;
     for j in &joints{for p in 0..12{for q in 0..12{let ri=j.dofs[p];let cj=j.dofs[q];let kv=j.kg[p][q];if kv.abs()>1e-24{k_full_trips.push(Triplet::new(ri,cj,kv));if ri==cj{diag_sum+=kv;}if !fixed_mask[ri]&&!fixed_mask[cj]&&ri>=cj{k_lower_base.push(Triplet::new(ri,cj,kv));}}}}}
     for b in &cfg.rigid_bodies{
@@ -1092,7 +1098,7 @@ pub fn solve_nonlinear_pipe_stress(
 
     // Nonlinear Newton-Raphson solver for a given load vector
     let solve_case = |f_ext: &[f64], seed: Option<&PipeTrial>,fraction:f64| -> Result<PipeTrial, String> {
-        if cfg.support_stability_profile.as_deref()==Some("EXACT_NORMAL_REFERENCE"){return solve_exact_normal_pipe_case(cfg,&k_full_trips,f_ext,seed,fraction);}
+        if cfg.support_stability_profile.as_deref()==Some("EXACT_NORMAL_REFERENCE"){return solve_exact_normal_pipe_case(cfg,&k_full_trips,dd_full.as_deref(),f_ext,seed,fraction);}
         let mut u = seed.map(|s| s.u.clone()).unwrap_or_else(|| vec![0.0; dof_count]);
         let committed_slip=seed.map(|s|s.slip.clone()).unwrap_or_else(||vec![[0.0;2];cfg.supports.len()]);
         let mut last_slip=committed_slip.clone();
@@ -1159,7 +1165,7 @@ pub fn solve_nonlinear_pipe_stress(
         let anchor_reaction=rigid.as_ref().map(|p|p.project_force(&raw_reaction)).unwrap_or(raw_reaction);
         for(si,sup)in cfg.supports.iter().enumerate(){if let NonlinearPipeSupport::Anchor{node_index}=sup{let d=6*node_index;for j in 0..3{last_evals[si].reaction_n[j]=anchor_reaction[d+j];last_evals[si].moment_nm[j]=anchor_reaction[d+j+3];}}}
 
-        Ok(PipeTrial{u,converged,sups:last_evals,k:last_sup_trips,slip:last_slip,residual,iterations,exact_contacts:None,kinematic_link_loads:vec![]})
+        Ok(PipeTrial{u,u_low:vec![],converged,sups:last_evals,k:last_sup_trips,slip:last_slip,residual,iterations,exact_contacts:None,kinematic_link_loads:vec![]})
     };
 
     let mut case_history=Vec::new();
@@ -1193,7 +1199,8 @@ pub fn solve_nonlinear_pipe_stress(
     let hot_operating_modes_hz=if modal_held{vec![]}else{extract_linearized_modes(dof_count,&fixed_mask,&k_lower_base,&k_sup_hot,&m_lower_base,n_modes)};
 
     // Helper: recover local element end forces [Fx0, Fy0, Fz0, Mx0, My0, Mz0, Fx1, Fy1, Fz1, Mx1, My1, Mz1]
-    let elem_local_forces = |pe: &PreparedPipeElem, u_vec: &[f64], include_therm: bool, include_press: bool| -> [f64; 12] {
+    let elem_local_forces = |pe: &PreparedPipeElem, u_vec: &[f64], low:&[f64], include_therm: bool, include_press: bool| -> [f64; 12] {
+        if !low.is_empty(){let delta=std::array::from_fn(|i|cfg.nodes_m[pe.end][i]-cfg.nodes_m[pe.start][i]);let kg=relative_member_lower(std::array::from_fn(|i|i),delta,&pe.k_glob);let u=(0..12).map(|i|{let d=if i<6{6*pe.start+i}else{6*pe.end+i-6};Dd{hi:u_vec[d],lo:low[d]}}).collect::<Vec<_>>();let g=dd_product(12,&kg,&u);let gu=std::array::from_fn(|i|g[i].value());let l=to_local_12(&gu,&pe.r3);return std::array::from_fn(|i|l[i]-pe.f_grav_loc[i]-if include_therm{pe.f_therm_loc[i]}else{0.}-if include_press{pe.f_press_loc[i]}else{0.});}
         let mut ug = [0.0; 12];
         for c in 0..6 {
             ug[c] = u_vec[pe.start * 6 + c];
@@ -1228,10 +1235,9 @@ pub fn solve_nonlinear_pipe_stress(
         let force_relative=norm3(force)/force_scale.max(1.0);let moment_relative=norm3(moment)/moment_scale.max(1.0);
         if force_relative>1e-6||moment_relative>1e-6{return Err(format!("Pipe stress HOLD: {case_id} global equilibrium failed."));}
         let node_dofs=(0..n_nodes).map(|i|{let mut d=[0.0;6];d.copy_from_slice(&state.u[6*i..6*i+6]);d}).collect();
-        let member_end_forces=elems.iter().enumerate().map(|(i,pe)|{let mut v=elem_local_forces(pe,&state.u,false,true);for k in 0..12{v[k]-=thermal_scale*pe.f_therm_loc[k];}PipeCaseMember{element_id:cfg.elements[i].id.clone(),local_end_forces:v}}).collect();
+        let member_end_forces=elems.iter().enumerate().map(|(i,pe)|{let mut v=elem_local_forces(pe,&state.u,&state.u_low,false,true);for k in 0..12{v[k]-=thermal_scale*pe.f_therm_loc[k];}PipeCaseMember{element_id:cfg.elements[i].id.clone(),local_end_forces:v}}).collect();
         let rigid_body_port_loads=if rigid.is_some(){
-          let u_col=Col::<f64>::from_fn(dof_count,|i|state.u[i]);let internal=&k_full*&u_col;
-          let mut raw=(0..dof_count).map(|d|internal[d]-f[d]).collect::<Vec<_>>();
+          let mut raw=if let Some(k)=&dd_full{let u=state.u.iter().zip(&state.u_low).map(|(&hi,&lo)|Dd{hi,lo}).collect::<Vec<_>>();dd_product(dof_count,k,&u).iter().zip(f).map(|(a,b)|a.sub(Dd::new(*b)).value()).collect::<Vec<_>>()}else{let u_col=Col::<f64>::from_fn(dof_count,|i|state.u[i]);let internal=&k_full*&u_col;(0..dof_count).map(|d|internal[d]-f[d]).collect::<Vec<_>>()};
           for q in &support_reactions{let d=6*q.node_index;for j in 0..3{raw[d+j]-=q.force_n[j];raw[d+j+3]-=q.moment_nm[j];}}
           for l in &state.kinematic_link_loads{for (i,w) in [(l.start_node,&l.start),(l.end_node,&l.end)]{for j in 0..3{raw[6*i+j]-=w.force_n[j];raw[6*i+j+3]-=w.moment_nm[j];}}}
           recover_rigid_body_port_wrenches(&cfg.nodes_m,&cfg.rigid_bodies,&raw)?
@@ -1251,9 +1257,9 @@ pub fn solve_nonlinear_pipe_stress(
     for (ei, pe) in elems.iter().enumerate() {
         let sc_mpa=pe.sc_mpa;let sh_mpa=pe.sh_mpa;let occ_allow_mpa=1.33*sh_mpa;
         let el_spec = &cfg.elements[ei];
-        let f_loc_sus = elem_local_forces(pe, &u_sus, false, true);
-        let f_loc_ope = elem_local_forces(pe, &u_ope, true, true);
-        let f_loc_occ = elem_local_forces(pe, &u_occ, false, true);
+        let f_loc_sus = elem_local_forces(pe, &u_sus, &sus.u_low, false, true);
+        let f_loc_ope = elem_local_forces(pe, &u_ope, &ope.u_low, true, true);
+        let f_loc_occ = elem_local_forces(pe, &u_occ, &occ.u_low, false, true);
 
         let ii = pe.factors.sif_in_plane_ii;
         let io = pe.factors.sif_out_plane_io;
@@ -1297,7 +1303,7 @@ pub fn solve_nonlinear_pipe_stress(
         let mut df_exp=[0.0;12];for k in 0..12{df_exp[k]=f_loc_ope[k]-f_loc_sus[k];}
         let mut exp_mpa=peak(&df_exp,0.0,true);
         for (sc,ex,_) in &extra_ope_sols{
-            let mut f_ex=elem_local_forces(pe,&ex.u,false,true);for k in 0..12{f_ex[k]-=*sc*pe.f_therm_loc[k];}
+            let mut f_ex=elem_local_forces(pe,&ex.u,&ex.u_low,false,true);for k in 0..12{f_ex[k]-=*sc*pe.f_therm_loc[k];}
             let mut da=[0.0;12];let mut db=[0.0;12];for k in 0..12{da[k]=f_ex[k]-f_loc_sus[k];db[k]=f_loc_ope[k]-f_ex[k];}
             exp_mpa=exp_mpa.max(peak(&da,0.0,true)).max(peak(&db,0.0,true));
         }
@@ -1391,4 +1397,22 @@ pub fn solve_nonlinear_pipe_stress(
         element_stresses,
         ope_disp_m,
     })
+}
+
+#[cfg(test)]
+mod dd_pipe_controls {
+ use super::*;
+ #[test]
+ fn exact_source_dd_industrial_cantilever(){
+  let n=1000usize;let l=10.;let od:f64=0.2191;let wall:f64=0.00818;let e=200e9;let rho=7850.;
+  let a=PI/4.*(od*od-(od-2.*wall).powi(2));let i=PI/64.*(od.powi(4)-(od-2.*wall).powi(4));let w=rho*a*G_ACCEL;
+  let elements=(0..n).map(|j|PipeStressElementSpec{id:format!("P{j}"),start_node:j,end_node:j+1,outer_diameter_mm:od*1000.,wall_thickness_mm:wall*1000.,corrosion_allowance_mm:None,fitting_kind:PipeFittingKind::Straight,bend_radius_m:None,physical_arc:None,physical_taper:None,source_chord:None,pad_thickness_mm:None,branch_od_mm:None,branch_wall_mm:None,pressure_pa:0.,delta_temp_c:0.,fluid_density_kg_m3:0.,insulation_mass_kg_m:Some(0.)}).collect();
+  let material=(0..n).map(|j|(format!("P{j}"),PipeStressMechanicalMaterialSpec{youngs_modulus_pa:e,poissons_ratio:0.3,metal_density_kg_m3:rho})).collect();
+  let cfg=NonlinearPipeStressConfig{support_stability_profile:Some("EXACT_NORMAL_REFERENCE".into()),reference_case:Some(PipeStressReferenceCase{id:"W-DD-6006".into(),formula:"W".into(),authority:"OWNER_BENCHMARK_REFERENCE".into(),evidence_ref:"Synthetic analytical 1000-member cantilever".into(),verified:true,load_fractions:Some(vec![1.]),beam_theory:Some("EULER_BERNOULLI_SOURCE_REFERENCE".into()),precision_method:Some("DOUBLE_DOUBLE_SPARSE_REFERENCE".into())}),junctions:vec![],rigid_bodies:vec![],kinematic_links:vec![],material_by_element:None,mechanical_reference_material_by_element:Some(material),nodes_m:(0..=n).map(|j|[l*j as f64/n as f64,0.,0.]).collect(),elements,supports:vec![NonlinearPipeSupport::Anchor{node_index:0}],occasional_forces:vec![],youngs_modulus_pa:e,poissons_ratio:0.3,metal_density_kg_m3:rho,thermal_alpha_per_k:None,allowable_sc_pa:None,allowable_sh_pa:None,cyclic_factor_f:None,use_liberal_allowable:false,num_modes:None,seismic_accel_g:None,extra_thermal_scale_cases:None};
+  let start=std::time::Instant::now();let r=solve_nonlinear_pipe_stress(&cfg).unwrap();let c=&r.case_results[0];let d=-w*l.powi(4)/(8.*e*i);let err=(c.node_dofs[n][1]-d).abs()/d.abs();
+  eprintln!("DD physical 6006 DOFs: {:.3}s analytic tip rel {:.3e}; force/moment closure {:.3e}/{:.3e}; accepted residual {:?}",start.elapsed().as_secs_f64(),err,c.equilibrium.force_relative,c.equilibrium.moment_relative,r.case_history[0].residual);
+  assert!(err<1e-7&&c.equilibrium.force_relative<1e-8&&c.equilibrium.moment_relative<1e-8);
+  assert!((c.support_reactions[0].force_n[1]-w*l).abs()<1e-6&&(c.support_reactions[0].moment_nm[2]-w*l*l/2.).abs()<1e-5);
+  assert!(r.case_history[0].residual.unwrap()<1e-8&&r.passes_b313.is_none());
+ }
 }
