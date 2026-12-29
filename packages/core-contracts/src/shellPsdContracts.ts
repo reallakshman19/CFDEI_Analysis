@@ -111,6 +111,7 @@ export interface HotspotExtrapOutput {
 }
 
 export interface ShellPsdPort {
+  solveDirectCylinderHarmonic?(spec:DirectCylinderHarmonicSpec):Promise<DirectCylinderHarmonicResult>;
   solveUniformCylinderPsd?(spec: UniformCylinderPsdSpec): UniformCylinderPsdResult;
   evaluateCylinderShellModes(spec: CylinderShellSpec): CylinderShellModalResult;
   solveModalPsdFatigue(spec: ModalPsdFatigueSpec): ModalPsdFatigueResult;
@@ -144,4 +145,39 @@ export interface UniformCylinderPsdResult {
   gridChangePct: number;
   integrationIntervals: number;
   status: "COMPUTED_NOT_QUALIFIED" | "HOLD_INTEGRATION";
+}
+
+export interface DirectCylinderHarmonicSpec {
+  sourceId:string;
+  outerDiameterMm:number;
+  wallThicknessMm:number;
+  lengthM:number;
+  youngsModulusPa:number;
+  poissonsRatio:number;
+  densityKgM3:number;
+  frequencyHz:number;
+  lossFactor:number;
+  pressureRealPa:number;
+  pressureImagPa:number;
+  circumferentialOrder:0|2|4|6;
+  circumferenceCells:number;
+  axialCells:number;
+  reviewConfirmed:boolean;
+}
+export interface DirectCylinderHarmonicResult {
+  method:"DIRECT_COMPLEX_MITC4_FACE_PRESSURE";
+  status:"HOLD_JUNCTION_FATIGUE_QUALIFICATION";
+  runtime:"ISOLATED_RUST_WASM";
+  source:DirectCylinderHarmonicSpec;
+  nodeCoordsM:number[];
+  quads:number[];
+  realU:number[];
+  imagU:number[];
+  realTop:[number,number,number][];
+  realBottom:[number,number,number][];
+  imagTop:[number,number,number][];
+  imagBottom:[number,number,number][];
+  radialRealM:number;
+  radialImagM:number;
+  relativeEquationResidual:number;
 }

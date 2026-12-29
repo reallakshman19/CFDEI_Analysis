@@ -18,6 +18,7 @@ def patch_vals(path,patch,n,dim):
  s=path.read_text().split("boundaryField",1)[1]
  m=re.search(r"\b"+re.escape(patch)+r"\s*\{([^}]+)\}",s,re.S);assert m,patch
  b=m.group(1)
+ if dim==3 and re.search(r"\btype\s+noSlip\s*;",b):return [[0.,0.,0.]]*n
  # Match value keyword, not inletValue.
  q=re.search(r"\bvalue\s+uniform\s+([^;]+);",b)
  if q:

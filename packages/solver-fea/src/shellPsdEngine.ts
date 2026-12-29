@@ -1,3 +1,5 @@
+import {solveDirectCylinderHarmonic} from "./shellHarmonicCylinder";
+import type {DirectCylinderHarmonicSpec} from "@g3d/core-contracts";
 import { solveUniformCylinderPsd } from "./uniformCylinderPsd";
 import type { UniformCylinderPsdSpec } from "@g3d/core-contracts";
 import type {
@@ -326,6 +328,7 @@ export function extrapolateHotspotStressTs(input: HotspotExtrapInput): HotspotEx
 }
 
 export class ShellPsdEngine implements ShellPsdPort {
+  solveDirectCylinderHarmonic(spec:DirectCylinderHarmonicSpec){return solveDirectCylinderHarmonic(spec);}
   solveUniformCylinderPsd(spec: UniformCylinderPsdSpec) { return solveUniformCylinderPsd(spec); }
   evaluateCylinderShellModes(spec: CylinderShellSpec): CylinderShellModalResult {
     return evaluateCylinderShellModesTs(spec);

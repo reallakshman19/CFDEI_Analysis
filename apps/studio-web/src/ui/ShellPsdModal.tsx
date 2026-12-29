@@ -1,3 +1,5 @@
+import {DirectCylinderHarmonicPanel} from "./DirectCylinderHarmonicPanel";
+import type {ShellSubmodelRenderData} from "@g3d/viewport-gpu";
 import { UniformCylinderPsdPanel } from "./UniformCylinderPsdPanel";
 import type {
   AivJunctionPsdInput,
@@ -12,10 +14,11 @@ export interface ShellPsdModalProps {
   open: boolean;
   shellPsdEngine?: ShellPsdPort;
   onClose: () => void;
+  onDisplayDirectShell?:(data:ShellSubmodelRenderData|null,fit?:boolean)=>void;
 }
 
-export function ShellPsdModal({ open, shellPsdEngine, onClose }: ShellPsdModalProps) {
-  const [tab, setTab] = useState<"psd" | "modes" | "hotspot">("psd");
+export function ShellPsdModal({ open, shellPsdEngine, onClose, onDisplayDirectShell }: ShellPsdModalProps) {
+  const [tab, setTab] = useState<"psd" | "modes" | "hotspot" | "direct">("psd");
 
   const [aivIn, setAivIn] = useState<AivJunctionPsdInput>({
     outerDiameterMm: 508.0, // 20" Sch 20 flare header (D/t ~ 53)
@@ -66,14 +69,16 @@ export function ShellPsdModal({ open, shellPsdEngine, onClose }: ShellPsdModalPr
               <button type="button" onClick={() => setTab("hotspot")} className={`rounded px-2.5 py-0.5 ${tab === "hotspot" ? "bg-amber-600 text-white" : "text-slate-400"}`}>
                 Weld Hot-Spot (IIW)
               </button>
+              <button type="button" onClick={()=>setTab("direct")} className="rounded px-2.5 py-0.5">Direct 3D harmonic</button>
             </div>
           </div>
           <button type="button" onClick={onClose} className="rounded bg-slate-800 px-2.5 py-1 text-slate-300 hover:bg-slate-700">Close</button>
         </div>
 
         <div className="grid grid-cols-1 gap-4 overflow-y-auto p-4 text-xs md:grid-cols-12">
+          {tab === "direct" && <DirectCylinderHarmonicPanel engine={shellPsdEngine} onDisplay={onDisplayDirectShell} onClose={onClose}/>}
           {tab === "psd" && <UniformCylinderPsdPanel engine={shellPsdEngine} od={aivIn.outerDiameterMm} t={aivIn.wallThicknessMm}/>}
-          {tab !== "hotspot" ? (
+          {tab === "direct" ? null : tab !== "hotspot" ? (
             <>
               <div className="space-y-2 md:col-span-5">
                 <div className="text-[11px] font-semibold uppercase tracking-wider text-rose-400">

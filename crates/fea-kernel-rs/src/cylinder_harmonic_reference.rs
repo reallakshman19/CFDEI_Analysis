@@ -59,7 +59,7 @@ fn native_cylinder_ovalling_pressure_controls(){
    // Linear small deformation: restrict pressure magnitude for low stiffness n=2.
    if us/r>0.05{continue;}
    let vm0=e*t/2./(1.-nu*nu)*(n2-1.)*us/(r*r)*(1.-nu+nu*nu).sqrt();
-   let pressure:Vec<_>=(0..ne).map(|i|p*(order*2.*PI*((i%nc) as f64+.5)/nc as f64).cos()).collect();
+   let pressure:Vec<_>=(0..ne).map(|i|p*(order*2.*PI*((i%nc) as f64+0.5)/nc as f64).cos()).collect();
    for ratio in [0.25_f64,0.65]{
     let req=ShellHarmonicPressureConfig{node_coords:x.clone(),quad_conn:conn.clone(),elem_thickness_m:vec![t;ne],youngs_modulus_pa:e,poissons_ratio:nu,density_kg_m3:rho,supports:supports.clone(),frequency_hz:fn_hz*ratio,loss_factor:eta,pressure_real_pa:pressure.clone(),pressure_imag_pa:vec![0.;ne]};
     let out=solve_shell_harmonic_pressure(&req).unwrap();let den=(1.-ratio*ratio).powi(2)+eta*eta;let hr=(1.-ratio*ratio)/den;let hi=-eta/den;
