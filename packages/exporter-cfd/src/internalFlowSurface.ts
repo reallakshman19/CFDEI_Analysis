@@ -27,23 +27,6 @@ class SurfaceBuilder {
    if(a.length!==b.length)throw Error("Nonmatching ring counts");
    for(let i=0;i<a.length;i++){const j=(i+1)%a.length;this.tri(a[i],b[i],b[j]);this.tri(a[i],b[j],a[j]);}
  }
- /** Subdivide straight/linear loft spans using the local cross-section edge scale.
-  * Shared rings remain exact; prevents long thin facets without changing CAD envelope. */
- loft(a:readonly number[],b:readonly number[]){
-  if(a.length!==b.length)throw Error("Nonmatching ring counts");
-  let span=0,edge=Infinity;
-  for(let i=0;i<a.length;i++){const j=(i+1)%a.length;
-   span=Math.max(span,Math.hypot(...sub(this.vertices[a[i]],this.vertices[b[i]])));
-   edge=Math.min(edge,Math.hypot(...sub(this.vertices[a[i]],this.vertices[a[j]])),Math.hypot(...sub(this.vertices[b[i]],this.vertices[b[j]])));
-  }
-  const steps=Math.max(1,Math.ceil(span/(4*edge)));
-  if(!Number.isFinite(steps)||steps>256)throw Error("Boundary loft refinement exceeds candidate resource limit");
-  let prev=a;
-  for(let k=1;k<=steps;k++){
-   const next=k===steps?b:a.map((id,i)=>{const u=this.vertices[id],v=this.vertices[b[i]],f=k/steps;return this.node([u[0]+f*(v[0]-u[0]),u[1]+f*(v[1]-u[1]),u[2]+f*(v[2]-u[2])]);});
-   this.tube(prev,next);prev=next;
-  }
- }
  cap(r:readonly number[],center:Vec3,patch:Face["patch"]){const c=this.node(center);for(let i=0;i<r.length;i++)this.tri(c,r[i],r[(i+1)%r.length],patch);}
 }
 
@@ -103,18 +86,18 @@ function appendTee(b:SurfaceBuilder,r:number,rb:number,up:number,down:number,top
  const minus=Array.from({length:q+1},(_,i)=>out[5*m-i]);
  for(let j=1;j<nBack;j++){plus.push(back[j][0]);minus.push(back[j][q]);}
  const inlet=b.extendX(minus,-up),outlet=b.extendX(plus,down);
- b.loft(minus,inlet);b.loft(plus,outlet);b.cap(inlet,[-up,0,0],"inlet");b.cap(outlet,[down,0,0],"outlet");
+ b.tube(minus,inlet);b.tube(plus,outlet);b.cap(inlet,[-up,0,0],"inlet");b.cap(outlet,[down,0,0],"outlet");
  const toe=rings[0],tip=toe.map(i=>b.node([b.vertices[i][0],top,b.vertices[i][2]]));
- b.loft(toe,tip);b.cap(tip,[0,top,0],capKind);
+ b.tube(toe,tip);b.cap(tip,[0,top,0],capKind);
 }
 function appendElbow(b:SurfaceBuilder,r:number,up:number,down:number,bend:number,n:number){
  if(bend<=r)throw Error("Elbow centerline radius must exceed the bore radius");
  const first=b.ring([-up,0,0],[0,1,0],[0,0,1],r,n);b.cap(first,[-up,0,0],"inlet");
  let prev=first;
  for(let j=0;j<=24;j++){const theta=j*Math.PI/48,s=Math.sin(theta),c=Math.cos(theta);
-  const next=b.ring([bend*s,bend*(1-c),0],[-s,c,0],[0,0,1],r,n);b.loft(prev,next);prev=next;}
+  const next=b.ring([bend*s,bend*(1-c),0],[-s,c,0],[0,0,1],r,n);b.tube(prev,next);prev=next;}
  const out=b.ring([bend,bend+down,0],[-1,0,0],[0,0,1],r,n);
- b.loft(prev,out);b.cap(out,[bend,bend+down,0],"outlet");
+ b.tube(prev,out);b.cap(out,[bend,bend+down,0],"outlet");
 }
 function appendStraight(b:SurfaceBuilder,spec:InternalFlowSurfaceSpec,r:number,rb:number,n:number){
  const up=spec.upstreamM,down=spec.downstreamM;
@@ -123,7 +106,7 @@ function appendStraight(b:SurfaceBuilder,spec:InternalFlowSurfaceSpec,r:number,r
  if(spec.kind==="restriction"){const throat=.35*spec.diameterM,taper=.45*spec.diameterM;if(up<=throat+taper||down<=throat+taper)throw Error("Restriction straight lengths too short");
  stations=[[-up,r],[-throat-taper,r],[-throat,rb],[throat,rb],[throat+taper,r],[down,r]];}
  let prev:number[]|null=null;
- for(const [x,rad] of stations){const ring=b.ring([x,0,0],[0,1,0],[0,0,1],rad,n);if(prev)b.loft(prev,ring);else b.cap(ring,[x,0,0],"inlet");prev=ring;}
+ for(const [x,rad] of stations){const ring=b.ring([x,0,0],[0,1,0],[0,0,1],rad,n);if(prev)b.tube(prev,ring);else b.cap(ring,[x,0,0],"inlet");prev=ring;}
  b.cap(prev!,[down,0,0],"outlet");
 }
 /** Geometry-only source candidate. No pressure-loss, solver or turbulence qualification is implied. */

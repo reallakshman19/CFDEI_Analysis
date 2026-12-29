@@ -89,6 +89,9 @@ jobs:
             done
           '
           python3 scripts/verify_ca_fvm_channel.py fvm-evidence
+          python3 -m venv "$RUNNER_TEMP/ca-geometry-env"
+          "$RUNNER_TEMP/ca-geometry-env/bin/pip" install numpy==2.2.6
+          OPENBLAS_NUM_THREADS=1 "$RUNNER_TEMP/ca-geometry-env/bin/python" scripts/verify_ca_surface_intersections.py fvm-evidence
       - uses: actions/upload-artifact@v4
         if: always()
         with:
