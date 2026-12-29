@@ -2,6 +2,7 @@ import type { Vec3 } from "./math3d";
 
 export type PipeFittingKind =
   | "straight"
+  | "reducer"
   | "welding_elbow"
   | "unreinforced_tee"
   | "reinforced_tee"
@@ -14,6 +15,7 @@ export interface PipeStressPhysicalArc {
   inPlaneFlexibility:number; outOfPlaneFlexibility:number; torsionFlexibility:number;
   sifInPlane:number; sifOutOfPlane:number;
 }
+export interface PipeStressPhysicalTaper {endOuterDiameterMm:number;endWallThicknessMm:number;concentric:true;sifInPlane:number;sifOutOfPlane:number;}
 export interface PipeStressElementSpec {
   id: string;
   startNode: number;
@@ -24,6 +26,7 @@ export interface PipeStressElementSpec {
   fittingKind: PipeFittingKind;
   bendRadiusM?: number;
   physicalArc?: PipeStressPhysicalArc;
+  physicalTaper?: PipeStressPhysicalTaper;
   padThicknessMm?: number;
   branchOdMm?: number;
   branchWallMm?: number;
@@ -45,8 +48,12 @@ export interface OccasionalNodalForceSpec {
   forceN: Vec3;
 }
 
+export interface PipeStressMaterialSpec {
+  youngsModulusPa:number; poissonsRatio:number; metalDensityKgM3:number; thermalAlphaPerK:number; allowableScPa:number; allowableShPa:number;
+}
 export interface NonlinearPipeStressSpec {
   name?: string;
+  materialByElement?: Record<string,PipeStressMaterialSpec>;
   reviewedSource?: { networkId: string; nodeIds: string[]; supportRecordIds: string[]; excludedVisualMarkerIds?: string[]; reviewedArcProjectionIds?:string[] };
   nodesM: Vec3[];
   elements: PipeStressElementSpec[];

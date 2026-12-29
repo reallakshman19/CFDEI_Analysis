@@ -206,7 +206,7 @@ export function PipeStressModal({ open, pipeStressPort, savedSpec, unitSystem = 
               <option value="expansion_loop_guide">3D Expansion Loop + Bilateral Gap Guides</option>
             </select>
 
-            {customSpec?.reviewedSource ? <div className="rounded border border-sky-700 p-2 text-sky-200">Reviewed source material locked: E={fmtModulus(activeSpec.youngsModulusPa, unitSystem, 1)} · Sc={fmtStress(activeSpec.allowableScPa, unitSystem, 1)} · Sh={fmtStress(activeSpec.allowableShPa, unitSystem, 1)} · α={(activeSpec.thermalAlphaPerK*1e6).toFixed(2)}µ. Return to source review to change.</div> : <div className="space-y-1">
+            {customSpec?.reviewedSource ? <div className="rounded border border-sky-700 p-2 text-sky-200">Reviewed source material locked: {activeSpec.materialByElement?Object.keys(activeSpec.materialByElement).length+" per-member property sets; uniform fallback is not used. ":""}E={fmtModulus(activeSpec.youngsModulusPa, unitSystem, 1)} · Sc={fmtStress(activeSpec.allowableScPa, unitSystem, 1)} · Sh={fmtStress(activeSpec.allowableShPa, unitSystem, 1)} · α={(activeSpec.thermalAlphaPerK*1e6).toFixed(2)}µ. Return to source review to change.</div> : <div className="space-y-1">
               <select value={matGradeId} onChange={(e) => { setMatGradeId(e.target.value); setWasmRes(null); }} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono text-[11px] text-emerald-300">
                 {ASME_MATERIALS_DB.map((g) => <option key={g.id} value={g.id}>{g.specName} (ASME II-D)</option>)}
               </select>

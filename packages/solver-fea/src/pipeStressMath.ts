@@ -14,7 +14,7 @@ export function computeB313FactorsTs(
   const t = Math.max(1e-4, wallMm * 0.001);
   const rm = Math.max(1e-3, (odMm - wallMm) * 0.001 * 0.5);
 
-  if (fitting === "straight") {
+  if (fitting === "straight" || fitting === "reducer") {
     return { characteristicH: 1, flexibilityK: 1, sifInPlaneIi: 1, sifOutPlaneIo: 1 };
   }
   if (fitting === "welding_elbow") {

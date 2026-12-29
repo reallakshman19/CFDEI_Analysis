@@ -1,4 +1,4 @@
-import type { NonlinearPipeStressSpec, NonlinearPipeSupportSpec, PipeStressElementSpec, PipeStressPhysicalArc } from "./pipeStressContracts";
+import type { NonlinearPipeStressSpec, NonlinearPipeSupportSpec, PipeStressElementSpec, PipeStressPhysicalArc, PipeStressMaterialSpec } from "./pipeStressContracts";
 import type { Vec3 } from "./math3d";
 import { projectReviewedArcs } from "./pipeStressArcProjection";
 import { projectReviewedVisualMarkers } from "./pipeStressTopologyReview";
@@ -17,6 +17,7 @@ export interface PipeStressReviewInput {
   supportsByRecord: Record<string, NonlinearPipeSupportSpec>;
   excludedVisualMarkerProposalIds?: string[];
   selectedArcProjectionIds?:string[];
+  materialBySegment?:Record<string,PipeStressMaterialSpec>;
   arcFactorsByComponent?: Record<string,Pick<PipeStressPhysicalArc,"inPlaneFlexibility"|"outOfPlaneFlexibility"|"torsionFlexibility"|"sifInPlane"|"sifOutOfPlane">>;
 }
 export interface PipeStressReviewIssue {
@@ -118,11 +119,19 @@ export function reviewNetworkForPipeStress(network: PipingNetworkSpec, review?: 
     if (!group.some(n => anchorIndices.has(n))) add("UNRESTRAINED_GROUP", "node", network.nodes[i].id, "Connected component has no reviewed anchor for bounded beam solve.");
   }
   if (network.nodes.length < 2 || network.segments.length < 1) add("EMPTY_MODEL", "model", network.id, "No physical model.");
+  const distinctSourceMaterials = new Set(network.segments.map(s=>network.structuralSource?.operatingEvidence[s.sourceBinding?.componentId??""]?.materialId).filter(Boolean));
+  const distinctSourceTemperatures = new Set(network.segments.map(s=>network.structuralSource?.operatingEvidence[s.sourceBinding?.componentId??""]?.temperature1C).filter(v=>v!==undefined));
+  const materialMap=review?.materialBySegment;
+  if((distinctSourceMaterials.size>1||distinctSourceTemperatures.size>1)&&!materialMap) add("MEMBER_MATERIAL_REVIEW","model",network.id,"Mixed source material or temperature requires per-member engineering material/allowable review.");
+  if(materialMap){
+    for(const s of network.segments){const m=materialMap[s.id];if(!m||!positive(m.youngsModulusPa)||!nonnegative(m.poissonsRatio)||m.poissonsRatio>=.5||!positive(m.metalDensityKgM3)||!number(m.thermalAlphaPerK)||!positive(m.allowableScPa)||!positive(m.allowableShPa))add("MEMBER_MATERIAL_REVIEW","segment",s.id,"Explicit per-member E, ν, density, α, Sc and Sh required.");}
+    for(const id of Object.keys(materialMap))if(!segIds.has(id))add("MEMBER_MATERIAL_REVIEW","segment",id,"Material review refers to absent projected member.");
+  }
   const m = review?.material;
   if (!m || !positive(m.youngsModulusPa) || !number(m.poissonsRatio) || m.poissonsRatio < 0 || m.poissonsRatio >= 0.5 ||
       !positive(m.metalDensityKgM3) || !number(m.thermalAlphaPerK) || !positive(m.allowableScPa) || !positive(m.allowableShPa) ||
       !positive(m.cyclicFactorF) || typeof m.useLiberalAllowable !== "boolean") add("MATERIAL_REVIEW", "model", network.id, "Review uniform material, allowables, cyclic factor and liberal allowable basis explicitly.");
-  const spec = issues.length === 0 && m ? { name: network.name, reviewedSource: { networkId: network.id, nodeIds: network.nodes.map(n => n.id), supportRecordIds, excludedVisualMarkerIds: projection.excludedIds, reviewedArcProjectionIds:arcProjection.applied.map(p=>p.id) }, nodesM, elements, supports, occasionalForces: [], ...m, numModes: 4 } : null;
+  const spec = issues.length === 0 && m ? { name: network.name, reviewedSource: { networkId: network.id, nodeIds: network.nodes.map(n => n.id), supportRecordIds, excludedVisualMarkerIds: projection.excludedIds, reviewedArcProjectionIds:arcProjection.applied.map(p=>p.id) }, nodesM, elements, supports, occasionalForces: [], materialByElement:materialMap, ...m, numModes: 4 } : null;
   return { issues, spec, nodeIds: network.nodes.map(n => n.id), supportRecordIds };
 }
 

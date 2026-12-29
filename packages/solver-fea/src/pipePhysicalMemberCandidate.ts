@@ -23,7 +23,7 @@ function inverse(c:number[][]){
 /** Separate bounded static complementary-flexibility candidate. No mass or code checks. */
 export function solvePhysicalMemberCandidateTs(c:PhysicalPipeMemberSpec):PhysicalPipeMemberResult{
  const annulus=(od:number,t:number)=>positive(od)&&positive(t)&&2*t<od,endOd=c.end_od_m??c.od_m,endWall=c.end_wall_m??c.wall_m;
- if(!annulus(c.od_m,c.wall_m)||!annulus(endOd,endWall)||![c.youngs_modulus_pa,c.shear_modulus_pa,c.in_plane_flexibility,c.out_of_plane_flexibility,c.torsion_flexibility].every(positive)||!finite(c.uniform_load_n_per_m)||!Number.isFinite(c.uniform_axial_strain))throw Error("Invalid explicit member properties");
+ if(!annulus(c.od_m,c.wall_m)||!annulus(endOd,endWall)||![c.youngs_modulus_pa,c.shear_modulus_pa,c.in_plane_flexibility,c.out_of_plane_flexibility,c.torsion_flexibility].every(positive)||!finite(c.uniform_load_n_per_m)||!finite(c.load_linear_n_per_m??[0,0,0])||!finite(c.load_quadratic_n_per_m??[0,0,0])||!Number.isFinite(c.uniform_axial_strain))throw Error("Invalid explicit member properties");
  const {start_m:start,end_m:end}=c.path,delta=sub(end,start);
  if(!finite(start)||!finite(end)||norm(delta)<1e-9)throw Error("Invalid physical endpoints");
  let n:Vec3,L:number,point:(s:number)=>Vec3,tangent:(s:number)=>Vec3;
@@ -35,6 +35,7 @@ export function solvePhysicalMemberCandidateTs(c:PhysicalPipeMemberSpec):Physica
  }else{
    L=norm(delta);const t=unit(delta);n=unit(cross(t,Math.abs(t[2])<.9?[0,0,1]:[0,1,0]));point=s=>add(start,mul(t,s));tangent=()=>t;
  }
+ const qAt=(s:number)=>add(add(c.uniform_load_n_per_m,mul(c.load_linear_n_per_m??[0,0,0],s/L)),mul(c.load_quadratic_n_per_m??[0,0,0],(s/L)**2));
  const C=matrix(6,6),free=zeros(6);
  quad(0,L,(s,weight)=>{
    const od=c.od_m+(endOd-c.od_m)*s/L,wall=c.wall_m+(endWall-c.wall_m)*s/L,id=od-2*wall;
@@ -42,15 +43,15 @@ export function solvePhysicalMemberCandidateTs(c:PhysicalPipeMemberSpec):Physica
    const pos=point(s),t=tangent(s),y=cross(n,t),arm=sub(end,pos);
    const compliance=(a:number[],b:number[])=>dot(v(a,0),t)*dot(v(b,0),t)/ea+dot(v(a,3),y)*dot(v(b,3),y)/eiy+dot(v(a,3),n)*dot(v(b,3),n)/eiz+dot(v(a,3),t)*dot(v(b,3),t)/gj;
    const loads=Array.from({length:6},(_,i)=>{const a=zeros(6);a[i]=1;return w(v(a,0),add(v(a,3),cross(arm,v(a,0))));});
-   let md:Vec3=[0,0,0];quad(s,L,(z,q)=>{md=add(md,mul(cross(sub(point(z),pos),c.uniform_load_n_per_m),q));});const dist=w(mul(c.uniform_load_n_per_m,L-s),md);
+   let md:Vec3=[0,0,0],fd:Vec3=[0,0,0];quad(s,L,(z,q)=>{const f=qAt(z);fd=add(fd,mul(f,q));md=add(md,mul(cross(sub(point(z),pos),f),q));});const dist=w(fd,md);
    for(let i=0;i<6;i++){free[i]+=weight*(compliance(loads[i],dist)+dot(v(loads[i],0),t)*c.uniform_axial_strain);for(let j=0;j<=i;j++)C[i][j]+=weight*compliance(loads[i],loads[j]);}
  });
  for(let i=0;i<6;i++)for(let j=0;j<i;j++)C[j][i]=C[i][j];
  const k=inverse(C),B=matrix(6,12);for(let i=0;i<6;i++){B[i][i]=-1;B[i][i+6]=1;if(i<3)for(let j=0;j<3;j++){const e=zeros(3) as Vec3;e[j]=1;B[i][3+j]=cross(delta,e)[i];}}
  const K=matrix(12,12);for(let i=0;i<12;i++)for(let j=0;j<12;j++)for(let a=0;a<6;a++)for(let b=0;b<6;b++)K[i][j]+=B[a][i]*k[a][b]*B[b][j];
  const tip=k.map(row=>row.reduce((p,x,j)=>p+x*free[j],0)),load=Array.from({length:12},(_,i)=>tip.reduce((p,x,a)=>p+B[a][i]*x,0));
- let mr:Vec3=[0,0,0];quad(0,L,(s,w)=>{mr=add(mr,mul(cross(sub(point(s),start),c.uniform_load_n_per_m),w));});
- const resultant=w(mul(c.uniform_load_n_per_m,L),mr);for(let i=0;i<6;i++)load[i]+=resultant[i];
+ let mr:Vec3=[0,0,0],fr:Vec3=[0,0,0];quad(0,L,(s,w)=>{const f=qAt(s);fr=add(fr,mul(f,w));mr=add(mr,mul(cross(sub(point(s),start),f),w));});
+ const resultant=w(fr,mr);for(let i=0;i<6;i++)load[i]+=resultant[i];
  return {physical_length_m:L,flexibility:C,global_stiffness:K,equivalent_load:load,free_tip_motion:free,uniform_load_resultant:resultant};
 }
 export async function solvePhysicalMemberCandidateWasm(c:PhysicalPipeMemberSpec):Promise<PhysicalPipeMemberResult>{

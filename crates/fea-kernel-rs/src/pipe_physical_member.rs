@@ -13,7 +13,7 @@ pub struct PhysicalMemberConfig{
     pub youngs_modulus_pa:f64,pub shear_modulus_pa:f64,
     /// Explicit directional bend flexibility factors; unity is a nominal geometric diagnostic, not a code default.
     pub in_plane_flexibility:f64,pub out_of_plane_flexibility:f64,pub torsion_flexibility:f64,
-    pub uniform_load_n_per_m:V,pub uniform_axial_strain:f64,
+    pub uniform_load_n_per_m:V,#[serde(default)]pub load_linear_n_per_m:Option<V>,#[serde(default)]pub load_quadratic_n_per_m:Option<V>,pub uniform_axial_strain:f64,
 }
 #[derive(Debug,Clone,Serialize)]
 pub struct PhysicalMemberResult{
@@ -44,7 +44,7 @@ pub fn physical_member_candidate(c:&PhysicalMemberConfig)->Result<PhysicalMember
  let positive=|x:f64|x.is_finite()&&x>0.;
  let annulus=|od:f64,t:f64|positive(od)&&positive(t)&&2.*t<od;
  let end_od=c.end_od_m.unwrap_or(c.od_m);let end_wall=c.end_wall_m.unwrap_or(c.wall_m);
- if !annulus(c.od_m,c.wall_m)||!annulus(end_od,end_wall)||!positive(c.youngs_modulus_pa)||!positive(c.shear_modulus_pa)||!positive(c.in_plane_flexibility)||!positive(c.out_of_plane_flexibility)||!positive(c.torsion_flexibility)||!finite(c.uniform_load_n_per_m)||!c.uniform_axial_strain.is_finite(){return Err("Invalid explicit member properties".into());}
+ if !annulus(c.od_m,c.wall_m)||!annulus(end_od,end_wall)||!positive(c.youngs_modulus_pa)||!positive(c.shear_modulus_pa)||!positive(c.in_plane_flexibility)||!positive(c.out_of_plane_flexibility)||!positive(c.torsion_flexibility)||!finite(c.uniform_load_n_per_m)||!finite(c.load_linear_n_per_m.unwrap_or([0.;3]))||!finite(c.load_quadratic_n_per_m.unwrap_or([0.;3]))||!c.uniform_axial_strain.is_finite(){return Err("Invalid explicit member properties".into());}
  let (start,end,center,normal,sweep)=match c.path{PhysicalPathSpec::Straight{start_m,end_m}=>(start_m,end_m,None,[0.,0.,0.],0.),PhysicalPathSpec::Arc{start_m,end_m,center_m,normal,sweep_rad}=>(start_m,end_m,Some(center_m),normal,sweep_rad)};
  if !finite(start)||!finite(end)||norm3(sub(end,start))<1e-9{return Err("Invalid physical endpoints".into());}
  let delta=sub(end,start);let straight=u(delta);
@@ -56,14 +56,15 @@ pub fn physical_member_candidate(c:&PhysicalMemberConfig)->Result<PhysicalMember
  }else{let ref_up=if straight[2].abs()<0.9{[0.,0.,1.]}else{[0.,1.,0.]};(u(cross3(straight,ref_up)),[0.;3],[0.;3],norm3(delta))};
  let point=|s:f64|->V{if let Some(o)=center{let t=sweep*s/length;add(o,add(mul(radial,t.cos()),mul(radial_v,t.sin())))}else{add(start,mul(straight,s))}};
  let tangent=|s:f64|->V{if center.is_some(){let t=sweep*s/length;mul(add(mul(radial,-t.sin()),mul(radial_v,t.cos())),sweep/length)}else{straight}};
+ let q_at=|s:f64|add(add(c.uniform_load_n_per_m,mul(c.load_linear_n_per_m.unwrap_or([0.;3]),s/length)),mul(c.load_quadratic_n_per_m.unwrap_or([0.;3]),(s/length).powi(2)));
  let mut flex=[[0.;6];6];let mut free=[0.;6];
  integrate(0.,length,|s,weight|{
    let f=s/length;let od=c.od_m+(end_od-c.od_m)*f;let wall=c.wall_m+(end_wall-c.wall_m)*f;let id=od-2.*wall;
    let a=std::f64::consts::PI/4.*(od.powi(2)-id.powi(2));let i=std::f64::consts::PI/64.*(od.powi(4)-id.powi(4));let ea=c.youngs_modulus_pa*a;let eiy=c.youngs_modulus_pa*i/c.out_of_plane_flexibility;let eiz=c.youngs_modulus_pa*i/c.in_plane_flexibility;let gj=c.shear_modulus_pa*2.*i/c.torsion_flexibility;
    let pos=point(s);let t=tangent(s);let arm=sub(end,pos);
    let loads:[W;6]=std::array::from_fn(|k|{let a:W=std::array::from_fn(|i|if i==k{1.}else{0.});w(v(a,0),add(v(a,3),cross3(arm,v(a,0))))});
-   let mut md=[0.;3];integrate(s,length,|z,q|md=add(md,mul(cross3(sub(point(z),pos),c.uniform_load_n_per_m),q)));
-   let dist=w(mul(c.uniform_load_n_per_m,length-s),md);
+   let mut md=[0.;3];let mut fd=[0.;3];integrate(s,length,|z,q|{let f=q_at(z);fd=add(fd,mul(f,q));md=add(md,mul(cross3(sub(point(z),pos),f),q));});
+   let dist=w(fd,md);
    for i in 0..6{free[i]+=weight*(dot_compliance(loads[i],dist,t,n,ea,eiy,eiz,gj)+dot3(v(loads[i],0),t)*c.uniform_axial_strain);for j in 0..=i{flex[i][j]+=weight*dot_compliance(loads[i],loads[j],t,n,ea,eiy,eiz,gj);}}
  });
  for i in 0..6{for j in 0..i{flex[j][i]=flex[i][j];}}
@@ -72,14 +73,14 @@ pub fn physical_member_candidate(c:&PhysicalMemberConfig)->Result<PhysicalMember
  let mut global_stiffness=[[0.;12];12];for i in 0..12{for j in 0..12{for a in 0..6{for q in 0..6{global_stiffness[i][j]+=b[a][i]*ktip[a][q]*b[q][j];}}}}
  let tip:W=std::array::from_fn(|i|(0..6).map(|j|ktip[i][j]*free[j]).sum());
  let mut load:[f64;12]=std::array::from_fn(|i|(0..6).map(|a|b[a][i]*tip[a]).sum());
- let mut mr=[0.;3];integrate(0.,length,|s,weight|mr=add(mr,mul(cross3(sub(point(s),start),c.uniform_load_n_per_m),weight)));
- let resultant=w(mul(c.uniform_load_n_per_m,length),mr);for i in 0..6{load[i]+=resultant[i];}
+ let mut mr=[0.;3];let mut fr=[0.;3];integrate(0.,length,|s,weight|{let f=q_at(s);fr=add(fr,mul(f,weight));mr=add(mr,mul(cross3(sub(point(s),start),f),weight));});
+ let resultant=w(fr,mr);for i in 0..6{load[i]+=resultant[i];}
  Ok(PhysicalMemberResult{physical_length_m:length,flexibility:flex,global_stiffness,equivalent_load:load,free_tip_motion:free,uniform_load_resultant:resultant})
 }
 #[cfg(test)]
 mod tests{
  use super::*;
- fn arc()->PhysicalMemberConfig{PhysicalMemberConfig{path:PhysicalPathSpec::Arc{start_m:[1.,0.,0.],end_m:[0.,1.,0.],center_m:[0.,0.,0.],normal:[0.,0.,1.],sweep_rad:std::f64::consts::PI/2.},od_m:0.2191,wall_m:0.00818,end_od_m:None,end_wall_m:None,youngs_modulus_pa:200e9,shear_modulus_pa:200e9/2.6,in_plane_flexibility:1.,out_of_plane_flexibility:1.,torsion_flexibility:1.,uniform_load_n_per_m:[0.,0.,0.],uniform_axial_strain:0.}}
+ fn arc()->PhysicalMemberConfig{PhysicalMemberConfig{path:PhysicalPathSpec::Arc{start_m:[1.,0.,0.],end_m:[0.,1.,0.],center_m:[0.,0.,0.],normal:[0.,0.,1.],sweep_rad:std::f64::consts::PI/2.},od_m:0.2191,wall_m:0.00818,end_od_m:None,end_wall_m:None,youngs_modulus_pa:200e9,shear_modulus_pa:200e9/2.6,in_plane_flexibility:1.,out_of_plane_flexibility:1.,torsion_flexibility:1.,uniform_load_n_per_m:[0.,0.,0.],load_linear_n_per_m:None,load_quadratic_n_per_m:None,uniform_axial_strain:0.}}
  #[test] fn physical_member_quarter_arc_closed_form_and_rigid_nullspace(){
   let c=arc();let out=physical_member_candidate(&c).unwrap();let pi=std::f64::consts::PI;let id=c.od_m-2.*c.wall_m;let area=pi/4.*(c.od_m.powi(2)-id.powi(2));let i=pi/64.*(c.od_m.powi(4)-id.powi(4));
   let expected=pi/4./(c.youngs_modulus_pa*area)+(3.*pi/4.-2.)/(c.youngs_modulus_pa*i);assert!((out.flexibility[0][0]-expected).abs()/expected<1e-12);

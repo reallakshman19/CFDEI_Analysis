@@ -7,7 +7,7 @@ export interface PhysicalPipeMemberSpec {
   path:PhysicalPipePath; od_m:number; wall_m:number; end_od_m?:number; end_wall_m?:number;
   youngs_modulus_pa:number; shear_modulus_pa:number;
   in_plane_flexibility:number; out_of_plane_flexibility:number; torsion_flexibility:number;
-  uniform_load_n_per_m:Vec3; uniform_axial_strain:number;
+  uniform_load_n_per_m:Vec3; load_linear_n_per_m?:Vec3; load_quadratic_n_per_m?:Vec3; uniform_axial_strain:number;
 }
 export interface PhysicalPipeMemberResult {
   physical_length_m:number; flexibility:number[][]; global_stiffness:number[][];

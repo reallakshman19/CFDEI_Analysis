@@ -8,12 +8,14 @@ export async function solvePipeStressWasmCandidate(spec: NonlinearPipeStressSpec
     await wasm.default();
     const raw = wasm.run_nonlinear_pipe_stress_wasm({
       nodes_m: spec.nodesM,
+      material_by_element:spec.materialByElement?Object.fromEntries(Object.entries(spec.materialByElement).map(([id,m])=>[id,{youngs_modulus_pa:m.youngsModulusPa,poissons_ratio:m.poissonsRatio,metal_density_kg_m3:m.metalDensityKgM3,thermal_alpha_per_k:m.thermalAlphaPerK,allowable_sc_pa:m.allowableScPa,allowable_sh_pa:m.allowableShPa}])):null,
       elements: spec.elements.map((e) => ({
         id: e.id, start_node: e.startNode, end_node: e.endNode,
         outer_diameter_mm: e.outerDiameterMm, wall_thickness_mm: e.wallThicknessMm,
         corrosion_allowance_mm: e.corrosionAllowanceMm ?? null, fitting_kind: e.fittingKind,
         bend_radius_m: e.bendRadiusM ?? null, pad_thickness_mm: e.padThicknessMm ?? null,
         branch_od_mm: e.branchOdMm ?? null, branch_wall_mm: e.branchWallMm ?? null,
+        physical_taper:e.physicalTaper?{end_outer_diameter_mm:e.physicalTaper.endOuterDiameterMm,end_wall_thickness_mm:e.physicalTaper.endWallThicknessMm,concentric:e.physicalTaper.concentric,sif_in_plane:e.physicalTaper.sifInPlane,sif_out_of_plane:e.physicalTaper.sifOutOfPlane}:null,
         physical_arc:e.physicalArc?{center_m:e.physicalArc.centerM,normal:e.physicalArc.normal,sweep_rad:e.physicalArc.sweepRad,in_plane_flexibility:e.physicalArc.inPlaneFlexibility,out_of_plane_flexibility:e.physicalArc.outOfPlaneFlexibility,torsion_flexibility:e.physicalArc.torsionFlexibility,sif_in_plane:e.physicalArc.sifInPlane,sif_out_of_plane:e.physicalArc.sifOutOfPlane}:null,
         pressure_pa: e.pressurePa, delta_temp_c: e.deltaTempC,
         fluid_density_kg_m3: e.fluidDensityKgM3, insulation_mass_kg_m: e.insulationMassKgM ?? 0,

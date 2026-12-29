@@ -11,12 +11,21 @@ export function validatePipeStressSpec(s: NonlinearPipeStressSpec): void {
   if (!pos(s.youngsModulusPa) || !n(s.poissonsRatio) || s.poissonsRatio < 0 || s.poissonsRatio >= .5 ||
     !pos(s.metalDensityKgM3) || !n(s.thermalAlphaPerK) || !pos(s.allowableScPa) || !pos(s.allowableShPa) ||
     (s.cyclicFactorF !== undefined && !pos(s.cyclicFactorF))) fail("invalid material or allowable.");
+  if(s.materialByElement){
+    const ids=new Set(s.elements.map(e=>e.id));if(Object.keys(s.materialByElement).some(id=>!ids.has(id)))fail("material references unknown member.");
+    for(const el of s.elements){const m=s.materialByElement[el.id];if(!m||!pos(m.youngsModulusPa)||!nonneg(m.poissonsRatio)||m.poissonsRatio>=.5||!pos(m.metalDensityKgM3)||!n(m.thermalAlphaPerK)||!pos(m.allowableScPa)||!pos(m.allowableShPa))fail("missing/invalid per-member material: "+el.id);}
+  }
   const adjacency = s.nodesM.map(() => [] as number[]), ids = new Set<string>();
   for (const e of s.elements) {
     if (!e.id || ids.has(e.id)) fail("duplicate or empty member ID: " + e.id);
     ids.add(e.id);
     if (!idx(e.startNode) || !idx(e.endNode) || e.startNode === e.endNode) fail("invalid member endpoints: " + e.id);
     if (Math.hypot(...s.nodesM[e.startNode].map((x, i) => x - s.nodesM[e.endNode][i])) < 1e-6) fail("zero length: " + e.id);
+    if(e.fittingKind==="reducer"&&!e.physicalTaper)fail("reducer requires explicit physical taper: "+e.id);
+    if(e.physicalTaper){const t=e.physicalTaper;if(e.physicalArc||e.fittingKind!=="reducer"||t.concentric!==true||!pos(t.endOuterDiameterMm)||!pos(t.endWallThicknessMm)||2*t.endWallThicknessMm>=t.endOuterDiameterMm||(e.corrosionAllowanceMm??0)>=t.endWallThicknessMm||!pos(t.sifInPlane)||!pos(t.sifOutOfPlane))fail("invalid explicit concentric taper: "+e.id);
+      if(e.pressurePa!==0)fail("pressure thrust ownership not qualified for taper.");
+      if(s.seismicAccelG?.some(x=>x!==0))fail("physical taper inertia loading not yet qualified.");
+    }
     if(e.physicalArc){const a=e.physicalArc;
       if(e.fittingKind!=="welding_elbow"||!v3(a.centerM)||!v3(a.normal)||!n(a.sweepRad)||Math.abs(a.sweepRad)<1e-9||Math.abs(a.sweepRad)>Math.PI+1e-8||![a.inPlaneFlexibility,a.outOfPlaneFlexibility,a.torsionFlexibility,a.sifInPlane,a.sifOutOfPlane].every(pos))fail("invalid explicit physical arc: "+e.id);
       if(s.seismicAccelG?.some(x=>x!==0))fail("physical arc inertia loading not yet qualified.");
