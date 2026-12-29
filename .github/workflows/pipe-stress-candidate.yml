@@ -75,6 +75,8 @@ jobs:
             for surf in surfaces/*.stl; do
               surfaceCheck -checkSelfIntersection "$surf" > "${surf}.surfaceCheck.log" 2>&1
               grep -F "Surface is closed" "${surf}.surfaceCheck.log"
+              # Retain individual intersection diagnostics; a closed surface is not proof of no self-intersection.
+              if test -s selfInterPoints.obj; then mv selfInterPoints.obj "${surf}.selfInterPoints.obj"; else rm -f selfInterPoints.obj; fi
             done
             for case in plane_*; do
               cd "/cases/$case"

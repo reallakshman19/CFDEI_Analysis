@@ -24,6 +24,14 @@ def scalars(path,count):
 def linear_fit(x,y):
  mx=sum(x)/len(x);my=sum(y)/len(y)
  return sum((a-mx)*(b-my) for a,b in zip(x,y))/sum((a-mx)**2 for a in x)
+def patch_flux(path,patch,count):
+ text=path.read_text().split("boundaryField",1)[1]
+ section=re.search(r"\b"+patch+r"\s*\{([^}]*)\}",text,re.S);assert section,patch
+ q=re.search(r"value\s+nonuniform\s+List<scalar>\s+(\d+)\s*\((.*?)\)\s*;",section.group(1),re.S)
+ if q:
+  vals=list(map(float,q.group(2).split()));assert len(vals)==int(q.group(1))==count;return sum(vals)
+ q=re.search(r"value\s+uniform\s+(\S+)\s*;",section.group(1));assert q,patch
+ return float(q.group(1))*count
 results=[]
 for case in sorted(root.glob("plane_*")):
  s=json.loads((case/"channel_reference.json").read_text())
@@ -47,8 +55,27 @@ for case in sorted(root.glob("plane_*")):
  grad_error=100*abs(grad-expected_grad)/expected_grad if expected_grad else None
  # Near-zero Couette pressure absolute tolerance scaled by Poiseuille gradient.
  pressure_ok=grad_error<=5 if grad_error is not None else abs(grad)<=.01*(12*rho*nu*u/H**2)
- result={"case":case.name,"cells":n,"profileRmsPct":profile_rms,"meanErrorPct":mean_error,"computedGradientPaM":grad,"expectedGradientPaM":expected_grad,"gradientErrorPct":grad_error,"computedWallShearPa":shear,"expectedWallShearPa":expected_shear,"wallShearErrorPct":shear_error,"passed":profile_rms<=5 and mean_error<=5 and pressure_ok and shear_error<=5}
+ inlet=patch_flux(last/"phi","inlet",s["ny"]);outlet=patch_flux(last/"phi","outlet",s["ny"])
+ expected_q=expected_mean*H*(H/10)
+ flux_error=100*abs((outlet-inlet)/2-expected_q)/expected_q
+ flux_imbalance=100*abs(inlet+outlet)/expected_q
+ result={"case":case.name,"signedInletM3s":inlet,"signedOutletM3s":outlet,"expectedFluxM3s":expected_q,"fluxErrorPct":flux_error,"fluxImbalancePct":flux_imbalance,"cells":n,"profileRmsPct":profile_rms,"meanErrorPct":mean_error,"computedGradientPaM":grad,"expectedGradientPaM":expected_grad,"gradientErrorPct":grad_error,"computedWallShearPa":shear,"expectedWallShearPa":expected_shear,"wallShearErrorPct":shear_error,"passed":profile_rms<=5 and mean_error<=5 and pressure_ok and shear_error<=5 and flux_error<=5 and flux_imbalance<=1 and inlet<0<outlet}
  print(json.dumps(result));results.append(result)
-assert len(results)==4,results
+assert len(results)==6,results
 (root/"fvm-verification.json").write_text(json.dumps(results,indent=2))
 assert all(x["passed"] for x in results),results
+# Distinguish topology PASS from unresolved OpenFOAM self-intersection warnings.
+# SurfaceCheck exits 0 even on reported intersections; never interpret its exit code as clearance.
+surfaces=[]
+for log in sorted((root/"surfaces").glob("*.surfaceCheck.log")):
+ text=log.read_text()
+ closed="Surface is closed. All edges connected to two faces." in text
+ connected=bool(re.search(r"Number of unconnected parts\s*:\s*1\b",text))
+ oriented=bool(re.search(r"Number of zones \(connected area with consistent normal\)\s*:\s*1\b",text))
+ m=re.search(r"Surface is self-intersecting at (\d+) locations",text)
+ no_intersection="Surface is not self-intersecting" in text
+ intersections=int(m.group(1)) if m else 0 if no_intersection else None
+ record={"geometry":log.name.split(".stl.")[0],"closed":closed,"connected":connected,"oriented":oriented,"surfaceCheckIntersectionReports":intersections,"geometryAuthority":"PASS_SURFACE_CHECK_ONLY" if closed and oriented and connected and intersections==0 else "HOLD_SELF_INTERSECTION_OR_TOPOLOGY"}
+ print(json.dumps(record));surfaces.append(record)
+assert len(surfaces)==7 and all(x["closed"] and x["oriented"] and x["connected"] for x in surfaces),surfaces
+(root/"surface-check-status.json").write_text(json.dumps(surfaces,indent=2))

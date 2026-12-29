@@ -5,9 +5,9 @@ import {generateOpenFoamCaseBundle,buildConformalInternalFlowSurface} from "@g3d
 import type {OpenFoamCaseSpec} from "@g3d/core-contracts";
 it("exports exact bounded laminar controls for independent v2512 replay",()=>{
  const out=process.env.CA_FVM_OUTPUT;
- for(const kind of ["couette","poiseuille"] as const) for(const ny of [16,32]){
+ for(const kind of ["couette","poiseuille"] as const) for(const ny of [16,32,48]){
   const caseName=`plane_${kind}_${ny}`;
-  const spec:OpenFoamCaseSpec={caseName,domainMode:"laminar_channel",channelKind:kind,channelLengthM:2,channelGapM:.1,channelNx:40,channelNy:ny,solver:"simpleFoam",turbulence:"laminar",inletVelocityMs:[.1,0,0],kinematicViscosityM2s:.001,fluidDensityKgM3:1000,maxIterations:400};
+  const spec:OpenFoamCaseSpec={caseName,domainMode:"laminar_channel",channelKind:kind,channelLengthM:2,channelGapM:.1,channelNx:40,channelNy:ny,solver:"simpleFoam",turbulence:"laminar",inletVelocityMs:[.1,0,0],kinematicViscosityM2s:.001,fluidDensityKgM3:1000,maxIterations:2000};
   const bundle=generateOpenFoamCaseBundle(spec);expect(bundle.cellEstimate).toBe(40*ny);
   if(out) for(const f of bundle.files){const p=resolve(out,caseName,f.path);mkdirSync(dirname(p),{recursive:true});writeFileSync(p,f.content);}
  }

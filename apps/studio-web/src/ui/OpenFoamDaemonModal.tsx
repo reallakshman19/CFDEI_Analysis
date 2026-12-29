@@ -275,6 +275,7 @@ export function OpenFoamDaemonModal({
                   <option value="internal_pipe_bend">Internal 90° Pipe Bend (FIT / Slug)</option>
                   <option value="internal_deadleg_tee">Internal Closed Dead-Leg Tee (FIP)</option>
                 </select></label>
+              {(domainMode==="internal_pipe_bend"||domainMode==="internal_deadleg_tee")&&<p role="status" className="text-amber-300">Conformal fluid boundary is a geometry candidate; CAD-domain flow and self-intersection qualification require separate checkMesh / actual FVM evidence.</p>}
               {domainMode==="laminar_channel"&&<><label>Channel benchmark<select aria-label="Channel benchmark" value={channel.kind} onChange={e=>setChannel({...channel,kind:e.target.value as "poiseuille"|"couette"})}><option value="poiseuille">Plane Poiseuille</option><option value="couette">Plane Couette</option></select></label>{([["Channel length (m)","lengthM"],["Channel gap (m)","gapM"],["Channel Nx","nx"],["Channel Ny","ny"]] as const).map(([label,key])=><label key={key}>{label}<input aria-label={label} type="number" step="any" value={channel[key]} onChange={e=>setChannel({...channel,[key]:Number(e.target.value)})} className="w-full bg-slate-950 px-2 py-1"/></label>)}</>}
               {(domainMode === "internal_pipe_bend" || domainMode === "internal_deadleg_tee") && (
                 <label className="space-y-0.5"><span className="text-slate-400">Pipe ID (mm)</span>
