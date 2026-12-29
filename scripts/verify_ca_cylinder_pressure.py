@@ -32,12 +32,12 @@ for case in sorted(root.glob("cylinder_*")):
         if len(a)==4 and a[0].isdigit():
             try:disp[int(a[0])]=[float(v.replace("D","E")) for v in a[1:]]
             except ValueError:pass
-        if len(a)==8 and a[0].isdigit() and a[1].isdigit():
+        if (len(a)==8 or (len(a)==9 and a[8].startswith("_shell_"))) and a[0].isdigit() and a[1].isdigit():
             try:
-                s=[float(v.replace("D","E")) for v in a[2:]]
+                s=[float(v.replace("D","E")) for v in a[2:8]]
                 stress.append(s)
             except ValueError:pass
-    assert len(disp)==len(ns) and stress,(case.name,len(disp),len(ns),len(stress))
+    assert len(disp)==len(ns) and len(stress)==8*len(es),(case.name,len(disp),len(ns),len(stress))
     def radial(i,u):
         x,y,_=pos[i];return (x*u[0]+y*u[1])/r
     middle=range(2*nc+1,3*nc+1)

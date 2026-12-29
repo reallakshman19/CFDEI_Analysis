@@ -129,6 +129,19 @@ try{
  evidence.uniformCylinderPsd=psdReceipt;await shot("uniform-cylinder-pressure-psd");
  await uniform.getByLabel("Uniform one-sided PSD (Pa²/Hz)",{exact:true}).fill("500");
  await uniform.getByText(/Result stale/).waitFor();await aiv.getByRole("button",{name:"Close",exact:true}).click();
+
+ await page.getByRole("button",{name:/^SBC \/ TW/}).first().click();
+ const appModal=page.getByRole("dialog",{name:/M1 SBC Harmonic/});await appModal.waitFor();
+ const appendage=appModal.getByRole("region",{name:"Uniform local appendage FE"});
+ for(const [label,value] of [["Reviewed appendage source","Synthetic closed-form uniform cantilever"],["Unsupported length (m)","0.6"],["Uniform OD (mm)","30"],["Bore ID (mm; 0 = solid)","10"],["Young modulus (Pa)","193000000000"],["Metal density (kg/m³)","8000"],["Contained fluid density (kg/m³)","1000"],["External fluid density (kg/m³)","1000"],["Reviewed external added mass coefficient","1"],["Tip mass (kg)","2"],["Signed uniform force (N/m)","100"],["Mesh elements","16"]])await appendage.getByLabel(label,{exact:true}).fill(value);
+ await appendage.getByRole("button",{name:"Solve reviewed appendage FE"}).click();await appendage.getByText("COMPUTED_NOT_QUALIFIED",{exact:true}).waitFor();
+ const appEv=page.waitForEvent("download");await appendage.getByRole("link",{name:"Download appendage FE receipt"}).click();const appDownload=await appEv;
+ const appReceipt=JSON.parse(await readFile(await appDownload.path(),"utf8"));
+ assert(Math.abs(appReceipt.wetFrequencyHz/30.70068899274014-1)<0.001);assert(Math.abs(appReceipt.signedRootMomentNm-18)<1e-5);
+ evidence.appendageFe=appReceipt;await shot("local-appendage-wet-fe");
+ await appendage.getByRole("button",{name:"Load synthetic uniform benchmark"}).click();await appendage.getByRole("button",{name:"Solve reviewed appendage FE"}).click();await appendage.getByText("COMPUTED_NOT_QUALIFIED",{exact:true}).waitFor();
+ await appendage.getByLabel("Signed uniform force (N/m)",{exact:true}).fill("-100");await appendage.getByText(/Result stale/).waitFor();
+ await appModal.getByRole("button",{name:"Close",exact:true}).click();
  evidence.workers=workers;assert.equal(errors.length,0,errors);
 }catch(err){
  evidence.error=String(err);evidence.visibleText=(await page.locator("body").innerText()).slice(-30000);await shot("adopt-held");throw err;
