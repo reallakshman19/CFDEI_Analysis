@@ -326,7 +326,7 @@ export function PipeStressModal({ open, pipeStressPort, savedSpec, unitSystem = 
                 {shown.caseResults?.length ? <PipeStressCaseTable spec={activeSpec} cases={shown.caseResults} stresses={shown.elementStresses}/> : null}
                 {!shown.referenceCase&&<B313UtilizationChart elements={shown.elementStresses} />}
                 {shown.modalStatus?<div role="status" className="text-amber-200">{shown.modalStatus}</div>:<ColdVsHotModesSvg coldHz={shown.coldModesHz} hotHz={shown.hotOperatingModesHz} />}
-                {activeSpec.reviewedSource&&<StraightPipeHarmonicPanel spec={activeSpec}/>}
+                {activeSpec.reviewedSource&&<StraightPipeHarmonicPanel spec={activeSpec} port={pipeStressPort}/>}
                 {!shown.referenceCase&&nozzleEval && (
                   <div className={`rounded border p-2 font-mono text-[10px] ${nozzleEval.passes ? "border-emerald-800 bg-emerald-950/30 text-emerald-200" : "border-rose-800 bg-rose-950/40 text-rose-200"}`}>
                     <div className="mb-1 flex items-center justify-between gap-2">

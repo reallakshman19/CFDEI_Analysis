@@ -1,8 +1,7 @@
-import type {NonlinearPipeStressSpec,Vec3} from "@g3d/core-contracts";
+import type {NonlinearPipeStressSpec,Vec3,StraightPipeHarmonicLoad,StraightPipeHarmonicSettings,StraightPipeHarmonicResult} from "@g3d/core-contracts";
 
 type Complex={re:number;im:number};
-export interface StraightPipeHarmonicLoad {nodeId:string;frequencyHz:number;peakForceRealN:Vec3;peakForceImagN:Vec3;evidenceRef:string;}
-export interface StraightPipeHarmonicSettings {meshElements:number;lossFactor:number;massModel:"AXIAL_METAL_ONLY_TRANSVERSE_ENTRAINED_CONTENTS";}
+export type {StraightPipeHarmonicLoad,StraightPipeHarmonicSettings} from "@g3d/core-contracts";
 const dot=(a:Vec3,b:Vec3)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
 const cross=(a:Vec3,b:Vec3):Vec3=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
 const unit=(a:Vec3):Vec3=>{const l=Math.hypot(...a);if(l<=1e-12||!Number.isFinite(l))throw Error("Invalid beam axis");return a.map(x=>x/l) as Vec3;};
@@ -44,7 +43,7 @@ function response(n:number,L:number,EA:number,EI:number,mass:number,omega:number
  * Complex force is a specified coherent zero-to-peak phasor; no pressure prestress, FSI,
  * friction, or fatigue claim. Axial mass is metal only; transverse mass includes explicitly
  * co-moving contained fluid and insulation. Never applies or modifies static OCC loads. */
-export function solveStraightPipeHarmonicCandidate(spec:NonlinearPipeStressSpec,load:StraightPipeHarmonicLoad,settings:StraightPipeHarmonicSettings){
+export function solveStraightPipeHarmonicCandidate(spec:NonlinearPipeStressSpec,load:StraightPipeHarmonicLoad,settings:StraightPipeHarmonicSettings):StraightPipeHarmonicResult{
  if(!spec.reviewedSource||spec.nodesM.length!==2||spec.elements.length!==1||spec.supports.length!==1||spec.supports[0].kind!=="anchor"||spec.reviewedSource.nodeIds.length!==2||new Set(spec.reviewedSource.nodeIds).size!==2||spec.referenceCase||spec.rigidBodies?.length||spec.junctions?.length||spec.kinematicLinks?.length)throw Error("Reviewed straight two-node cantilever with one anchor required");
  const e=spec.elements[0],anchor=spec.supports[0].nodeIndex,tip=1-anchor;
  if(![0,1].includes(anchor)||e.startNode===e.endNode||![e.startNode,e.endNode].includes(anchor)||![e.startNode,e.endNode].includes(tip)||e.fittingKind!=="straight"||e.physicalArc||e.physicalTaper||e.sourceChord||e.pressurePa!==0||e.deltaTempC!==0||e.corrosionAllowanceMm&&e.corrosionAllowanceMm!==0||spec.reviewedSource.nodeIds[tip]!==load.nodeId||!load.evidenceRef.trim())throw Error("Exact free-end identity and explicitly unprestressed straight section required");

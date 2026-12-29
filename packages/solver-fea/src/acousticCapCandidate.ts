@@ -1,14 +1,9 @@
-import type { AcousticNetworkSpec, NonlinearPipeStressSpec, Vec3 } from "@g3d/core-contracts";
+import type { AcousticNetworkSpec, NonlinearPipeStressSpec, Vec3, AcousticPressurePhasorReceipt, ReviewedClosedCapBinding } from "@g3d/core-contracts";
 import { solveBranchedAcousticNetworkTs } from "./acousticNetworkTs";
 
 // Explicit bounded witness only. A closed cap is a physical pressure boundary;
 // an acoustic closed boundary alone does not prove that a real structural cap exists.
-export interface AcousticPressurePhasorReceipt {
- sourceKey:string;
- frequencyHz:number;
- nodes:readonly { nodeId:string; peakPressureRealPa:number; peakPressureImagPa:number }[];
-}
-export interface ReviewedClosedCapBinding {nodeId:string;memberId:string;evidenceRef:string;physicalClosedCap:true;}
+export type {AcousticPressurePhasorReceipt,ReviewedClosedCapBinding} from "@g3d/core-contracts";
 const finite=(n:number)=>Number.isFinite(n);
 const dist=(a:Vec3,b:Vec3)=>Math.hypot(a[0]-b[0],a[1]-b[1],a[2]-b[2]);
 export function solveAcousticPhasorAtFrequencyTs(spec:AcousticNetworkSpec,frequencyHz:number):AcousticPressurePhasorReceipt {
