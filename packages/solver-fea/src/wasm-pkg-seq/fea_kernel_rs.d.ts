@@ -116,6 +116,8 @@ export function run_physical_pipe_member_candidate_wasm(config_js: any): any;
 
 export function run_pipe_beam_modal_wasm(config_js: any): any;
 
+export function run_pipe_exact_constraint_candidate_wasm(config_js: any): any;
+
 export function run_pipe_shoe_liftoff_wasm(config_js: any): any;
 
 export function run_psd_fatigue_wasm(config_js: any): any;
@@ -171,6 +173,7 @@ export interface InitOutput {
     readonly run_nonlinear_pipe_stress_wasm: (a: any) => [number, number, number];
     readonly run_physical_pipe_member_candidate_wasm: (a: any) => [number, number, number];
     readonly run_pipe_beam_modal_wasm: (a: any) => [number, number, number];
+    readonly run_pipe_exact_constraint_candidate_wasm: (a: any) => [number, number, number];
     readonly run_pipe_shoe_liftoff_wasm: (a: any) => [number, number, number];
     readonly run_psd_fatigue_wasm: (a: any) => [number, number, number];
     readonly run_shell_modal_band_wasm: (a: any) => [number, number, number];

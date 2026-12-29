@@ -730,6 +730,18 @@ export function run_pipe_beam_modal_wasm(config_js) {
  * @param {any} config_js
  * @returns {any}
  */
+export function run_pipe_exact_constraint_candidate_wasm(config_js) {
+    const ret = wasm.run_pipe_exact_constraint_candidate_wasm(config_js);
+    if (ret[2]) {
+        throw takeFromExternrefTable0(ret[1]);
+    }
+    return takeFromExternrefTable0(ret[0]);
+}
+
+/**
+ * @param {any} config_js
+ * @returns {any}
+ */
 export function run_pipe_shoe_liftoff_wasm(config_js) {
     const ret = wasm.run_pipe_shoe_liftoff_wasm(config_js);
     if (ret[2]) {

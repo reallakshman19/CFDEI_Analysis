@@ -79,7 +79,7 @@ try {
   assert(await panel.getByText(/outside the member graph/).count()===8);
   if(process.env.SCREENSHOT_DIR) await page.screenshot({path:resolve(process.env.SCREENSHOT_DIR,"wt01-source-hold.png")});
   const simple={id:"reviewed-cantilever",name:"Reviewed cantilever",nodes:[{id:"source-A",label:"Anchor",positionM:[0,0,0],kind:"anchor",supports:[{id:"A1",family:"ANCHOR"}]},{id:"source-B",label:"Tip",positionM:[8,0,0],kind:"free"}],segments:[{id:"pipe-source-stable",label:"8 m pipe",startNodeId:"source-A",endNodeId:"source-B",npsLabel:"8",schedule:"40",outerDiameterMm:219.1,wallThicknessMm:8.18,fluidPhase:"gas",fluidDensityKgM3:25,fluidVelocityMs:20,speedOfSoundMs:420,operatingPressurePa:1e6,supportClass:"medium"}]};
-  await page.locator('input[type=file][accept=".json"]').setInputFiles({name:"reviewed.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify(simple))});
+  await page.getByLabel("Import piping network JSON").setInputFiles({name:"reviewed.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify(simple))});
   await page.getByText(/Nodes: 2 · Segs: 1/).waitFor({timeout:30000});
   if(!await panel.isVisible()) await exp.click();
   await panel.getByText("Reviewed material / allowable basis",{exact:true}).click();
@@ -112,7 +112,7 @@ try {
   if(process.env.SCREENSHOT_DIR) await page.screenshot({path:resolve(process.env.SCREENSHOT_DIR,"reviewed-cantilever-rust.png")});
   await dialog.getByRole("button",{name:"Close",exact:true}).click();
   const body={...simple,id:"reviewed-body",name:"Reviewed rigid body",nodes:[simple.nodes[0],{...simple.nodes[1],positionM:[2,0,0],label:"Pipe end"},{id:"source-C",label:"Valve end",kind:"valve",positionM:[3,0,1]}],segments:[{...simple.segments[0],label:"2 m pipe"},{...simple.segments[0],id:"valve-source-stable",label:"Eccentric valve",startNodeId:"source-B",endNodeId:"source-C",componentClass:"VALVE",operatingPressurePa:0}]};
-  await page.locator('input[type=file][accept=".json"]').setInputFiles({name:"reviewed-body.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify(body))});
+  await page.getByLabel("Import piping network JSON").setInputFiles({name:"reviewed-body.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify(body))});
   await page.getByText(/Nodes: 3 · Segs: 2/).waitFor({timeout:30000});
   if(!await panel.isVisible())await exp.click();
   await panel.getByText(/Review physical two-port fittings/).click();
@@ -145,7 +145,7 @@ try {
   const rfile=await rdl;const rcsv=await readFile(await rfile.path(),"utf8");assert(rcsv.includes("valve-source-stable"));assert(rcsv.includes("Gravity about start"));assert(rcsv.includes("294.199"));assert(rcsv.includes("-176.519"));
   if(process.env.SCREENSHOT_DIR)await page.screenshot({path:resolve(process.env.SCREENSHOT_DIR,"reviewed-body-rust.png")});
   await dialog.getByRole("button",{name:"Close",exact:true}).click();
-  await page.locator('input[type=file][accept=".json"]').setInputFiles(resolve("apps/studio-web/tests/fixtures/pipe-stress/authored-tee-control.json"));
+  await page.getByLabel("Import piping network JSON").setInputFiles(resolve("apps/studio-web/tests/fixtures/pipe-stress/authored-tee-control.json"));
   await page.getByText(/Nodes: 4 · Segs: 3/).waitFor({timeout:30000});
   if(!await panel.isVisible())await exp.click();
   await panel.getByText(/TopoFix · exact physical tee branches/).click();
@@ -174,7 +174,7 @@ try {
   const jf=await jdl;const jc=await readFile(await jf.path(),"utf8");assert(jc.includes("tee-projection:T"));assert(jc.includes("Independent provided spring law"));assert(jc.includes("-157.646"));
   if(process.env.SCREENSHOT_DIR)await page.screenshot({path:resolve(process.env.SCREENSHOT_DIR,"reviewed-tee-junction-rust.png")});
   await dialog.getByRole("button",{name:"Close",exact:true}).click();
-  await page.locator('input[type=file][accept=".json"]').setInputFiles(resolve("apps/studio-web/tests/fixtures/pipe-stress/authored-outlet-control.json"));
+  await page.getByLabel("Import piping network JSON").setInputFiles(resolve("apps/studio-web/tests/fixtures/pipe-stress/authored-outlet-control.json"));
   await page.getByText(/Nodes: 6 · Segs: 4/).waitFor({timeout:30000});
   if(!await panel.isVisible())await exp.click();
   await panel.getByText(/TopoFix · explicit OLET host stations/).click();
@@ -205,7 +205,7 @@ try {
   if(process.env.SCREENSHOT_DIR)await page.screenshot({path:resolve(process.env.SCREENSHOT_DIR,"reviewed-olet-junction-rust.png")});
   await dialog.getByRole("button",{name:"Close",exact:true}).click();
   const cold={...simple,id:"cold-reference-control",name:"Named cold reference",nodes:[simple.nodes[0],{...simple.nodes[1],positionM:[2,0,0],supports:[{id:"H1",family:"SPRINGHANGER",axis:"Y",sourceAttrs:{coldLoadN:36,springRateNPerMm:0}}]}],segments:[{...simple.segments[0],label:"2 m cold reference"}]};
-  await page.locator('input[type=file][accept=".json"]').setInputFiles({name:"cold-reference.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify(cold))});
+  await page.getByLabel("Import piping network JSON").setInputFiles({name:"cold-reference.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify(cold))});
   await page.getByText(/Nodes: 2 · Segs: 1/).waitFor({timeout:30000});
   if(!await panel.isVisible())await exp.click();
   await panel.getByText("Named mechanical reference case (optional)",{exact:true}).click();
@@ -237,7 +237,7 @@ try {
   const cdl=page.waitForEvent("download");await dialog.getByRole("button",{name:"Export CSV"}).click();const cf=await cdl;const cc=await readFile(await cf.path(),"utf8");assert(cc.includes("W+H-control"));assert(cc.includes("798.528"));assert(!cc.includes("OPE"));
   if(process.env.SCREENSHOT_DIR)await page.screenshot({path:resolve(process.env.SCREENSHOT_DIR,"reviewed-cold-WH-reference.png")});
   await dialog.getByRole("button",{name:"Close",exact:true}).click();
-  await page.locator('input[type=file][accept=".json"]').setInputFiles(resolve("apps/studio-web/tests/fixtures/pipe-stress/authored-unanchored-control.json"));
+  await page.getByLabel("Import piping network JSON").setInputFiles(resolve("apps/studio-web/tests/fixtures/pipe-stress/authored-unanchored-control.json"));
   await page.getByText(/Nodes: 3 · Segs: 3/).waitFor({timeout:30000});if(!await panel.isVisible())await exp.click();
   await panel.getByRole("checkbox",{name:/Explicit active-restraint stability review/}).check();
   await panel.getByText("Reviewed material / allowable basis",{exact:true}).click();
@@ -259,7 +259,7 @@ try {
   const sumY=sc.split("\n").slice(1).reduce((sum,row)=>sum+Number(row.split(",")[5].replaceAll('"','')),0);assert(Math.abs(sumY-7850*Math.PI/4*(.2191**2-(.2191-2*.00818)**2)*9.80665*(4+Math.sqrt(8)))<1e-3);
   if(process.env.SCREENSHOT_DIR)await page.screenshot({path:resolve(process.env.SCREENSHOT_DIR,"reviewed-no-anchor-stability.png")});
   await dialog.getByRole("button",{name:"Close",exact:true}).click();
-  await page.locator('input[type=file][accept=".json"]').setInputFiles(resolve("apps/studio-web/tests/fixtures/pipe-stress/authored-cii-restraint-control.json"));
+  await page.getByLabel("Import piping network JSON").setInputFiles(resolve("apps/studio-web/tests/fixtures/pipe-stress/authored-cii-restraint-control.json"));
   await page.getByText(/Nodes: 2 · Segs: 1/).waitFor({timeout:30000});if(!await panel.isVisible())await exp.click();
   await panel.getByText(/CII restraint source review/).click();
   await panel.getByRole("button",{name:"Select eligible CII rows"}).click();
@@ -283,7 +283,7 @@ try {
   const ciiDl=page.waitForEvent("download");await dialog.getByRole("button",{name:"Export CSV"}).click();const ciiFile=await ciiDl;const ciiCsv=await readFile(await ciiFile.path(),"utf8");assert(ciiCsv.includes('"R1"'));assert(ciiCsv.includes('"R2"'));
   if(process.env.SCREENSHOT_DIR)await page.screenshot({path:resolve(process.env.SCREENSHOT_DIR,"reviewed-cii-source-restraints.png")});
   await dialog.getByRole("button",{name:"Close",exact:true}).click();
-  await page.locator('input[type=file][accept=".json"]').setInputFiles(resolve("apps/studio-web/tests/fixtures/pipe-stress/authored-cii-identity-control.json"));
+  await page.getByLabel("Import piping network JSON").setInputFiles(resolve("apps/studio-web/tests/fixtures/pipe-stress/authored-cii-identity-control.json"));
   await page.getByText(/Nodes: 3 · Segs: 2/).waitFor({timeout:30000});if(!await panel.isVisible())await exp.click();
   await panel.getByText(/TopoFix · CII source station identity/).click();
   await panel.getByRole("button",{name:"Select eligible CII identities"}).click();
@@ -301,7 +301,7 @@ try {
   await panel.getByRole("button",{name:"Transfer reviewed model to solver"}).click();await dialog.getByText(/Candidate ratios within limits/).waitFor({timeout:30000});await dialog.getByRole("button",{name:/Verify Full Nonlinear System in Rust WASM/}).click();await dialog.getByText(/· Rust WASM/).waitFor({timeout:60000});
   if(process.env.SCREENSHOT_DIR)await page.screenshot({path:resolve(process.env.SCREENSHOT_DIR,"reviewed-cii-identity-rust.png")});
   await dialog.getByRole("button",{name:"Close",exact:true}).click();
-  await page.locator('input[type=file][accept=".json"]').setInputFiles(resolve("apps/studio-web/tests/fixtures/pipe-stress/authored-cii-rigid-control.json"));
+  await page.getByLabel("Import piping network JSON").setInputFiles(resolve("apps/studio-web/tests/fixtures/pipe-stress/authored-cii-rigid-control.json"));
   if(!await panel.isVisible())await exp.click();await panel.getByText(/Review physical two-port fittings/).waitFor({timeout:30000});
   await panel.getByText("Named mechanical reference case (optional)",{exact:true}).click();
   await panel.getByLabel("Reference formula").selectOption("W");await panel.getByLabel("Reference case identifier").fill("W-CONTROL");
@@ -326,7 +326,7 @@ try {
   if(process.env.SCREENSHOT_DIR)await page.screenshot({path:resolve(process.env.SCREENSHOT_DIR,"reviewed-cii-rigid-reference-rust.png")});
   await dialog.getByRole("button",{name:"Close",exact:true}).click();
   const materialRequests=[];page.on("request",r=>{if(r.url().includes("/materials/b313-code-3.json"))materialRequests.push(r.url());});
-  await page.locator('input[type=file][accept=".json"]').setInputFiles(resolve("apps/studio-web/tests/fixtures/pipe-stress/authored-cii-material-control.json"));if(!await panel.isVisible())await exp.click();
+  await page.getByLabel("Import piping network JSON").setInputFiles(resolve("apps/studio-web/tests/fixtures/pipe-stress/authored-cii-material-control.json"));if(!await panel.isVisible())await exp.click();
   await panel.getByText(/Source material library · explicit cold reference/).waitFor({timeout:30000});assert.equal(materialRequests.length,0);
   await panel.getByText("Named mechanical reference case (optional)",{exact:true}).click();
   await panel.getByLabel("Reference formula").selectOption("W");await panel.getByLabel("Reference case identifier").fill("W-MAT");await panel.getByLabel("Reference authority").selectOption("OWNER_BENCHMARK_REFERENCE");await panel.getByLabel("Reference case evidence").fill("Fabricated independent mixed material source reference");await panel.getByRole("checkbox",{name:/Verified this exact formula/}).check();

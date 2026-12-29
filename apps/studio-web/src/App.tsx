@@ -415,7 +415,7 @@ export function App({
       <input ref={pcfInputRef} type="file" accept=".pcf" className="hidden" onChange={(e) => { void handleImportFiles(e.target.files); e.target.value = ""; }} />
       <input ref={eitInputRef} type="file" accept=".eit" className="hidden" onChange={(e) => { void handleImportFiles(e.target.files); e.target.value = ""; }} />
       <input ref={uxmlInputRef} type="file" accept=".uxml,.xml" className="hidden" onChange={(e) => { void handleImportFiles(e.target.files); e.target.value = ""; }} />
-      <input ref={jsonNetInputRef} type="file" accept=".json" className="hidden" onChange={(e) => { void handleImportFiles(e.target.files); e.target.value = ""; }} />
+      <input ref={jsonNetInputRef} aria-label="Import piping network JSON" type="file" accept=".json" className="hidden" onChange={(e) => { void handleImportFiles(e.target.files); e.target.value = ""; }} />
       {Object.values(modals).some(Boolean) && (<Suspense fallback={null}><StudioEngineeringModals
         flags={modals} doc={doc} seedFoamSpec={cfdSeed} study={study} activeMesh={activeMesh}
         activeCadMesh={modals.openFoamDaemon ? (viewportRef.current?.getActiveCadMesh(primaryNodeId) ?? null) : null}
