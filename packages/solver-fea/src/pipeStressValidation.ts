@@ -29,12 +29,14 @@ export function validatePipeStressSpec(s: NonlinearPipeStressSpec): void {
     ids.add(e.id);
     if (!idx(e.startNode) || !idx(e.endNode) || e.startNode === e.endNode) fail("invalid member endpoints: " + e.id);
     if (Math.hypot(...s.nodesM[e.startNode].map((x, i) => x - s.nodesM[e.endNode][i])) < 1e-6) fail("zero length: " + e.id);
+    if(e.sourceChord){const c=e.sourceChord,L=Math.hypot(...s.nodesM[e.startNode].map((x,i)=>x-s.nodesM[e.endNode][i]));if(s.referenceCase?.beamTheory!=="EULER_BERNOULLI_SOURCE_REFERENCE"||e.fittingKind!=="straight"||e.physicalArc||e.physicalTaper||!c.sourceMemberId||!nonneg(c.startStationM)||!pos(c.endStationM)||!pos(c.physicalLengthM)||Math.abs(c.endStationM-c.startStationM-c.physicalLengthM)>1e-8*Math.max(1,c.physicalLengthM)||c.physicalLengthM<L*(1-1e-7)||c.physicalLengthM>L*1.01)fail("invalid reviewed source chord: "+e.id);}
     if(e.fittingKind==="reducer"&&!e.physicalTaper)fail("reducer requires explicit physical taper: "+e.id);
     if(e.physicalTaper){const t=e.physicalTaper;if(e.physicalArc||e.fittingKind!=="reducer"||t.concentric!==true||!pos(t.endOuterDiameterMm)||!pos(t.endWallThicknessMm)||2*t.endWallThicknessMm>=t.endOuterDiameterMm||(e.corrosionAllowanceMm??0)>=t.endWallThicknessMm||!pos(t.sifInPlane)||!pos(t.sifOutOfPlane))fail("invalid explicit concentric taper: "+e.id);
+      if(t.endInsulationMassKgM!==undefined&&(!nonneg(t.endInsulationMassKgM)||s.referenceCase?.beamTheory!=="EULER_BERNOULLI_SOURCE_REFERENCE"))fail("unqualified source taper insulation: "+e.id);
       if(e.pressurePa!==0)fail("pressure thrust ownership not qualified for taper.");
       if(s.seismicAccelG?.some(x=>x!==0))fail("physical taper inertia loading not yet qualified.");
     }
-    if(e.physicalArc){const a=e.physicalArc;
+    if(e.physicalArc){if(s.referenceCase?.beamTheory==="EULER_BERNOULLI_SOURCE_REFERENCE")fail("source chord reference requires reviewed chord mesh, not native arc");const a=e.physicalArc;
       if(e.fittingKind!=="welding_elbow"||!v3(a.centerM)||!v3(a.normal)||!n(a.sweepRad)||Math.abs(a.sweepRad)<1e-9||Math.abs(a.sweepRad)>Math.PI+1e-8||![a.inPlaneFlexibility,a.outOfPlaneFlexibility,a.torsionFlexibility,a.sifInPlane,a.sifOutOfPlane].every(pos))fail("invalid explicit physical arc: "+e.id);
       if(s.seismicAccelG?.some(x=>x!==0))fail("physical arc inertia loading not yet qualified.");
     }

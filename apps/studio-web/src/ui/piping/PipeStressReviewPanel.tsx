@@ -22,7 +22,7 @@ export function PipeStressReviewPanel({ network, onTransfer, onSelect }: Props) 
   const [exactNormalProfile,setExactNormalProfile]=useState(false);
   const [identitySelected,setIdentitySelected]=useState<string[]>([]),[identityPreview,setIdentityPreview]=useState<string[]|null>(null),[identityApplied,setIdentityApplied]=useState<string[]>([]);
   const [selectedCiiSupports,setSelectedCiiSupports]=useState<string[]>([]),[reviewZeroCiiGap,setReviewZeroCiiGap]=useState(false);
-  const [refFormula,setRefFormula]=useState(""),[refAuthority,setRefAuthority]=useState(""),[refId,setRefId]=useState(""),[refEvidence,setRefEvidence]=useState(""),[refVerified,setRefVerified]=useState(false),[refFractions,setRefFractions]=useState("");
+  const [refFormula,setRefFormula]=useState(""),[refAuthority,setRefAuthority]=useState(""),[refId,setRefId]=useState(""),[refEvidence,setRefEvidence]=useState(""),[refVerified,setRefVerified]=useState(false),[refFractions,setRefFractions]=useState(""),[sourceBeam,setSourceBeam]=useState(false);
   const [selectedTwoPorts,setSelectedTwoPorts]=useState<string[]>([]),[zeroStrainReviewed,setZeroStrainReviewed]=useState<string[]>([]);
   const [accepted, setAccepted] = useState(false);
   const [arcSelected,setArcSelected]=useState<string[]>([]),[arcPreview,setArcPreview]=useState<string[]|null>(null),[arcApplied,setArcApplied]=useState<string[]>([]);
@@ -71,7 +71,7 @@ export function PipeStressReviewPanel({ network, onTransfer, onSelect }: Props) 
     else if (kind === "spring_hanger") supportsByRecord[k] = {kind:"spring_hanger",nodeIndex,coldLoadN:val(k+":cold"),springRateNm:val(k+":rate")};
   }
   const arcFactorsByComponent=Object.fromEntries(arcWorking.applied.map(p=>[p.geometry.componentId,Object.fromEntries(arcFactorKeys.map(k=>[k,val(p.id+":"+k)]))])) as PipeStressReviewInput["arcFactorsByComponent"];
-  const referenceCase=refFormula?{id:refId,formula:refFormula,authority:refAuthority,evidenceRef:refEvidence,verified:refVerified,...(refFractions.trim()?{loadFractions:refFractions.split(",").map(x=>x.trim()?Number(x):NaN)}:{})} as PipeStressReferenceCase:undefined;
+  const referenceCase=refFormula?{id:refId,formula:refFormula,authority:refAuthority,evidenceRef:refEvidence,verified:refVerified,...(sourceBeam?{beamTheory:"EULER_BERNOULLI_SOURCE_REFERENCE" as const}:{}),...(refFractions.trim()?{loadFractions:refFractions.split(",").map(x=>x.trim()?Number(x):NaN)}:{})} as PipeStressReferenceCase:undefined;
   const coldReference=validPipeStressReferenceCase(referenceCase);
   const twoPorts=useMemo(()=>reviewTwoPortFittings(outletWorking.network,coldReference),[outletWorking.network,coldReference]);
   const ciiRigidOptions=twoPorts.filter(p=>p.geometryEligible&&p.ciiRigid);
@@ -94,6 +94,7 @@ export function PipeStressReviewPanel({ network, onTransfer, onSelect }: Props) 
       <p>Default remains existing SUS/OPE/OCC workflow. A reviewed W or W+H reference deliberately omits pressure, thermal, occasional and seismic actions, retains original entered source P/ΔT, and is not a code check. W excludes H preload; W+H includes reviewed hanger preload.</p>
       <label>Reference formula <select aria-label="Reference formula" value={refFormula} onChange={e=>{setRefFormula(e.target.value);setRefVerified(false);setAccepted(false);}}><option value="">Existing cases (unchanged)</option><option value="W">W</option><option value="W+H">W+H</option></select></label>
       {!!refFormula&&<>
+        <label className="block"><input type="checkbox" aria-label="Source Euler-Bernoulli reference" checked={sourceBeam} onChange={e=>{setSourceBeam(e.target.checked);setRefVerified(false);setAccepted(false);}}/> Source Euler–Bernoulli cold beam reference (nominal stress only; reviewed chord mesh required for bends)</label>
         <label>Case identifier<input className="block bg-slate-950 border border-slate-600 p-1" aria-label="Reference case identifier" value={refId} onChange={e=>{setRefId(e.target.value);setRefVerified(false);setAccepted(false);}} /></label>
         <label>Authority <select aria-label="Reference authority" value={refAuthority} onChange={e=>{setRefAuthority(e.target.value);setRefVerified(false);setAccepted(false);}}><option value="">Select explicitly</option><option value="OWNER_BENCHMARK_REFERENCE">Owner-defined benchmark reference</option><option value="CAESAR_REPORTED_CASE">Verified CAESAR case report</option></select></label>
         <label>Source reference<input className="block bg-slate-950 border border-slate-600 p-1" aria-label="Reference case evidence" value={refEvidence} onChange={e=>{setRefEvidence(e.target.value);setRefVerified(false);setAccepted(false);}} /></label>

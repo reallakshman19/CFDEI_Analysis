@@ -26,7 +26,9 @@ pub enum PipeFittingKind {
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct PipePhysicalArc {pub center_m:[f64;3],pub normal:[f64;3],pub sweep_rad:f64,pub in_plane_flexibility:f64,pub out_of_plane_flexibility:f64,pub torsion_flexibility:f64,pub sif_in_plane:f64,pub sif_out_of_plane:f64}
 #[derive(Debug, Clone, Deserialize, Serialize)]
-pub struct PipePhysicalTaper{pub end_outer_diameter_mm:f64,pub end_wall_thickness_mm:f64,pub concentric:bool,pub sif_in_plane:f64,pub sif_out_of_plane:f64}
+pub struct PipePhysicalTaper{pub end_outer_diameter_mm:f64,pub end_wall_thickness_mm:f64,pub concentric:bool,pub sif_in_plane:f64,pub sif_out_of_plane:f64,#[serde(default)]pub end_insulation_mass_kg_m:Option<f64>}
+#[derive(Debug, Clone, Deserialize, Serialize)]
+pub struct PipeSourceChord{pub source_member_id:String,pub start_station_m:f64,pub end_station_m:f64,pub physical_length_m:f64}
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct PipeStressElementSpec {
     pub id: String,
@@ -45,6 +47,7 @@ pub struct PipeStressElementSpec {
     #[serde(default)]
     pub physical_arc: Option<PipePhysicalArc>,
     #[serde(default)]pub physical_taper:Option<PipePhysicalTaper>,
+    #[serde(default)]pub source_chord:Option<PipeSourceChord>,
     /// Reinforcing pad thickness t_e (mm) for ReinforcedTee
     #[serde(default)]
     pub pad_thickness_mm: Option<f64>,
@@ -118,7 +121,7 @@ pub struct OccasionalNodalForce {
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct PipeStressMaterialSpec {pub youngs_modulus_pa:f64,pub poissons_ratio:f64,pub metal_density_kg_m3:f64,pub thermal_alpha_per_k:f64,pub allowable_sc_pa:f64,pub allowable_sh_pa:f64}
 #[derive(Debug,Clone,Deserialize,Serialize)]
-pub struct PipeStressReferenceCase{pub id:String,pub formula:String,pub authority:String,pub evidence_ref:String,pub verified:bool,#[serde(default,skip_serializing_if="Option::is_none")]pub load_fractions:Option<Vec<f64>>}
+pub struct PipeStressReferenceCase{pub id:String,pub formula:String,pub authority:String,pub evidence_ref:String,pub verified:bool,#[serde(default,skip_serializing_if="Option::is_none")]pub load_fractions:Option<Vec<f64>>,#[serde(default,skip_serializing_if="Option::is_none")]pub beam_theory:Option<String>}
 #[derive(Debug,Clone,Deserialize,Serialize)]
 pub struct PipeStressKinematicLinkSpec{pub id:String,pub start_node:usize,pub end_node:usize,pub evidence_ref:String}
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -495,7 +498,7 @@ fn build_prepared_elem(
     let ea = e_mod * a_metal;
     let gj = g_mod * j_tors;
     let kappa = hollow_pipe_kappa(ri, ro, nu);
-    let phi = (12.0 * ei) / (kappa * g_mod * a_metal * len * len).max(1e-18);
+    let phi = if cfg.reference_case.as_ref().and_then(|c|c.beam_theory.as_deref())==Some("EULER_BERNOULLI_SOURCE_REFERENCE"){0.0}else{(12.0 * ei) / (kappa * g_mod * a_metal * len * len).max(1e-18)};
     let den = 1.0 + phi;
     let l2 = len * len;
     let l3 = l2 * len;
@@ -522,10 +525,10 @@ fn build_prepared_elem(
     kl[10][2] = -c6; kl[10][4] = c2;  kl[10][8] = c6;   kl[10][10] = c4;
 
     // Consistent mass matrix (metal + fluid + insulation)
-    let m_per_m = density * a_metal + el.fluid_density_kg_m3 * a_fluid + el.insulation_mass_kg_m.unwrap_or(0.0).max(0.0);
+    let m_per_m = (density * a_metal + el.fluid_density_kg_m3 * a_fluid + el.insulation_mass_kg_m.unwrap_or(0.0).max(0.0))*el.source_chord.as_ref().map_or(1.,|c|c.physical_length_m/len);
     let tot_m = m_per_m * len;
     let cm = tot_m / 420.0;
-    let mt = density * j_tors * len;
+    let mt = density * j_tors * el.source_chord.as_ref().map_or(len,|c|c.physical_length_m);
     let mut ml = [[0.0f64; 12]; 12];
     ml[0][0] = tot_m / 3.0; ml[0][6] = tot_m / 6.0; ml[6][0] = tot_m / 6.0; ml[6][6] = tot_m / 3.0;
     ml[3][3] = mt / 3.0;    ml[3][9] = mt / 6.0;    ml[9][3] = mt / 6.0;    ml[9][9] = mt / 3.0;
@@ -557,7 +560,7 @@ fn build_prepared_elem(
     // Pressure axial Bourdon/Poisson elongation force: F_p = P * A_i * (1 - 2*nu)
     let f_p_ax = el.pressure_pa * a_fluid * (1.0 - 2.0 * nu);
     let mut f_press_loc = [-f_p_ax, 0.0, 0.0, 0.0, 0.0, 0.0, f_p_ax, 0.0, 0.0, 0.0, 0.0, 0.0];
-    let mut physical_length=None;let mut taper=None;
+    let mut physical_length=el.source_chord.as_ref().map(|c|c.physical_length_m);let mut taper=None;
     let mut kg=rotate_12x12(&kl,&r3);
     if let Some(a)=&el.physical_arc{
       let config=|q:[f64;3],strain:f64|PhysicalMemberConfig{path:PhysicalPathSpec::Arc{start_m:cfg.nodes_m[el.start_node],end_m:cfg.nodes_m[el.end_node],center_m:a.center_m,normal:a.normal,sweep_rad:a.sweep_rad},od_m:od,wall_m:t_nom,end_od_m:None,end_wall_m:None,youngs_modulus_pa:e_mod,shear_modulus_pa:g_mod,in_plane_flexibility:a.in_plane_flexibility,out_of_plane_flexibility:a.out_of_plane_flexibility,torsion_flexibility:a.torsion_flexibility,uniform_load_n_per_m:q,load_linear_n_per_m:None,load_quadratic_n_per_m:None,uniform_axial_strain:strain};
@@ -569,7 +572,7 @@ fn build_prepared_elem(
       f_grav_loc=to_local_12(&gravity.equivalent_load,&r3);f_therm_loc=to_local_12(&thermal.equivalent_load,&r3);f_press_loc=to_local_12(&press.equivalent_load,&r3);
     }else if let Some(t)=&el.physical_taper{
       let end_od=t.end_outer_diameter_mm/1000.0;let end_wall=t.end_wall_thickness_mm/1000.0;
-      let weight=|x:f64|{let d=od+(end_od-od)*x;let wall=t_nom+(end_wall-t_nom)*x;let ri=d/2.0-wall;-G_ACCEL*(density*PI*((d/2.0).powi(2)-ri.powi(2))+el.fluid_density_kg_m3*PI*ri.powi(2)+el.insulation_mass_kg_m.unwrap_or(0.0))};
+      let weight=|x:f64|{let d=od+(end_od-od)*x;let wall=t_nom+(end_wall-t_nom)*x;let ri=d/2.0-wall;-G_ACCEL*(density*PI*((d/2.0).powi(2)-ri.powi(2))+el.fluid_density_kg_m3*PI*ri.powi(2)+el.insulation_mass_kg_m.unwrap_or(0.0)+(t.end_insulation_mass_kg_m.unwrap_or(el.insulation_mass_kg_m.unwrap_or(0.))-el.insulation_mass_kg_m.unwrap_or(0.))*x)};
       let q0=weight(0.0);let q_end=weight(1.0);let q2=2.0*(q_end+q0-2.0*weight(0.5));let q1=q_end-q0-q2;
       let config=|q:[f64;3],linear:Option<[f64;3]>,quadratic:Option<[f64;3]>,strain:f64|PhysicalMemberConfig{path:PhysicalPathSpec::Straight{start_m:cfg.nodes_m[el.start_node],end_m:cfg.nodes_m[el.end_node]},od_m:od,wall_m:t_nom,end_od_m:Some(end_od),end_wall_m:Some(end_wall),youngs_modulus_pa:e_mod,shear_modulus_pa:g_mod,in_plane_flexibility:1.0,out_of_plane_flexibility:1.0,torsion_flexibility:1.0,uniform_load_n_per_m:q,load_linear_n_per_m:linear,load_quadratic_n_per_m:quadratic,uniform_axial_strain:strain};
       let gravity=physical_member_candidate(&config([0.,q0,0.],Some([0.,q1,0.]),Some([0.,q2,0.]),0.))?;
@@ -880,20 +883,23 @@ fn validate_pipe_config(cfg: &NonlinearPipeStressConfig) -> Result<(), String> {
       }
     }
     if let Some(c)=&cfg.reference_case{
-      if c.id.trim().is_empty()||c.id.len()>100||!["W","W+H"].contains(&c.formula.as_str())||!["OWNER_BENCHMARK_REFERENCE","CAESAR_REPORTED_CASE"].contains(&c.authority.as_str())||c.evidence_ref.trim().is_empty()||!c.verified{return invalid("incomplete named reference case authority");}
+      if c.id.trim().is_empty()||c.id.len()>100||!["W","W+H"].contains(&c.formula.as_str())||!["OWNER_BENCHMARK_REFERENCE","CAESAR_REPORTED_CASE"].contains(&c.authority.as_str())||c.evidence_ref.trim().is_empty()||!c.verified||c.beam_theory.as_deref().is_some_and(|v|v!="EULER_BERNOULLI_SOURCE_REFERENCE"){return invalid("incomplete named reference case authority");}
       if cfg.elements.iter().any(|e|e.pressure_pa!=0.0||e.delta_temp_c!=0.0)||!cfg.occasional_forces.is_empty()||cfg.extra_thermal_scale_cases.as_ref().is_some_and(|v|!v.is_empty())||cfg.seismic_accel_g.is_some_and(|g|g.iter().any(|&v|v!=0.0))||(c.formula=="W"&&cfg.supports.iter().any(|s|matches!(s,NonlinearPipeSupport::SpringHanger{cold_load_n,..} if *cold_load_n!=0.0))){return invalid("named W/W+H reference inputs must match verified formula");}
     }
     let mut adj=vec![Vec::<usize>::new();n]; let mut ids=std::collections::HashSet::new();
     for e in &cfg.elements {
         if e.id.is_empty() || !ids.insert(&e.id) || e.start_node>=n || e.end_node>=n || e.start_node==e.end_node { return invalid("invalid member identity/endpoints"); }
         if !pos(e.outer_diameter_mm) || !pos(e.wall_thickness_mm) || 2.0*e.wall_thickness_mm>=e.outer_diameter_mm || !nonneg(e.corrosion_allowance_mm.unwrap_or(0.0)) || e.corrosion_allowance_mm.unwrap_or(0.0)>=e.wall_thickness_mm || !nonneg(e.pressure_pa) || !finite(e.delta_temp_c) || !nonneg(e.fluid_density_kg_m3) || !nonneg(e.insulation_mass_kg_m.unwrap_or(0.0)) { return invalid("invalid member physical properties"); }
+        if let Some(c)=&e.source_chord{let l=norm3(std::array::from_fn(|i|cfg.nodes_m[e.end_node][i]-cfg.nodes_m[e.start_node][i]));if cfg.reference_case.as_ref().and_then(|r|r.beam_theory.as_deref())!=Some("EULER_BERNOULLI_SOURCE_REFERENCE")||e.fitting_kind!=PipeFittingKind::Straight||e.physical_arc.is_some()||e.physical_taper.is_some()||c.source_member_id.is_empty()||!nonneg(c.start_station_m)||!pos(c.end_station_m)||!pos(c.physical_length_m)||(c.end_station_m-c.start_station_m-c.physical_length_m).abs()>1e-8*c.physical_length_m.max(1.)||c.physical_length_m<l*(1.-1e-7)||c.physical_length_m>l*1.01{return invalid("invalid reviewed source chord");}}
         if e.fitting_kind==PipeFittingKind::Reducer&&e.physical_taper.is_none(){return invalid("reducer requires explicit physical taper");}
         if let Some(t)=&e.physical_taper{
           if e.physical_arc.is_some()||e.fitting_kind!=PipeFittingKind::Reducer||!t.concentric||!pos(t.end_outer_diameter_mm)||!pos(t.end_wall_thickness_mm)||2.0*t.end_wall_thickness_mm>=t.end_outer_diameter_mm||e.corrosion_allowance_mm.unwrap_or(0.0)>=t.end_wall_thickness_mm||!pos(t.sif_in_plane)||!pos(t.sif_out_of_plane){return invalid("invalid explicit concentric taper");}
+          if t.end_insulation_mass_kg_m.is_some_and(|m|!nonneg(m)||cfg.reference_case.as_ref().and_then(|c|c.beam_theory.as_deref())!=Some("EULER_BERNOULLI_SOURCE_REFERENCE")){return invalid("unqualified source taper insulation");}
           if e.pressure_pa!=0.0{return invalid("pressure thrust ownership not qualified for taper");}
           if cfg.seismic_accel_g.is_some_and(|g|g.iter().any(|&v|v!=0.0)){return invalid("physical taper inertia loading not yet qualified");}
         }
         if let Some(a)=&e.physical_arc{
+            if cfg.reference_case.as_ref().and_then(|c|c.beam_theory.as_deref())==Some("EULER_BERNOULLI_SOURCE_REFERENCE"){return invalid("source chord reference requires reviewed chord mesh, not native arc");}
             if e.fitting_kind!=PipeFittingKind::WeldingElbow||!a.center_m.iter().all(|&v|finite(v))||!a.normal.iter().all(|&v|finite(v))||!finite(a.sweep_rad)||a.sweep_rad.abs()<1e-9||a.sweep_rad.abs()>PI+1e-8||![a.in_plane_flexibility,a.out_of_plane_flexibility,a.torsion_flexibility,a.sif_in_plane,a.sif_out_of_plane].iter().all(|&v|pos(v)){return invalid("invalid explicit physical arc");}
             if cfg.seismic_accel_g.is_some_and(|g|g.iter().any(|&v|v!=0.0)){return invalid("physical arc inertia loading not yet qualified");}
         }
@@ -1280,7 +1286,8 @@ pub fn solve_nonlinear_pipe_stress(
                 physical_arc_wrenches(cfg.nodes_m[pe.start],a,fl,&pe.r3,if is_exp{[0.0;3]}else{pe.gravity}).iter().map(|w|eval_b313_end(w,0,sp,is_exp,pe.a_metal,pe.z_mod)).fold(0.0_f64,f64::max)
             }else{eval_b313_end(fl,0,sp,is_exp,pe.a_metal,pe.z_mod).max(eval_b313_end(fl,6,sp,is_exp,pe.a_metal,pe.z_mod))}
         };
-        let sus_mpa=peak(&f_loc_sus,s_p_long_mpa,false);let occ_mpa=peak(&f_loc_occ,s_p_long_mpa,false);
+        let source_nominal=cfg.reference_case.as_ref().and_then(|c|c.beam_theory.as_deref())==Some("EULER_BERNOULLI_SOURCE_REFERENCE");
+        let sus_mpa=if source_nominal{if let Some((t,w,wall))=&pe.taper{crate::pipe_nominal_reference::nominal_taper_peak(&f_loc_sus,pe.len,*w,pe.r3,pe.od_m,*wall,t.end_outer_diameter_mm/1000.,t.end_wall_thickness_mm/1000.)}else{let r=pe.od_m/2.;let ri=r-el_spec.wall_thickness_mm/1000.;crate::pipe_nominal_reference::nominal_uniform_peak(&f_loc_sus,pe.len,std::array::from_fn(|i|dot3(pe.r3[i],pe.gravity)),pe.a_metal,PI/4.*(r.powi(4)-ri.powi(4))/r)}}else{peak(&f_loc_sus,s_p_long_mpa,false)};let occ_mpa=if source_nominal{sus_mpa}else{peak(&f_loc_occ,s_p_long_mpa,false)};
         let mut df_exp=[0.0;12];for k in 0..12{df_exp[k]=f_loc_ope[k]-f_loc_sus[k];}
         let mut exp_mpa=peak(&df_exp,0.0,true);
         for (sc,ex,_) in &extra_ope_sols{
@@ -1304,7 +1311,7 @@ pub fn solve_nonlinear_pipe_stress(
         max_occ_r = max_occ_r.max(r_occ);
 
         element_stresses.push(PipeElementStressResult {
-            physical_length_m:pe.physical_length,stress_recovery_basis:if pe.taper.is_some(){Some("PHYSICAL_TAPER_129_STATION_DIAGNOSTIC_NOT_CERTIFIED".into())}else{pe.physical_arc.as_ref().map(|_|"PHYSICAL_ARC_129_STATION_DIAGNOSTIC_NOT_CERTIFIED".into())},
+            physical_length_m:pe.physical_length,stress_recovery_basis:if source_nominal{Some("SOURCE_NOMINAL_EXTREME_FIBER_NOT_CODE_CHECK".into())}else if pe.taper.is_some(){Some("PHYSICAL_TAPER_129_STATION_DIAGNOSTIC_NOT_CERTIFIED".into())}else{pe.physical_arc.as_ref().map(|_|"PHYSICAL_ARC_129_STATION_DIAGNOSTIC_NOT_CERTIFIED".into())},
             element_id: el_spec.id.clone(),
             fitting_kind: el_spec.fitting_kind,
             flexibility_k: pe.factors.flexibility_k,

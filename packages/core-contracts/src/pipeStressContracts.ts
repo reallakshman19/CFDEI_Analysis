@@ -16,7 +16,8 @@ export interface PipeStressPhysicalArc {
   inPlaneFlexibility:number; outOfPlaneFlexibility:number; torsionFlexibility:number;
   sifInPlane:number; sifOutOfPlane:number;
 }
-export interface PipeStressPhysicalTaper {endOuterDiameterMm:number;endWallThicknessMm:number;concentric:true;sifInPlane:number;sifOutOfPlane:number;}
+export interface PipeStressPhysicalTaper {endOuterDiameterMm:number;endWallThicknessMm:number;concentric:true;sifInPlane:number;sifOutOfPlane:number;endInsulationMassKgM?:number;}
+export interface PipeStressSourceChord {sourceMemberId:string;startStationM:number;endStationM:number;physicalLengthM:number;}
 export interface PipeStressElementSpec {
   id: string;
   startNode: number;
@@ -28,6 +29,7 @@ export interface PipeStressElementSpec {
   bendRadiusM?: number;
   physicalArc?: PipeStressPhysicalArc;
   physicalTaper?: PipeStressPhysicalTaper;
+  sourceChord?:PipeStressSourceChord;
   padThicknessMm?: number;
   branchOdMm?: number;
   branchWallMm?: number;

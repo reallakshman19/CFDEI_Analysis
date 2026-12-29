@@ -10,6 +10,7 @@ pub mod fluid_1d;
 pub mod modal;
 pub mod modal_transient;
 pub mod pipe_stress_nl;
+mod pipe_nominal_reference;
 pub mod pipe_physical_member;
 pub mod pipe_rigid_projection;
 pub mod pipe_exact_constraints;

@@ -3,7 +3,7 @@ import { solvePhysicalMemberCandidateTs } from "./pipePhysicalMemberCandidate";
 import { rotate12x12Ts,toLocal12Ts } from "./pipeStressMath";
 export function preparePhysicalTaper(start:Vec3,end:Vec3,taper:PipeStressPhysicalTaper,od:number,wall:number,E:number,G:number,density:number,fluidDensity:number,insulationMass:number,strain:number,r3:[Vec3,Vec3,Vec3]){
  const endOd=taper.endOuterDiameterMm/1000,endWall=taper.endWallThicknessMm/1000;
- const weight=(t:number)=>{const d=od+(endOd-od)*t,w=wall+(endWall-wall)*t,ri=d/2-w;return -9.80665*(density*Math.PI*((d/2)**2-ri**2)+fluidDensity*Math.PI*ri**2+insulationMass);};
+ const weight=(t:number)=>{const d=od+(endOd-od)*t,w=wall+(endWall-wall)*t,ri=d/2-w;return -9.80665*(density*Math.PI*((d/2)**2-ri**2)+fluidDensity*Math.PI*ri**2+(insulationMass+((taper.endInsulationMassKgM??insulationMass)-insulationMass)*t));};
  const q0=weight(0),qMid=weight(.5),qEnd=weight(1),q2=2*(qEnd+q0-2*qMid),q1=qEnd-q0-q2;
  const base={path:{kind:"straight" as const,start_m:start,end_m:end},od_m:od,wall_m:wall,end_od_m:endOd,end_wall_m:endWall,youngs_modulus_pa:E,shear_modulus_pa:G,in_plane_flexibility:1,out_of_plane_flexibility:1,torsion_flexibility:1};
  const g=solvePhysicalMemberCandidateTs({...base,uniform_load_n_per_m:[0,q0,0],load_linear_n_per_m:[0,q1,0],load_quadratic_n_per_m:[0,q2,0],uniform_axial_strain:0});
