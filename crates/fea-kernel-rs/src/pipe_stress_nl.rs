@@ -42,6 +42,10 @@ pub struct PipeStressElementSpec {
     /// Optional branch wall thickness (mm) for ASME B31J branch flexibility
     #[serde(default)]
     pub branch_wall_mm: Option<f64>,
+    #[serde(default)]
+    pub fitting_header_od_mm:Option<f64>,
+    #[serde(default)]
+    pub fitting_header_wall_mm:Option<f64>,
     /// Operating internal pressure P (Pa)
     pub pressure_pa: f64,
     /// Thermal expansion delta_T = T_oper - T_install (K or deg C)
@@ -99,8 +103,13 @@ pub struct OccasionalNodalForce {
     pub force_n: [f64; 3],
 }
 
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct PipeRigidLink{pub id:String,pub master_node:usize,pub slave_node:usize}
+
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct NonlinearPipeStressConfig {
+    #[serde(default)]
+    pub rigid_links:Vec<PipeRigidLink>,
     /// 3D coordinates [[x, y, z], ...] (m), with +Y vertical up
     pub nodes_m: Vec<[f64; 3]>,
     pub elements: Vec<PipeStressElementSpec>,
@@ -394,6 +403,8 @@ struct PreparedPipeElem {
     k_loc: [[f64; 12]; 12],
     k_glob: [[f64; 12]; 12],
     m_glob: [[f64; 12]; 12],
+    f_grav_loc: [f64; 12],
+    distributed_gravity: [f64;3],
     f_grav_glob: [f64; 12],
     f_therm_loc: [f64; 12],
     f_therm_glob: [f64; 12],
@@ -426,7 +437,7 @@ fn build_prepared_elem(
     let g_mod = e_mod / (2.0 * (1.0 + nu));
 
     let factors = asme_b31j_full_factors(
-        el.fitting_kind, el.outer_diameter_mm, el.wall_thickness_mm,
+        el.fitting_kind, el.fitting_header_od_mm.unwrap_or(el.outer_diameter_mm), el.fitting_header_wall_mm.unwrap_or(el.wall_thickness_mm),
         el.branch_od_mm, el.branch_wall_mm, el.bend_radius_m, el.pad_thickness_mm, el.pressure_pa, e_mod,
     );
 
@@ -511,6 +522,8 @@ fn build_prepared_elem(
         k_loc: kl,
         k_glob: rotate_12x12(&kl, &r3),
         m_glob: rotate_12x12(&ml, &r3),
+        f_grav_loc,
+        distributed_gravity:[wx,wy,wz],
         f_grav_glob,
         f_therm_loc,
         f_therm_glob,
@@ -751,6 +764,8 @@ pub fn solve_nonlinear_pipe_stress(
         .collect::<Result<Vec<_>, _>>()?;
 
     let mut fixed_mask = vec![false; dof_count];
+    let rigid=crate::pipe_stress_rigid::PipeRigidMap::new(cfg);
+    for &n in &rigid.slaves{for k in 0..6{fixed_mask[n*6+k]=true;}}
     for sup in &cfg.supports {
         if let NonlinearPipeSupport::Anchor { node_index } = sup {
             if *node_index >= n_nodes { return Err("Anchor node out of bounds.".into()); }
@@ -773,13 +788,11 @@ pub fn solve_nonlinear_pipe_stress(
             pe.end * 6, pe.end * 6 + 1, pe.end * 6 + 2, pe.end * 6 + 3, pe.end * 6 + 4, pe.end * 6 + 5,
         ];
         for i in 0..12 {
-            let ri = dofs[i];
-            f_sus[ri] += pe.f_grav_glob[i] + pe.f_press_glob[i];
-            f_ope[ri] += pe.f_grav_glob[i] + pe.f_press_glob[i] + pe.f_therm_glob[i];
-            for j in 0..12 {
-                let cj = dofs[j];
-                let kv = pe.k_glob[i][j];
-                let mv = pe.m_glob[i][j];
+            rigid.add(&mut f_sus,dofs[i],pe.f_grav_glob[i]+pe.f_press_glob[i]);
+            rigid.add(&mut f_ope,dofs[i],pe.f_grav_glob[i]+pe.f_press_glob[i]+pe.f_therm_glob[i]);
+            for j in 0..12 {for &(ri,x) in &rigid.rows[dofs[i]]{for &(cj,y) in &rigid.rows[dofs[j]]{
+                let kv=pe.k_glob[i][j]*x*y;
+                let mv=pe.m_glob[i][j]*x*y;
                 if kv.abs() > 1e-24 {
                     k_full_trips.push(Triplet::new(ri, cj, kv));
                     if ri == cj { diag_sum += kv; diag_cnt += 1; }
@@ -788,9 +801,9 @@ pub fn solve_nonlinear_pipe_stress(
                     }
                 }
                 if mv.abs() > 1e-24 && !fixed_mask[ri] && !fixed_mask[cj] && ri >= cj {
-                    m_lower_base.push(Triplet::new(ri, cj, mv));
+                    m_lower_base.push(Triplet::new(ri,cj,mv));
                 }
-            }
+            }}}
         }
     }
 
@@ -801,18 +814,14 @@ pub fn solve_nonlinear_pipe_stress(
             let m_half = (pe.f_grav_glob[1].abs() + pe.f_grav_glob[7].abs()) * 0.5 / G_ACCEL;
             for &nid in &[pe.start, pe.end] {
                 let d0 = nid * 6;
-                f_occ[d0] += m_half * sg[0] * G_ACCEL;
-                f_occ[d0 + 1] += m_half * sg[1] * G_ACCEL;
-                f_occ[d0 + 2] += m_half * sg[2] * G_ACCEL;
+                for k in 0..3{rigid.add(&mut f_occ,d0+k,m_half*sg[k]*G_ACCEL);}
             }
         }
     }
     for of in &cfg.occasional_forces {
         if of.node_index < n_nodes {
             let d0 = of.node_index * 6;
-            f_occ[d0] += of.force_n[0];
-            f_occ[d0 + 1] += of.force_n[1];
-            f_occ[d0 + 2] += of.force_n[2];
+            for k in 0..3{rigid.add(&mut f_occ,d0+k,of.force_n[k]);}
         }
     }
 
@@ -918,7 +927,7 @@ pub fn solve_nonlinear_pipe_stress(
                     pe.start * 6, pe.start * 6 + 1, pe.start * 6 + 2, pe.start * 6 + 3, pe.start * 6 + 4, pe.start * 6 + 5,
                     pe.end * 6, pe.end * 6 + 1, pe.end * 6 + 2, pe.end * 6 + 3, pe.end * 6 + 4, pe.end * 6 + 5,
                 ];
-                for i in 0..12 { f_t[dofs[i]] += sc * pe.f_therm_glob[i]; }
+                for i in 0..12{rigid.add(&mut f_t,dofs[i],sc*pe.f_therm_glob[i]);}
             }
             if let Ok((u_ex, true, _, _)) = solve_case(&f_t, Some(&u_sus)) {
                 extra_ope_sols.push((sc, u_ex));
@@ -935,14 +944,16 @@ pub fn solve_nonlinear_pipe_stress(
     let elem_local_forces = |pe: &PreparedPipeElem, u_vec: &[f64], include_therm: bool, include_press: bool| -> [f64; 12] {
         let mut ug = [0.0; 12];
         for c in 0..6 {
-            ug[c] = u_vec[pe.start * 6 + c];
-            ug[6 + c] = u_vec[pe.end * 6 + c];
+            ug[c]=rigid.value(u_vec,pe.start*6+c);
+            ug[6+c]=rigid.value(u_vec,pe.end*6+c);
         }
         let ul = to_local_12(&ug, &pe.r3);
         let mut fl = [0.0; 12];
         for r in 0..12 {
             let mut s = 0.0;
             for c in 0..12 { s += pe.k_loc[r][c] * ul[c]; }
+            // Member end forces must subtract the actual consistent distributed load.
+            s -= pe.f_grav_loc[r];
             if include_therm { s -= pe.f_therm_loc[r]; }
             if include_press { s -= pe.f_press_loc[r]; }
             fl[r] = s;
@@ -987,10 +998,11 @@ pub fn solve_nonlinear_pipe_stress(
             }
         };
 
-        let sus_mpa = eval_b313_end(&f_loc_sus, 0, s_p_long_mpa, false)
-            .max(eval_b313_end(&f_loc_sus, 6, s_p_long_mpa, false));
-        let occ_mpa = eval_b313_end(&f_loc_occ, 0, s_p_long_mpa, false)
-            .max(eval_b313_end(&f_loc_occ, 6, s_p_long_mpa, false));
+        let stress_envelope=|fl:&[f64;12]|{
+            let (bending,axial,torsion)=crate::pipe_stress_section::uniform_section_envelope(fl,pe.distributed_gravity,pe.len,ii_sus,io_sus);
+            (s_p_long_mpa+axial/pe.a_metal/1e6+bending/pe.z_mod/1e6).hypot(torsion/pe.z_mod/1e6)
+        };
+        let sus_mpa=stress_envelope(&f_loc_sus);let occ_mpa=stress_envelope(&f_loc_occ);
 
         // Exact algebraic difference EXP = OPE - SUS for thermal expansion stress range!
         let mut df_exp = [0.0; 12];
@@ -1068,7 +1080,7 @@ pub fn solve_nonlinear_pipe_stress(
     let mut ope_disp_m = Vec::with_capacity(n_nodes);
     let mut max_ope_disp_mm = 0.0f64;
     for n in 0..n_nodes {
-        let d = [u_ope[n * 6], u_ope[n * 6 + 1], u_ope[n * 6 + 2]];
+        let d=[rigid.value(&u_ope,n*6),rigid.value(&u_ope,n*6+1),rigid.value(&u_ope,n*6+2)];
         max_ope_disp_mm = max_ope_disp_mm.max(norm3(d) * 1000.0);
         ope_disp_m.push(d);
     }

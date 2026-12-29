@@ -1,8 +1,8 @@
 import type { AcousticNetworkResult, AcousticNetworkSpec } from "./acousticNetworkContracts";
 import type { Vec3 } from "./math3d";
+import {mapPipeSourceRestraints} from "./pipeTransferRestraints";
 import type {
   NonlinearPipeStressSpec,
-  NonlinearPipeSupportSpec,
   PipeFittingKind,
   PipeStressElementSpec,
 } from "./pipeStressContracts";
@@ -43,58 +43,39 @@ export function buildTeeSubmodelFromEiNode(
   const incident = network.segments.filter(
     (s) => s.startNodeId === nodeId || s.endNodeId === nodeId
   );
-  // Sort incident segments largest OD first to distinguish header vs branch
-  const sortedSegs = [...incident].sort((a, b) => b.outerDiameterMm - a.outerDiameterMm);
-  const headerSeg = sortedSegs[0];
-  const branchSeg = sortedSegs.find((s) => s.outerDiameterMm < (headerSeg?.outerDiameterMm ?? 0) * 0.95);
-
-  const headerOdMm = headerSeg?.outerDiameterMm ?? 508.0;
-  const headerWallMm = headerSeg?.wallThicknessMm ?? 9.53;
-  const headerRm = 0.5 * (headerOdMm - headerWallMm);
-
-  const rawBranchOd =
-    node.branchOdMm ??
-    node.sbc?.branchOdMm ??
-    branchSeg?.outerDiameterMm ??
-    Math.round(headerOdMm * 0.42);
-  // Clamp branch OD cleanly below 0.85 * header mean radius so O-grid conformal shell is always valid
-  const maxAllowedBranchOd = 2 * (0.84 * headerRm) + (branchSeg?.wallThicknessMm ?? headerWallMm * 0.85);
-  const branchOdMm = Number(Math.max(33.4, Math.min(rawBranchOd, maxAllowedBranchOd)).toFixed(1));
-  const branchWallMm = Number(
-    (node.sbc?.branchWallMm ?? branchSeg?.wallThicknessMm ?? Math.max(3.5, headerWallMm * 0.82)).toFixed(2)
-  );
-
-  // If the EI node uses a full-encirclement saddle, seed a real reinforcing pad on the 3D shell!
-  const hasPad = node.weldType === "full_encirclement_saddle";
-  const padThicknessMm = hasPad ? headerWallMm : 0;
-  const padOuterRadiusMm = Number((0.5 * branchOdMm + 3.0 * headerWallMm).toFixed(1));
-
-  // Locate governing upstream acoustic source in network for IEC 60534-8-3 excitation
-  const sourceNode =
-    (node.acousticSource ? node : undefined) ??
-    network.nodes.find((n) => Boolean(n.acousticSource));
-  const nodeRes = report.nodeResults[nodeId];
-  const srcRes = sourceNode ? report.nodeResults[sourceNode.id] : undefined;
-
-  const pwlLocal = nodeRes?.aivPwlDb ?? 158;
-  const pwlSrc = srcRes?.aivPwlDb ?? pwlLocal;
-  const upstreamAttenDb = Number(Math.max(0, pwlSrc - pwlLocal).toFixed(2));
-
-  const acoustic: Iec60534AcousticSpec | undefined = sourceNode?.acousticSource
-    ? {
-        p1Pa: sourceNode.acousticSource.p1Pa,
-        p2Pa: sourceNode.acousticSource.p2Pa,
-        massFlowKgS: sourceNode.acousticSource.massFlowKgS,
-        tempK: sourceNode.acousticSource.tempK,
-        molecularWeight: sourceNode.acousticSource.molecularWeight,
-        gamma: sourceNode.acousticSource.gamma ?? 1.3,
-        flFactor: sourceNode.acousticSource.flFactor ?? 0.85,
-        fdModifier: 0.45,
-        pipeIdMm: Math.max(20, headerOdMm - 2 * headerWallMm),
-        upstreamAttenuationDb: upstreamAttenDb,
-      }
-    : undefined;
-
+  const sortedSegs = [...incident].sort((a,b)=>b.outerDiameterMm-a.outerDiameterMm);
+  const headerSeg=sortedSegs[0];
+  if(!headerSeg)throw Error("Tee handoff HELD: no source-connected header segment.");
+  const headerOdMm=headerSeg.outerDiameterMm,headerWallMm=headerSeg.wallThicknessMm;
+  const valid=(od:number,t:number)=>Number.isFinite(od)&&Number.isFinite(t)&&od>2*t&&t>0;
+  if(!valid(headerOdMm,headerWallMm))throw Error("Tee handoff HELD: invalid source header dimensions.");
+  const sameHeader=sortedSegs.filter(s=>s.outerDiameterMm===headerOdMm);
+  if(sameHeader.some(s=>s.wallThicknessMm!==headerWallMm||s.operatingPressurePa!==headerSeg.operatingPressurePa))throw Error("Tee handoff HELD: header wall or operating pressure is ambiguous.");
+  const rawBranchOd=node.branchOdMm??node.sbc?.branchOdMm;
+  const branchSeg=sortedSegs.find(s=>s.outerDiameterMm<headerOdMm&&(!rawBranchOd||Math.abs(s.outerDiameterMm-rawBranchOd)<1e-6));
+  if(rawBranchOd!==undefined&&branchSeg&&Math.abs(rawBranchOd-branchSeg.outerDiameterMm)>1e-6)throw Error("Tee handoff HELD: inconsistent source branch OD.");
+  const branchOdMm=rawBranchOd??branchSeg?.outerDiameterMm,branchWallMm=node.sbc?.branchWallMm??branchSeg?.wallThicknessMm;
+  if(branchOdMm===undefined||branchWallMm===undefined||!valid(branchOdMm,branchWallMm))throw Error("Tee handoff HELD: exact branch OD/wall is absent or invalid.");
+  if(branchSeg&&Math.abs(branchWallMm-branchSeg.wallThicknessMm)>1e-6)throw Error("Tee handoff HELD: inconsistent source branch wall.");
+  if((branchOdMm-branchWallMm)/2>=.84*(headerOdMm-headerWallMm)/2)throw Error("Tee handoff HELD: exact branch exceeds the qualified O-grid domain; geometry will not be resized.");
+  if(node.weldType==="full_encirclement_saddle")throw Error("Tee handoff HELD: saddle pad thickness and dimensions must be explicitly supplied; no assumed pad.");
+  if(!Number.isFinite(headerSeg.operatingPressurePa)||headerSeg.operatingPressurePa<0)throw Error("Tee handoff HELD: source operating pressure missing.");
+  const padThicknessMm=0,padOuterRadiusMm=0;
+  // Directed predecessors: never select an unrelated acoustic source.
+  const upstream=new Set([nodeId]);for(let changed=true;changed;){changed=false;for(const seg of network.segments)if(upstream.has(seg.endNodeId)&&!upstream.has(seg.startNodeId)){upstream.add(seg.startNodeId);changed=true;}}
+  const sourceNodes=network.nodes.filter(n=>upstream.has(n.id)&&n.acousticSource);
+  const sourceNode=sourceNodes.length===1?sourceNodes[0]:undefined;
+  const nodeRes=report.nodeResults[nodeId],srcRes=sourceNode?report.nodeResults[sourceNode.id]:undefined;
+  const pwlLocal=Number.isFinite(nodeRes?.aivPwlDb)?nodeRes.aivPwlDb:undefined;
+  const upstreamAttenDb=pwlLocal!==undefined&&Number.isFinite(srcRes?.aivPwlDb)?srcRes!.aivPwlDb-pwlLocal:undefined;
+  const warnings=["Local shell domain lengths and mesh density are modelling choices, not extracted pipe lengths.","Tee/acoustic/fatigue results are screening; source geometry and design authority are distinct."];
+  if(!sourceNode||upstreamAttenDb===undefined||upstreamAttenDb<0)warnings.push("Acoustic handoff HELD: unique directed source and nonnegative measured propagation are not established.");
+  const a=sourceNode?.acousticSource;
+  const acoustic:Iec60534AcousticSpec|undefined=a&&upstreamAttenDb!==undefined&&upstreamAttenDb>=0?{
+    p1Pa:a.p1Pa,p2Pa:a.p2Pa,massFlowKgS:a.massFlowKgS,tempK:a.tempK,molecularWeight:a.molecularWeight,gamma:a.gamma,flFactor:a.flFactor,
+    pipeIdMm:headerOdMm-2*headerWallMm,upstreamAttenuationDb:upstreamAttenDb
+  }:undefined;
+  if(acoustic&&(acoustic.gamma===undefined||acoustic.flFactor===undefined))warnings.push("Missing gas ratio or valve recovery factor requires explicit screening assumption; no source value invented.");
   const teeSubmodel: TeeSubmodelProjectState = {
     mesh: {
       headerOdMm,
@@ -112,7 +93,8 @@ export function buildTeeSubmodelFromEiNode(
       nBranch: 6,
     },
     acoustic,
-    internalPressurePa: headerSeg?.operatingPressurePa ?? 4e6,
+    internalPressurePa: headerSeg.operatingPressurePa,
+    transferWarnings:warnings,
     sourcePipingNodeId: nodeId,
     sourceLabel: `${network.name} · ${node.label}`,
     propagatedPwlDb: pwlLocal,
@@ -124,8 +106,8 @@ export function buildTeeSubmodelFromEiNode(
     timestampIso: new Date().toISOString(),
     sourceLabel: `${node.label} (EI LOF ${nodeRes?.governingLof.toFixed(2) ?? "—"})`,
     targetWorkspace: "tee_submodel",
-    summary: `Seeded ${headerOdMm.toFixed(0)}×${branchOdMm.toFixed(0)} mm 3D MITC4 Tee${hasPad ? " + Saddle Pad" : ""} with P_WL=${pwlLocal.toFixed(1)} dB (${upstreamAttenDb.toFixed(1)} dB decay)`,
-    transferredPeakValue: `${pwlLocal.toFixed(1)} dB`,
+    summary: `Draft exact ${headerOdMm}x${branchOdMm} mm 3D MITC4 Tee; acoustic ${acoustic?"source mapped, screening only":"HELD"}; review model assumptions`,
+    transferredPeakValue: pwlLocal===undefined?undefined:`${pwlLocal.toFixed(1)} dB`,
   };
 
   return { teeSubmodel, link, couplingLinks: appendCouplingLink(prevLinks, link) };
@@ -151,58 +133,38 @@ function mapWeldToFitting(nodeA: PipingNodeSpec, nodeB: PipingNodeSpec): PipeFit
  */
 export function buildPipeStressFromEiNetwork(
   network: PipingNetworkSpec,
-  deltaTempC = 110,
+  deltaTempC = 0,
   prevLinks?: readonly PhysicsCouplingLink[]
 ): { pipeStressSpec: NonlinearPipeStressSpec; link: PhysicsCouplingLink; couplingLinks: PhysicsCouplingLink[] } {
   const idToIdx = new Map<string, number>();
-  const nodesM: Vec3[] = network.nodes.map((n, idx) => {
+  const used=new Set(network.segments.flatMap(s=>[s.startNodeId,s.endNodeId]));
+  const isolatedNodeIds=network.nodes.filter(n=>!used.has(n.id)).map(n=>n.id);
+  const connected=network.nodes.filter(n=>used.has(n.id));
+  const nodesM: Vec3[] = connected.map((n, idx) => {
+    if(idToIdx.has(n.id)||n.positionM.some(v=>!Number.isFinite(v)))throw Error("Pipe stress handoff HELD: duplicate node or invalid source coordinates.");
     idToIdx.set(n.id, idx);
     return [...n.positionM] as Vec3;
   });
-
-  const elements: PipeStressElementSpec[] = [];
-  for (const seg of network.segments) {
-    const sn = idToIdx.get(seg.startNodeId);
-    const en = idToIdx.get(seg.endNodeId);
-    if (sn === undefined || en === undefined || sn === en) continue;
-    const fittingKind = mapWeldToFitting(network.nodes[sn], network.nodes[en]);
-    elements.push({
-      id: seg.label.replace(/\s+/g, "_").slice(0, 20),
-      startNode: sn,
-      endNode: en,
-      outerDiameterMm: seg.outerDiameterMm,
-      wallThicknessMm: seg.wallThicknessMm,
-      fittingKind,
-      bendRadiusM: fittingKind === "welding_elbow" ? Math.max(0.1, seg.outerDiameterMm * 0.001 * 1.5) : undefined,
-      padThicknessMm: fittingKind === "reinforced_tee" ? seg.wallThicknessMm : undefined,
-      pressurePa: seg.operatingPressurePa,
-      deltaTempC,
-      fluidDensityKgM3: seg.fluidDensityKgM3,
-      insulationMassKgM: 4.0,
-    });
+  const warnings=["Geometry and identifiers transferred as an editable draft. Review pressure basis, corrosion, actual temperatures, material/allowable values, component and support mapping before screening.","Material properties and zero delta-T/insulation are editable provisional values, not source-qualified design inputs.","Declared tee branch sections retained separately; visual elbow corners and other unsupported fittings are straight beam screening idealizations pending explicit review. No valve, elbow, tee or unspecified node is an automatic structural support."];
+  const ids=new Set<string>(),elements:PipeStressElementSpec[]=[],rigidLinks:NonNullable<NonlinearPipeStressSpec["rigidLinks"]>=[];
+  for(const seg of network.segments){
+    const sn=idToIdx.get(seg.startNodeId),en=idToIdx.get(seg.endNodeId);
+    if(sn===undefined||en===undefined||sn===en||ids.has(seg.id)||!Number.isFinite(seg.outerDiameterMm)||!Number.isFinite(seg.wallThicknessMm)||seg.outerDiameterMm<=2*seg.wallThicknessMm||seg.wallThicknessMm<=0)throw Error("Pipe stress handoff HELD: invalid segment geometry, endpoint or duplicate source ID.");
+    ids.add(seg.id);
+    if(seg.sourceRigidOffset){rigidLinks.push({id:seg.id,masterNode:sn,slaveNode:en});continue;}
+    // Only a source-identified tee branch leg receives branch flexibility. Adjacent
+    // straight runs and visual-corner elbow projections retain their beam geometry.
+    const cg=seg.componentGraphic,branch=seg.componentClass==="TEE"&&cg?.sourcePortRole==="BP"&&cg.branchOdMm!==undefined&&cg.branchWallMm!==undefined&&cg.headerOdMm!==undefined&&cg.headerWallMm!==undefined;
+    const fittingKind=branch?mapWeldToFitting(connected[sn],connected[en]):"straight";
+    elements.push({id:seg.id,startNode:sn,endNode:en,outerDiameterMm:seg.outerDiameterMm,wallThicknessMm:seg.wallThicknessMm,fittingKind,pressurePa:seg.operatingPressurePa,deltaTempC,fluidDensityKgM3:seg.fluidDensityKgM3,...(branch?{branchOdMm:cg.branchOdMm,branchWallMm:cg.branchWallMm,fittingHeaderOdMm:cg.headerOdMm,fittingHeaderWallMm:cg.headerWallMm}:{})});
   }
-
-  const supports: NonlinearPipeSupportSpec[] = [];
-  network.nodes.forEach((n, idx) => {
-    if (n.kind === "anchor" || n.kind === "valve" || n.kind === "psv") {
-      if (n.kind === "anchor") {
-        supports.push({ kind: "anchor", nodeIndex: idx });
-      } else {
-        supports.push({ kind: "rest_y", nodeIndex: idx, gapM: 0, frictionMu: 0.25 });
-      }
-    } else if (n.kind === "guide") {
-      supports.push({ kind: "rest_y", nodeIndex: idx, gapM: 0, frictionMu: 0.25 });
-      supports.push({ kind: "guide_gap", nodeIndex: idx, direction: [0, 0, 1], gapM: 0.003 });
-    } else if (n.kind === "tee" || n.kind === "elbow") {
-      supports.push({ kind: "rest_y", nodeIndex: idx, gapM: 0, frictionMu: 0.30 });
-    }
-  });
-  if (!supports.some((s) => s.kind === "anchor") && nodesM.length > 0) {
-    supports.unshift({ kind: "anchor", nodeIndex: 0 });
-  }
-
+  const transfer=mapPipeSourceRestraints(network,idToIdx),supports=transfer.supports;
+  warnings.push(...transfer.warnings);
+  if(isolatedNodeIds.length)warnings.push(`Excluded ${isolatedNodeIds.length} isolated source nodes from the analysis DOFs; source IDs retained for review.`);
+  if(!supports.some(s=>s.kind==="anchor"))warnings.push("No verified structural anchor; supply real restraints, not an invented anchor.");
   const pipeStressSpec: NonlinearPipeStressSpec = {
-    name: `${network.name} (from EI Piping)`,
+    name: `${network.name} (EI geometry draft)`,
+    sourceBasis:{networkId:network.id,segmentIds:[...ids],warnings,reviewed:false,restraints:transfer.audit,isolatedNodeIds},rigidLinks,
     nodesM,
     elements,
     supports,
@@ -224,7 +186,7 @@ export function buildPipeStressFromEiNetwork(
     timestampIso: new Date().toISOString(),
     sourceLabel: `EI Piping "${network.name}"`,
     targetWorkspace: "pipe_stress",
-    summary: `Transferred ${nodesM.length} nodes, ${elements.length} segments, and ${supports.length} nonlinear supports (ΔT=${deltaTempC}°C)`,
+    summary: `Editable geometry draft: ${nodesM.length} nodes, ${elements.length} source segments; ${transfer.audit.length} source restraint records, ${supports.length} mapped supports, ${rigidLinks.length} source rigid offsets; review required.`,
     transferredPeakValue: `${elements.length} pipes`,
   };
 

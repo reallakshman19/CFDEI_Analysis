@@ -2,9 +2,15 @@ import type {
   LofBand,
   PipingNetworkSpec,
   PipingNodeSpec,
+  PipingSegmentSpec,
+  PipingSupportRecordSpec,
   PipingScreeningReport,
 } from "@g3d/core-contracts";
 import * as THREE from "three";
+import { compileComponentGraphicIR } from "./pipingComponentProtocol";
+import { add, dot, normalize, scale, sub, vecLength, type Vec3Tuple } from "./pipingGraphicMath";
+import { compileSupportGraphicIR, type GraphicColorRole } from "./pipingSupportProtocol";
+import { buildThreeGroupFromGraphicIR, disposeGroupTree } from "./pipingThreeRenderer";
 
 export interface PipingPickHit {
   kind: "segment" | "node";
@@ -20,41 +26,43 @@ const BAND_COLORS: Record<LofBand, number> = {
 
 const UP_VEC = new THREE.Vector3(0, 1, 0);
 
-/**
- * Renders a 3D EI AVIFF piping centerline network with real scaled pipe OD cylinders,
- * node junction spheres, valve/PSV/SBC/dead-leg visual markers, and LOF risk color-coding.
- */
+function resolveHostInfo(incSegs: PipingSegmentSpec[], nodeMap: Map<string, PipingNodeSpec>) {
+  const seg = incSegs[0];
+  let tangent: Vec3Tuple = [1, 0, 0];
+  if (seg) {
+    const a = nodeMap.get(seg.startNodeId);
+    const b = nodeMap.get(seg.endNodeId);
+    if (a && b) {
+      const d = sub(b.positionM, a.positionM);
+      if (vecLength(d) > 1e-5) tangent = normalize(d);
+    }
+  }
+  const odMm = incSegs.reduce((m, s) => Math.max(m, s.outerDiameterMm), 100);
+  return { tangent, odMm: Math.max(36, odMm) };
+}
+
+function areCollinear(segs: PipingSegmentSpec[], nodeMap: Map<string, PipingNodeSpec>): boolean {
+  if (segs.length !== 2) return false;
+  const dirs = segs.map((s) => {
+    const a = nodeMap.get(s.startNodeId)?.positionM ?? [0, 0, 0];
+    const b = nodeMap.get(s.endNodeId)?.positionM ?? [1, 0, 0];
+    return normalize(sub(b as Vec3Tuple, a as Vec3Tuple));
+  });
+  return Math.abs(dot(dirs[0], dirs[1])) > 0.985 && Math.abs(segs[0].outerDiameterMm - segs[1].outerDiameterMm) < 1;
+}
+
 export class PipingOverlayLayer {
   readonly root = new THREE.Group();
   private readonly pickTargets: THREE.Object3D[] = [];
-  private readonly selectedRingMat = new THREE.MeshBasicMaterial({
-    color: 0x38bdf8,
-    side: THREE.DoubleSide,
-  });
-  private readonly highHaloMat = new THREE.MeshBasicMaterial({
-    color: 0xf87171,
-    transparent: true,
-    opacity: 0.32,
-    side: THREE.DoubleSide,
-    depthWrite: false,
-  });
+  private readonly selectedRingMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8, side: THREE.DoubleSide });
+  private readonly highRingMat = new THREE.MeshBasicMaterial({ color: 0xf87171, side: THREE.DoubleSide });
   private readonly bandMaterials: Record<LofBand, THREE.MeshStandardMaterial> = {
     unassessed: new THREE.MeshStandardMaterial({ color: BAND_COLORS.unassessed, roughness: 0.5 }),
     low: new THREE.MeshStandardMaterial({ color: BAND_COLORS.low, metalness: 0.35, roughness: 0.38 }),
     medium: new THREE.MeshStandardMaterial({ color: BAND_COLORS.medium, metalness: 0.3, roughness: 0.35 }),
-    high: new THREE.MeshStandardMaterial({
-      color: BAND_COLORS.high,
-      metalness: 0.25,
-      roughness: 0.32,
-      emissive: new THREE.Color(0x7f1d1d),
-      emissiveIntensity: 0.35,
-    }),
+    high: new THREE.MeshStandardMaterial({ color: BAND_COLORS.high, metalness: 0.25, roughness: 0.32, emissive: new THREE.Color(0x7f1d1d), emissiveIntensity: 0.32 }),
   };
-  private readonly accentMat = new THREE.MeshStandardMaterial({
-    color: 0xe2e8f0,
-    metalness: 0.6,
-    roughness: 0.3,
-  });
+  private readonly accentMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.62, roughness: 0.28 });
 
   private activeSpec: PipingNetworkSpec | null = null;
   private selectedId: string | null = null;
@@ -67,79 +75,184 @@ export class PipingOverlayLayer {
     return this.activeSpec !== null;
   }
 
-  setNetwork(
-    spec: PipingNetworkSpec | null,
-    report: PipingScreeningReport | null,
-    selectedId: string | null = null
-  ): void {
+  setNetwork(spec: PipingNetworkSpec | null, report: PipingScreeningReport | null, selectedId: string | null = null): void {
     this.clearMeshes();
     this.activeSpec = spec;
     this.selectedId = selectedId;
     if (!spec) return;
 
     const nodeMap = new Map<string, PipingNodeSpec>(spec.nodes.map((n) => [n.id, n]));
-    const maxOdByNode = new Map<string, number>();
+    const incSegsByNode = new Map<string, PipingSegmentSpec[]>();
+    const maxRadiusByNode = new Map<string, number>();
+    const nodesWithComponentSpan = new Set<string>();
+    for (const n of spec.nodes) incSegsByNode.set(n.id, []);
 
-    // 1. Render 3D pipe segments scaled to real outer diameter (meters)
+    // 1. Render pipe segments + dedicated CAD components (FLANGE / VALVE / REDUCER / OLET)
     for (const seg of spec.segments) {
       const a = nodeMap.get(seg.startNodeId);
       const b = nodeMap.get(seg.endNodeId);
       if (!a || !b) continue;
+      incSegsByNode.get(a.id)?.push(seg);
+      incSegsByNode.get(b.id)?.push(seg);
 
-      const pA = new THREE.Vector3(...a.positionM);
-      const pB = new THREE.Vector3(...b.positionM);
-      const delta = pB.clone().sub(pA);
-      const len = delta.length();
-      if (len < 1e-5) continue;
+      const delta = sub(b.positionM, a.positionM);
+      const lenM = vecLength(delta);
+      if (lenM < 1e-5) continue;
 
-      const radiusM = Math.max(0.018, (seg.outerDiameterMm * 0.001) * 0.5);
-      maxOdByNode.set(a.id, Math.max(maxOdByNode.get(a.id) ?? 0.05, radiusM));
-      maxOdByNode.set(b.id, Math.max(maxOdByNode.get(b.id) ?? 0.05, radiusM));
+      if(seg.sourceRigidOffset){
+        const line=new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(...a.positionM),new THREE.Vector3(...b.positionM)]),new THREE.LineDashedMaterial({color:0x94a3b8,dashSize:.012,gapSize:.006}));
+        line.computeLineDistances();line.name="EXPLICIT_HEADER_RIGID_OFFSET";this.root.add(line);continue;
+      }
+      const odMm = Math.max(36, seg.outerDiameterMm);
+      const radiusM = (odMm * 0.001) * 0.5;
+      maxRadiusByNode.set(a.id, Math.max(maxRadiusByNode.get(a.id) ?? 0.05, radiusM));
+      maxRadiusByNode.set(b.id, Math.max(maxRadiusByNode.get(b.id) ?? 0.05, radiusM));
 
       const segRes = report?.segmentResults[seg.id];
       const band: LofBand = segRes?.fitBand ?? "unassessed";
       const isSelected = this.selectedId === seg.id;
+      const compCls = seg.componentClass && seg.componentClass !== "PIPE" ? seg.componentClass : null;
 
-      const geo = new THREE.CylinderGeometry(radiusM, radiusM, len, 20);
-      const mesh = new THREE.Mesh(geo, this.bandMaterials[band]);
-      mesh.position.copy(pA).addScaledVector(delta, 0.5);
-      mesh.quaternion.setFromUnitVectors(UP_VEC, delta.clone().normalize());
-      mesh.castShadow = true;
-      mesh.receiveShadow = true;
-      mesh.userData.pipingPick = { kind: "segment", id: seg.id } satisfies PipingPickHit;
-      this.root.add(mesh);
-      this.pickTargets.push(mesh);
+      if (compCls && ["FLANGE", "VALVE", "REDUCER", "OLET"].includes(compCls)) {
+        if (compCls === "VALVE" || compCls === "FLANGE" || compCls === "REDUCER") {
+          nodesWithComponentSpan.add(a.id);
+          nodesWithComponentSpan.add(b.id);
+        }
+        const g = seg.componentGraphic || {};
+        const ep1Mm: Vec3Tuple = scale(a.positionM, 1000);
+        const ep2Mm: Vec3Tuple = scale(b.positionM, 1000);
+        const ir = compileComponentGraphicIR({
+          id: seg.id,
+          type: compCls,
+          rawType: g.rawType,
+          subtype: g.subtype,
+          ep1: ep1Mm,
+          ep2: ep2Mm,
+          odMm,
+          operatorDir: g.operatorDir,
+          props: {
+            ...g,
+            cpPointMm: g.cpPointM ? scale(g.cpPointM, 1000) : undefined,
+          },
+        }, { worldUp: [0, 1, 0], detailTier: "engineering_3d" });
+
+        const paletteOverride: Partial<Record<GraphicColorRole, number>> = {
+          fitting: band === "high" ? 0xf87171 : band === "medium" ? 0xfbbf24 : 0x94a3b8,
+          valve: band === "high" ? 0xf43f5e : band === "medium" ? 0xf59e0b : 0x21d4c4,
+        };
+        const grp = buildThreeGroupFromGraphicIR(ir, {
+          sceneScale: 0.001,
+          pickTag: { kind: "segment", id: seg.id } satisfies PipingPickHit,
+          paletteOverride,
+        }, this.pickTargets);
+        this.root.add(grp);
+      } else {
+        const mesh = new THREE.Mesh(new THREE.CylinderGeometry(radiusM, radiusM, lenM, 20), this.bandMaterials[band]);
+        mesh.position.set(...a.positionM).addScaledVector(new THREE.Vector3(...delta), 0.5);
+        mesh.quaternion.setFromUnitVectors(UP_VEC, new THREE.Vector3(...normalize(delta)));
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
+        mesh.userData.pipingPick = { kind: "segment", id: seg.id } satisfies PipingPickHit;
+        this.root.add(mesh);
+        this.pickTargets.push(mesh);
+      }
 
       if (isSelected) {
-        const ring = new THREE.Mesh(new THREE.TorusGeometry(radiusM * 1.35, radiusM * 0.14, 10, 24), this.selectedRingMat);
-        ring.position.copy(mesh.position);
-        ring.quaternion.copy(mesh.quaternion);
+        const ring = new THREE.Mesh(new THREE.TorusGeometry(radiusM * 1.42, Math.max(0.008, radiusM * 0.14), 10, 24), this.selectedRingMat);
+        ring.position.set(...a.positionM).addScaledVector(new THREE.Vector3(...delta), 0.5);
+        ring.quaternion.setFromUnitVectors(UP_VEC, new THREE.Vector3(...normalize(delta)));
         ring.rotateX(Math.PI / 2);
         this.root.add(ring);
       }
     }
 
-    // 2. Render junctions, valves, PSVs, SBC branches, dead legs, and high-LOF halos
+    // 2. Render junctions, inline node valves/flanges, protocol supports, attachments, and rings
     for (const node of spec.nodes) {
       const nodeRes = report?.nodeResults[node.id];
-      const band: LofBand = nodeRes?.governingBand ?? "low";
-      const baseR = maxOdByNode.get(node.id) ?? 0.08;
-      const nodeR = baseR * (node.kind === "valve" || node.kind === "psv" ? 1.45 : 1.18);
+      const band: LofBand = nodeRes?.governingBand ?? "unassessed";
+      const incSegs = incSegsByNode.get(node.id) ?? [];
+      const baseR = maxRadiusByNode.get(node.id) ?? 0.08;
       const pos = new THREE.Vector3(...node.positionM);
+      const { tangent, odMm } = resolveHostInfo(incSegs, nodeMap);
 
-      const sphere = new THREE.Mesh(new THREE.SphereGeometry(nodeR, 18, 14), this.bandMaterials[band]);
-      sphere.position.copy(pos);
-      sphere.castShadow = true;
-      sphere.userData.pipingPick = { kind: "node", id: node.id } satisfies PipingPickHit;
-      this.root.add(sphere);
-      this.pickTargets.push(sphere);
+      const inlineNodeComp =
+        (node.kind === "valve" || node.kind === "psv" || node.kind === "flange") && !nodesWithComponentSpan.has(node.id);
 
-      // Valve/PSV bowtie flange collar
-      if (node.kind === "valve" || node.kind === "psv") {
-        const collar = new THREE.Mesh(new THREE.CylinderGeometry(nodeR * 1.25, nodeR * 1.25, nodeR * 0.4, 16), this.accentMat);
-        collar.position.copy(pos);
-        this.root.add(collar);
+      if (inlineNodeComp) {
+        const spanMm = node.kind === "flange" ? Math.max(odMm * 0.45, 90) : Math.max(odMm * 1.45, 220);
+        const cMm: Vec3Tuple = scale(node.positionM, 1000);
+        const ep1Mm = add(cMm, scale(tangent, -spanMm * 0.5));
+        const ep2Mm = add(cMm, scale(tangent, spanMm * 0.5));
+        const g = node.componentGraphic || {};
+        const compType = node.kind === "flange" ? "FLANGE" : "VALVE";
+        const subtype = g.subtype || (node.kind === "psv" ? "VALVE_PSV" : node.kind === "flange" ? "FLANGE_PAIR" : "VALVE_GATE");
+        const ir = compileComponentGraphicIR({
+          id: node.id,
+          type: compType,
+          subtype,
+          ep1: ep1Mm,
+          ep2: ep2Mm,
+          odMm,
+          props: { ...g, endPrep: g.endPrep || "FLANGED" },
+        }, { worldUp: [0, 1, 0], detailTier: "engineering_3d" });
+        const grp = buildThreeGroupFromGraphicIR(ir, {
+          sceneScale: 0.001,
+          pickTag: { kind: "node", id: node.id } satisfies PipingPickHit,
+          paletteOverride: { valve: band === "high" ? 0xf43f5e : band === "medium" ? 0xf59e0b : 0x21d4c4 },
+        }, this.pickTargets);
+        this.root.add(grp);
+      } else {
+        const collinear = areCollinear(incSegs, nodeMap);
+        const isTeeOrElbow = node.kind === "tee" || node.kind === "elbow";
+        if (!collinear || isTeeOrElbow || incSegs.length !== 2) {
+          const jointScale = isTeeOrElbow ? 1.05 : 1.01;
+          const joint = new THREE.Mesh(new THREE.SphereGeometry(baseR * jointScale, 16, 12), this.bandMaterials[band]);
+          joint.position.copy(pos);
+          joint.castShadow = true;
+          joint.userData.pipingPick = { kind: "node", id: node.id } satisfies PipingPickHit;
+          this.root.add(joint);
+          this.pickTargets.push(joint);
+        }
       }
+
+      // Protocol support symbols (UXML multi-restraints + UI anchors/guides)
+      const supportRecords: PipingSupportRecordSpec[] = node.supports && node.supports.length > 0
+        ? node.supports
+        : node.kind === "anchor"
+          ? [{ id: `${node.id}_anchor`, family: "ANCHOR", tag: node.label }]
+          : node.kind === "guide"
+            ? [{ id: `${node.id}_guide`, family: "GUIDE", tag: node.label }]
+            : [];
+
+      const occupiedDirs: Vec3Tuple[] = [];
+      supportRecords.forEach((sup, slotIndex) => {
+        const supHostSeg = sup.hostSegmentId ? incSegs.find((s) => s.id === sup.hostSegmentId) : undefined;
+        const supHostInfo = supHostSeg ? resolveHostInfo([supHostSeg], nodeMap) : { tangent, odMm };
+        const supIr = compileSupportGraphicIR({
+          id: sup.id,
+          node: node.id,
+          supportTag: sup.tag || node.label,
+          family: sup.family,
+          axis: sup.axis,
+          sign: sup.sign,
+          gapMm: sup.gapMm,
+          springResolved: sup.springResolved,
+          attrs: sup.sourceAttrs,
+        }, {
+          point: scale(node.positionM, 1000),
+          tangent: supHostInfo.tangent,
+          odMm: supHostInfo.odMm,
+          worldUp: [0, 1, 0],
+          slotIndex,
+          occupiedDirs,
+        });
+        if (supIr.family === "REST" || supIr.family === "SPRING_CAN") occupiedDirs.push([0, -1, 0]);
+        const grp = buildThreeGroupFromGraphicIR(supIr, {
+          sceneScale: 0.001,
+          pickTag: { kind: "node", id: node.id } satisfies PipingPickHit,
+        }, this.pickTargets);
+        this.root.add(grp);
+      });
 
       // Cantilevered SBC visual stub protruding vertically (+Y)
       if (node.sbc) {
@@ -151,9 +264,9 @@ export class PipingOverlayLayer {
         this.root.add(stub);
         this.pickTargets.push(stub);
 
-        const valveMassSphere = new THREE.Mesh(new THREE.SphereGeometry(stubR * 2.1, 12, 10), this.accentMat);
-        valveMassSphere.position.set(pos.x, pos.y + baseR + stubLen, pos.z);
-        this.root.add(valveMassSphere);
+        const valveMass = new THREE.Mesh(new THREE.SphereGeometry(stubR * 1.9, 12, 10), this.accentMat);
+        valveMass.position.set(pos.x, pos.y + baseR + stubLen, pos.z);
+        this.root.add(valveMass);
       }
 
       // Closed side-branch dead-leg visual stub protruding in +Z
@@ -179,16 +292,17 @@ export class PipingOverlayLayer {
         this.pickTargets.push(probe);
       }
 
-      // Highlight ring for selected node or High-LOF hotspot halo
-      if (this.selectedId === node.id) {
-        const sel = new THREE.Mesh(new THREE.SphereGeometry(nodeR * 1.45, 16, 12), this.selectedRingMat);
-        sel.position.copy(pos);
-        sel.material = new THREE.MeshBasicMaterial({ color: 0x38bdf8, wireframe: true });
-        this.root.add(sel);
-      } else if (band === "high") {
-        const halo = new THREE.Mesh(new THREE.SphereGeometry(nodeR * 1.65, 16, 12), this.highHaloMat);
-        halo.position.copy(pos);
-        this.root.add(halo);
+      // Crisp selection or node-specific High-LOF collar ring (keeps supports & valves uncluttered)
+      const hasNodeHighRisk =
+        nodeRes !== undefined &&
+        [nodeRes.aivLof,nodeRes.cavitationLof,nodeRes.deadLegLof,nodeRes.sbcLof,nodeRes.twLof].some(v=>typeof v==="number"&&Number.isFinite(v)&&v>=0.5);
+      if (this.selectedId === node.id || hasNodeHighRisk) {
+        const ringMat = this.selectedId === node.id ? this.selectedRingMat : this.highRingMat;
+        const ring = new THREE.Mesh(new THREE.TorusGeometry(baseR * 1.48, Math.max(0.008, baseR * 0.1), 10, 24), ringMat);
+        ring.position.copy(pos);
+        ring.quaternion.setFromUnitVectors(UP_VEC, new THREE.Vector3(...tangent));
+        ring.rotateX(Math.PI / 2);
+        this.root.add(ring);
       }
     }
   }
@@ -211,23 +325,18 @@ export class PipingOverlayLayer {
 
   private clearMeshes(): void {
     this.pickTargets.length = 0;
+    const keep = new Set<THREE.Material>([
+      this.bandMaterials.low,
+      this.bandMaterials.medium,
+      this.bandMaterials.high,
+      this.accentMat,
+      this.selectedRingMat,
+      this.highRingMat,
+    ]);
     while (this.root.children.length > 0) {
       const child = this.root.children[0];
       this.root.remove(child);
-      if (child instanceof THREE.Mesh) {
-        child.geometry.dispose();
-        if (
-          child.material instanceof THREE.Material &&
-          child.material !== this.bandMaterials.low &&
-          child.material !== this.bandMaterials.medium &&
-          child.material !== this.bandMaterials.high &&
-          child.material !== this.accentMat &&
-          child.material !== this.selectedRingMat &&
-          child.material !== this.highHaloMat
-        ) {
-          child.material.dispose();
-        }
-      }
+      disposeGroupTree(child, keep);
     }
   }
 
@@ -244,6 +353,6 @@ export class PipingOverlayLayer {
     this.bandMaterials.high.dispose();
     this.accentMat.dispose();
     this.selectedRingMat.dispose();
-    this.highHaloMat.dispose();
+    this.highRingMat.dispose();
   }
 }

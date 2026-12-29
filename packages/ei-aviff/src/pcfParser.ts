@@ -1,4 +1,4 @@
-import type { PipingNetworkSpec, PipingNodeKind, PipingNodeSpec, PipingSegmentSpec, UxmlDiagnostic, Vec3 } from "@g3d/core-contracts";
+import type { PipingNetworkSpec, PipingNodeKind, PipingNodeSpec, PipingSegmentSpec, PipingComponentClass, UxmlDiagnostic, Vec3 } from "@g3d/core-contracts";
 import { ASME_PIPE_SCHEDULES } from "./pipeSchedules";
 
 const heads=new Set(["PIPE","ELBOW","BEND","TEE","TEE-SET-ON","CROSS","REDUCER-CONCENTRIC","REDUCER-ECCENTRIC","VALVE","FLANGE","SUPPORT","OLET","INSTRUMENT"]);
@@ -68,7 +68,11 @@ export function parsePcfToPipingNetwork(pcfText:string,name="Imported PCF Isomet
   function add(c:Card,a:PipingNodeSpec,b:PipingNodeSpec,bore:number|undefined,suffix:string) {
     if(a.id===b.id||dist(a.positionM,b.positionM)<1e-8)return;
     const sect=section(bore,c);const id=`seg_${segments.length+1}`;
-    segments.push({id,label:`${c.type} ${c.index} ${suffix}`,startNodeId:a.id,endNodeId:b.id,...sect,fluidPhase:"gas",fluidDensityKgM3:25,fluidVelocityMs:22,speedOfSoundMs:420,operatingPressurePa:3e6,supportClass:"medium",fitInputBasis:"provisional"});
+    const skey=(c.attrs.get("SKEY")??"").toUpperCase(),componentClass:PipingComponentClass|undefined=c.type==="VALVE"?"VALVE":c.type==="FLANGE"?"FLANGE":c.type.startsWith("REDUCER")?"REDUCER":c.type==="OLET"&&suffix.startsWith("branch")?"OLET":c.type==="INSTRUMENT"?"RIGID":undefined;
+    const endSection=componentClass==="REDUCER"&&c.ends[1]?.bore!==undefined?section(c.ends[1].bore,c):undefined;
+    const nominalMm=(v:number|undefined)=>v===undefined?undefined:v*(boreUnit==="MM"?1:25.4);
+    const graphic=componentClass?{rawType:[c.type,skey].filter(Boolean).join(" "),subtype:skey||undefined,isEccentric:componentClass==="REDUCER"?c.type==="REDUCER-ECCENTRIC":undefined,smallOdMm:endSection?Math.min(sect.outerDiameterMm,endSection.outerDiameterMm):undefined,startBoreMm:nominalMm(c.ends[0]?.bore),endBoreMm:nominalMm(c.ends[1]?.bore)}:undefined;
+    segments.push({id,label:`${c.type} ${c.index} ${suffix}`,startNodeId:a.id,endNodeId:b.id,...sect,fluidPhase:"gas",fluidDensityKgM3:25,fluidVelocityMs:22,speedOfSoundMs:420,operatingPressurePa:3e6,supportClass:"medium",fitInputBasis:"provisional",...(componentClass?{componentClass,componentGraphic:graphic}:{})});
     spanLine.set(id,c.line);
   }
   const attachments:{card:Card,point:Point,node?:PipingNodeSpec}[]=[];
@@ -98,9 +102,18 @@ export function parsePcfToPipingNetwork(pcfText:string,name="Imported PCF Isomet
   // Bind a support or outlet only to an identified same-line physical span,
   // splitting at its actual projected station. An ambiguous or absent host
   // is explicitly held; no invented anchor or disconnected support node.
+  function supportGraphic(n:PipingNodeSpec,c:Card,hostSegmentId?:string){
+    if(c.type!=="SUPPORT")return;
+    const key=(c.attrs.get("SUPPORT-TYPE")??c.attrs.get("SKEY")??"").trim().toUpperCase();
+    const family=/^(ANCHOR|ANC)$/.test(key)?"ANCHOR":/^(REST|SHOE)$/.test(key)?"REST":/^(GUIDE|GUID)$/.test(key)?"GUIDE":/^(LINE_STOP|LINE-STOP|LIM)$/.test(key)?"LINE_STOP":"SINGLE_AXIS_WARNING";
+    if(family==="ANCHOR")n.kind="anchor";
+    const record={id:cardId(c),family,hostSegmentId,sourceAttrs:Object.fromEntries(c.attrs)};
+    n.supports=[...(n.supports??[]),record];
+    if(family==="SINGLE_AXIS_WARNING")warn("PCF_UNQUALIFIED_RESTRAINT_GRAPHIC","Missing or unsupported PCF restraint type; warning glyph only.",cardId(c));
+  }
   for(const a of attachments){
     const existing=nodes.filter(n=>nodeLine.get(n.id)===a.card.line&&dist(n.positionM,a.point.pos)<tolM&&segments.some(s=>s.startNodeId===n.id||s.endNodeId===n.id));
-    if(existing.length===1&&!a.node){if(existing[0].kind==="free")existing[0].kind="guide";else warn("PCF_SUPPORT_ON_FITTING","Support shares a fitting node; restraint type needs review.",cardId(a.card));continue;}
+    if(existing.length===1&&!a.node){const n=existing[0],inc=segments.filter(s=>s.startNodeId===n.id||s.endNodeId===n.id);if(n.kind==="free")n.kind="guide";else warn("PCF_SUPPORT_ON_FITTING","Support shares a fitting node; restraint type needs review.",cardId(a.card));supportGraphic(n,a.card,inc.length===1?inc[0].id:undefined);continue;}
     const matches=segments.flatMap(s=>{
       if(spanLine.get(s.id)!==a.card.line||a.node&&(s.startNodeId===a.node.id||s.endNodeId===a.node.id))return [];
       const n0=nodes.find(n=>n.id===s.startNodeId)!,n1=nodes.find(n=>n.id===s.endNodeId)!;
@@ -110,7 +123,7 @@ export function parsePcfToPipingNetwork(pcfText:string,name="Imported PCF Isomet
     });
     if(matches.length!==1){warn("PCF_HOST_UNRESOLVED","No unique same-line host span at source station; attachment remains unqualified.",cardId(a.card));continue;}
     const {s,q}=matches[0],n=a.node??node(q,"guide",a.card.line,cardId(a.card)),end=s.endNodeId;
-    s.endNodeId=n.id;const splitId=`${s.id}:split:${n.id}`;segments.push({...s,id:splitId,startNodeId:n.id,endNodeId:end,label:s.label+" (split)"});spanLine.set(splitId,a.card.line);
+    supportGraphic(n,a.card,s.id);s.endNodeId=n.id;const splitId=`${s.id}:split:${n.id}`;segments.push({...s,id:splitId,startNodeId:n.id,endNodeId:end,label:s.label+" (split)"});spanLine.set(splitId,a.card.line);
   }
   if(!nodes.length||!segments.length)throw new Error("PCF contains no source-supported screening spans.");
   warn("ASSUMED_PCF_OPERATING_FLUID","PCF does not establish process density, velocity, pressure or acoustic speed; editable provisional screening properties, not engineering authority.");

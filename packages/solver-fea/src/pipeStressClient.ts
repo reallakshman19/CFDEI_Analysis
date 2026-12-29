@@ -18,6 +18,8 @@ import {
   toGlobal12Ts,
   toLocal12Ts,
 } from "./pipeStressMath";
+import {makePipeRigidMap} from "./pipeRigidLink";
+import {uniformSectionEnvelope} from "./pipeStressSection";
 import {validatePipeStressInput} from "./pipeStressInputValidation";
 import { ensureRustFeaWasm } from "./wasmSolverWorker";
 
@@ -32,7 +34,8 @@ export function solveNonlinearPipeStressTs(spec: NonlinearPipeStressSpec): Nonli
   const nu = spec.poissonsRatio;
   const gMod = eMod / (2 * (1 + nu));
 
-  const fixedMask = new Array<boolean>(dofCount).fill(false);
+  const fixedMask = new Array<boolean>(dofCount).fill(false),rigid=makePipeRigidMap(spec);
+  for(const n of rigid.slaves)for(let k=0;k<6;k++)fixedMask[n*6+k]=true;
   for (const sup of spec.supports) {
     if (sup.kind === "anchor") {
       for (let d = 0; d < 6; d += 1) fixedMask[sup.nodeIndex * 6 + d] = true;
@@ -52,7 +55,7 @@ export function solveNonlinearPipeStressTs(spec: NonlinearPipeStressSpec): Nonli
     const jTors = 2 * iBend;
 
     const factors = computeB313FactorsTs(
-      el.fittingKind, el.outerDiameterMm, el.wallThicknessMm,
+      el.fittingKind, el.fittingHeaderOdMm??el.outerDiameterMm, el.fittingHeaderWallMm??el.wallThicknessMm,
       el.bendRadiusM, el.padThicknessMm, el.pressurePa, eMod, el.branchOdMm, el.branchWallMm
     );
     const ei = (eMod * iBend) / factors.flexibilityK;
@@ -96,7 +99,7 @@ export function solveNonlinearPipeStressTs(spec: NonlinearPipeStressSpec): Nonli
     const fPressLoc = Float64Array.from([-fPAx, 0, 0, 0, 0, 0, fPAx, 0, 0, 0, 0, 0]);
 
     return {
-      el, r3, aMetal, zMod, od, tEff, factors, kl,
+      el, r3, len, aMetal, zMod, od, tEff, factors, kl, fGravLoc, distributedGravity:[wx,wy,wz] as Vec3,
       kg: rotate12x12Ts(kl, r3), mg: rotate12x12Ts(ml, r3),
       fGravG: toGlobal12Ts(fGravLoc, r3), fThermLoc, fThermG: toGlobal12Ts(fThermLoc, r3),
       fPressLoc, fPressG: toGlobal12Ts(fPressLoc, r3),
@@ -114,11 +117,10 @@ export function solveNonlinearPipeStressTs(spec: NonlinearPipeStressSpec): Nonli
       pe.el.endNode * 6, pe.el.endNode * 6 + 1, pe.el.endNode * 6 + 2, pe.el.endNode * 6 + 3, pe.el.endNode * 6 + 4, pe.el.endNode * 6 + 5,
     ];
     for (let i = 0; i < 12; i += 1) {
-      fSus[d[i]] += pe.fGravG[i] + pe.fPressG[i];
-      fOpe[d[i]] += pe.fGravG[i] + pe.fPressG[i] + pe.fThermG[i];
-      for (let j = 0; j < 12; j += 1) {
-        KBase[d[i] * dofCount + d[j]] += pe.kg[i * 12 + j];
-        MBase[d[i] * dofCount + d[j]] += pe.mg[i * 12 + j];
+      rigid.add(fSus,d[i],pe.fGravG[i]+pe.fPressG[i]);
+      rigid.add(fOpe,d[i],pe.fGravG[i]+pe.fPressG[i]+pe.fThermG[i]);
+      for(let j=0;j<12;j++)for(const [a,x] of rigid.rows[d[i]])for(const [b,y] of rigid.rows[d[j]]){
+        KBase[a*dofCount+b]+=x*y*pe.kg[i*12+j];MBase[a*dofCount+b]+=x*y*pe.mg[i*12+j];
       }
     }
   }
@@ -129,13 +131,13 @@ export function solveNonlinearPipeStressTs(spec: NonlinearPipeStressSpec): Nonli
       const mHalf = (Math.abs(pe.fGravG[1]) + Math.abs(pe.fGravG[7])) * 0.5 / G_ACCEL;
       for (const nid of [pe.el.startNode, pe.el.endNode]) {
         const d0 = nid * 6;
-        fOcc[d0] += mHalf * gx * G_ACCEL; fOcc[d0 + 1] += mHalf * gy * G_ACCEL; fOcc[d0 + 2] += mHalf * gz * G_ACCEL;
+        rigid.add(fOcc,d0,mHalf*gx*G_ACCEL);rigid.add(fOcc,d0+1,mHalf*gy*G_ACCEL);rigid.add(fOcc,d0+2,mHalf*gz*G_ACCEL);
       }
     }
   }
   for (const ofItem of spec.occasionalForces ?? []) {
     const d0 = ofItem.nodeIndex * 6;
-    fOcc[d0] += ofItem.forceN[0]; fOcc[d0 + 1] += ofItem.forceN[1]; fOcc[d0 + 2] += ofItem.forceN[2];
+    for(let k=0;k<3;k++)rigid.add(fOcc,d0+k,ofItem.forceN[k]);
   }
 
   let diagSum = 0;
@@ -275,12 +277,14 @@ export function solveNonlinearPipeStressTs(spec: NonlinearPipeStressSpec): Nonli
 
   const elemLocalF = (pe: (typeof prepared)[number], u: Float64Array, th: boolean, pr: boolean): Float64Array => {
     const ug = new Float64Array(12);
-    for (let c = 0; c < 6; c += 1) { ug[c] = u[pe.el.startNode * 6 + c]; ug[6 + c] = u[pe.el.endNode * 6 + c]; }
+    for (let c = 0; c < 6; c += 1) { ug[c]=rigid.value(u,pe.el.startNode*6+c);ug[6+c]=rigid.value(u,pe.el.endNode*6+c); }
     const ul = toLocal12Ts(ug, pe.r3);
     const fl = new Float64Array(12);
     for (let r = 0; r < 12; r += 1) {
       let s = 0;
       for (let c = 0; c < 12; c += 1) s += pe.kl[r * 12 + c] * ul[c];
+      // Consistent member end resultants, including distributed self-weight.
+      s -= pe.fGravLoc[r];
       if (th) s -= pe.fThermLoc[r];
       if (pr) s -= pe.fPressLoc[r];
       fl[r] = s;
@@ -310,8 +314,11 @@ export function solveNonlinearPipeStressTs(spec: NonlinearPipeStressSpec): Nonli
       return Math.hypot(sp + fax / pe.aMetal / 1e6 + sb, 2 * st);
     };
 
-    const susMpa = Math.max(evalEnd(flS, 0, spMpa, false), evalEnd(flS, 6, spMpa, false));
-    const occMpa = Math.max(evalEnd(flC, 0, spMpa, false), evalEnd(flC, 6, spMpa, false));
+    const stressEnvelope=(fl:Float64Array)=>{
+      const v=uniformSectionEnvelope(fl,pe.distributedGravity,pe.len,iiS,ioS);
+      return Math.hypot(spMpa+v.axialN/pe.aMetal/1e6+v.bendingNm/pe.zMod/1e6,v.torsionNm/pe.zMod/1e6);
+    };
+    const susMpa=stressEnvelope(flS),occMpa=stressEnvelope(flC);
     const expMpa = Math.max(evalEnd(dfE, 0, 0, true), evalEnd(dfE, 6, 0, true));
     const saAllow = fCyc * (1.25 * scMpa + 0.25 * shMpa) + (spec.useLiberalAllowable !== false ? fCyc * Math.max(0, shMpa - susMpa) : 0);
 
@@ -341,7 +348,7 @@ export function solveNonlinearPipeStressTs(spec: NonlinearPipeStressSpec): Nonli
   let maxOpeDispMm = 0;
   const opeDispM: Vec3[] = [];
   for (let n = 0; n < nNodes; n += 1) {
-    const v: Vec3 = [ope.u[n * 6], ope.u[n * 6 + 1], ope.u[n * 6 + 2]];
+    const v:Vec3=[rigid.value(ope.u,n*6),rigid.value(ope.u,n*6+1),rigid.value(ope.u,n*6+2)];
     maxOpeDispMm = Math.max(maxOpeDispMm, Math.hypot(v[0], v[1], v[2]) * 1000);
     opeDispM.push(v);
   }
@@ -370,11 +377,14 @@ export class PipeStressClient implements PipeStressPort {
     const wasm = await ensureRustFeaWasm();
     const raw = wasm.run_nonlinear_pipe_stress_wasm({
       nodes_m: spec.nodesM,
+      rigid_links:(spec.rigidLinks??[]).map(x=>({id:x.id,master_node:x.masterNode,slave_node:x.slaveNode})),
       elements: spec.elements.map((e) => ({
         id: e.id, start_node: e.startNode, end_node: e.endNode,
         outer_diameter_mm: e.outerDiameterMm, wall_thickness_mm: e.wallThicknessMm,
         corrosion_allowance_mm: e.corrosionAllowanceMm ?? null, fitting_kind: e.fittingKind,
         bend_radius_m: e.bendRadiusM ?? null, pad_thickness_mm: e.padThicknessMm ?? null,
+        branch_od_mm:e.branchOdMm??null,branch_wall_mm:e.branchWallMm??null,
+        fitting_header_od_mm:e.fittingHeaderOdMm??null,fitting_header_wall_mm:e.fittingHeaderWallMm??null,
         pressure_pa: e.pressurePa, delta_temp_c: e.deltaTempC,
         fluid_density_kg_m3: e.fluidDensityKgM3, insulation_mass_kg_m: e.insulationMassKgM ?? 0,
       })),

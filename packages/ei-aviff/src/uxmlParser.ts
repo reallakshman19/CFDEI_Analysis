@@ -11,6 +11,8 @@ import { supportSpanClass } from "@g3d/core-contracts";
 import { parseAuthoredNetworkV2 } from "./authoredUxmlV2";
 import { resolveLegacyAnchorConnectivity, SNAP_MM } from "./legacyUxmlConnectivity";
 import {
+  extractUxmlComponentGraphic,
+  extractUxmlSupportRecords,
   hydrateNodeAttachmentsFromAttrs,
   mapUxmlComponentKind,
   parsePipingSystemXml,
@@ -60,12 +62,16 @@ function buildNetworkFromRawUxml(doc: ParsedUxmlDocument, fileName: string): Uxm
   };
 
   // Resolve supports onto host straight segments cleanly
-  type HostStation = { id: string; kind: PipingNodeKind; stationMm: number; label: string; extra?: Partial<PipingNodeSpec>; sourceSupport?: PipingSourceSupport };
+  type HostStation = { id: string; kind: PipingNodeKind; stationMm: number; label: string; extra?: Partial<PipingNodeSpec>; sourceSupport?: PipingSourceSupport; tap?:{component:RawRecord;rootAnchorId:string;hostComponentId:string;hostSegmentId:string;stationMm:number;offsetMm:number} };
   const hostStationsBySeg = new Map<string, HostStation[]>();
+  const compMap = new Map(doc.components.map((c) => [strVal(c.id), c]));
   let unresolvedSupportCount = 0;
   const supportNodeByComponent = new Map<string, PipingNodeSpec>();
   const usedSupportIds = new Set<string>();
+  const tapBindings:{node:PipingNodeSpec;tap:NonNullable<HostStation["tap"]>}[]=[];
   function bindSupport(node: PipingNodeSpec, station: HostStation) {
+    if(station.tap&&!tapBindings.some(t=>t.tap.rootAnchorId===station.tap!.rootAnchorId))tapBindings.push({node,tap:station.tap});
+    if(station.extra?.supports?.length){const rows=[...(node.supports??[])];for(const q of station.extra.supports)if(!rows.some(x=>x.id===q.id))rows.push(q);node.supports=rows;}
     if (!station.sourceSupport) return;
     node.sourceSupports = [...(node.sourceSupports ?? []), station.sourceSupport];
     supportNodeByComponent.set(station.id,node); usedSupportIds.add(station.id);
@@ -87,10 +93,12 @@ function buildNetworkFromRawUxml(doc: ParsedUxmlDocument, fileName: string): Uxm
     }
     const hostSegId = strVal(host.segmentId);
     const stationMm = numOrNull(host.stationMm)!;
+    const supComp = compMap.get(supId);
+    const supRecords = extractUxmlSupportRecords(sup, supComp, strVal(sup.id||supId), doc.axes.storedUp).map(v=>({...v,hostSegmentId:hostSegId,sourceAttrs:{...v.sourceAttrs,sourceHostSegmentId:hostSegId}}));
     const list = hostStationsBySeg.get(hostSegId) ?? [];
-    const sourceSupport: PipingSourceSupport = {sourceId: strVal(sup.id || supId), sourceKind: kindUpper || "UNKNOWN", sourceHostSegmentId: hostSegId, sourceStationMm: stationMm, sourceRestraint: restraint};
+    const sourceSupport: PipingSourceSupport = {sourceId: strVal(sup.id || supId), sourceKind: kindUpper || "UNKNOWN", sourceHostSegmentId: hostSegId, sourceStationMm: stationMm, sourceStoredUp: doc.axes.storedUp, sourceRestraint: restraint};
     if (kindUpper !== "ANCHOR" && kindUpper !== "GUIDE") diagnostics.push({severity:"warning",code:"SOURCE_RESTRAINT_PROJECTION",recordId:supId,message:`Source ${kindUpper || "UNKNOWN"} restraint retained; GUIDE is a screening symbol, not equivalent structural restraint.`});
-    list.push({ id: supId, kind: nKind, stationMm, label: `${supId} (${kindUpper || "SUP"})`, sourceSupport });
+    list.push({ id: supId, kind: nKind, stationMm, label: `${supId} (${kindUpper || "SUP"})`, sourceSupport, extra:{supports:supRecords} });
     hostStationsBySeg.set(hostSegId, list);
   }
 
@@ -100,29 +108,34 @@ function buildNetworkFromRawUxml(doc: ParsedUxmlDocument, fileName: string): Uxm
     const hostSegId = strVal(hostInfo.hostSegmentId);
     const stationMm = numOrNull(hostInfo.stationMm);
     const rootAnchorId = strVal(hostInfo.rootAnchorId);
-    if (hostSegId && stationMm !== null && rootAnchorId && anchorById.has(rootAnchorId)) {
-      const list = hostStationsBySeg.get(hostSegId) ?? [];
-      const oletId = strVal(c.id);
-      list.push({
-        id: `${oletId}_TAP`,
-        kind: "tee",
-        stationMm,
-        label: `OLET-${oletId.slice(0, 8)}`,
-        extra: { weldType: "weldolet" },
-      });
-      hostStationsBySeg.set(hostSegId, list);
-    }
+    const joint=rec(rec(rec(c.derived).engineeringGeometry).equipmentJoint);
+    const shellId=strVal(joint.shellId),station=stationMm??numOrNull(joint.stationMm);
+    const root=rootAnchorId||strVal(doc.ports.find(p=>p.componentId===c.id&&p.role==="OLET_HEADER_TAP")?.anchorId);
+    const candidates=doc.segments.filter(s=>strVal(s.type).toUpperCase()==="PIPE_AXIS"&&(hostSegId?s.id===hostSegId:s.componentId===shellId));
+    if(candidates.length!==1||station===null||!root||!anchorById.has(root))continue;
+    const host=candidates[0],a=anchorById.get(strVal(host.startAnchorId)),b=anchorById.get(strVal(host.endAnchorId)),p=anchorById.get(root);
+    if(!a||!b||!p)continue;
+    const scale=doc.unitScaleToM*1000,L=Math.hypot(b.pt.x-a.pt.x,b.pt.y-a.pt.y,b.pt.z-a.pt.z)*scale;
+    if(station<0||station>L||!(L>0)){diagnostics.push({severity:"warning",code:"OLET_HOST_STATION_INVALID",recordId:strVal(c.id),message:"Explicit OLET host station is outside source span; no connection invented."});continue;}
+    const v=[b.pt.x-a.pt.x,b.pt.y-a.pt.y,b.pt.z-a.pt.z],d=[p.pt.x-a.pt.x,p.pt.y-a.pt.y,p.pt.z-a.pt.z].map((x,i)=>(x-v[i]*station/L)*scale);
+    const offset=Math.hypot(...d),axis=v.map(x=>x*scale/L),along=Math.abs(d.reduce((sum,x,i)=>sum+x*axis[i],0)),radius=numOrNull(joint.shellRadiusMm)??resolveSectionMm(compMap.get(strVal(host.componentId))??{}).odMm/2;
+    if(along>SNAP_MM||Math.abs(offset-radius)>SNAP_MM||!(offset>0)){diagnostics.push({severity:"warning",code:"OLET_HOST_GEOMETRY_MISMATCH",recordId:strVal(c.id),message:"Explicit joint station and source radial location do not agree; offset connection held."});continue;}
+    const id=strVal(host.id),list=hostStationsBySeg.get(id)??[];
+    list.push({id:`${strVal(c.id)}_TAP`,kind:"tee",stationMm:station,label:`OLET-${strVal(c.id).slice(0,8)}`,extra:{weldType:"weldolet"},tap:{component:c,rootAnchorId:root,hostComponentId:strVal(host.componentId),hostSegmentId:id,stationMm:station,offsetMm:offset}});
+    hostStationsBySeg.set(id,list);
+
   }
 
   const segments: PipingSegmentSpec[] = [];
-  const compMap = new Map(doc.components.map((c) => [strVal(c.id), c]));
+  const bySourceSpan=new Map<string,PipingSegmentSpec[]>();
   let visualElbowCount = 0;
 
-  const pushSeg = (comp: RawRecord, aNode: PipingNodeSpec, bNode: PipingNodeSpec, suffixLabel = "") => {
+  const pushSeg = (comp: RawRecord, aNode: PipingNodeSpec, bNode: PipingNodeSpec, suffixLabel = "", sourceSpanId?:string) => {
     if (aNode.id === bNode.id) return;
     const compId = strVal(comp.id);
     const sec = resolveSectionMm(comp);
     const op = resolveOperatingProps(comp, doc.pressureScaleToPa, diagnostics, compId);
+    const cg = extractUxmlComponentGraphic(comp, doc.unitScaleToM, doc.axes.storedUp);
     const lenM = Math.hypot(
       bNode.positionM[0] - aNode.positionM[0],
       bNode.positionM[1] - aNode.positionM[1],
@@ -155,7 +168,10 @@ function buildNetworkFromRawUxml(doc: ParsedUxmlDocument, fileName: string): Uxm
       operatingPressurePa: op.operatingPressurePa,
       supportClass,
       fitInputBasis: "provisional",
+      componentClass: cg.componentClass,
+      componentGraphic: cg.componentGraphic,
     });
+    if(sourceSpanId){const group=bySourceSpan.get(sourceSpanId)??[];group.push(segments.at(-1)!);bySourceSpan.set(sourceSpanId,group);}
   };
 
   // Emit Segments (splitting PIPE_AXIS at mid-span supports/OLET hosts)
@@ -176,6 +192,8 @@ function buildNetworkFromRawUxml(doc: ParsedUxmlDocument, fileName: string): Uxm
     const totalMm = Math.hypot(bAnchor.pt.x - aAnchor.pt.x, bAnchor.pt.y - aAnchor.pt.y, bAnchor.pt.z - aAnchor.pt.z)*doc.unitScaleToM*1000;
     const startNode = ensureNodeForAnchor(startA, mapUxmlComponentKind(cKind));
     const endNode = ensureNodeForAnchor(endA, mapUxmlComponentKind(cKind));
+
+
 
     const stations = [...(hostStationsBySeg.get(strVal(s.id)) ?? [])].sort((x, y) => x.stationMm - y.stationMm);
     if (sType === "PIPE_AXIS" && stations.length > 0 && totalMm > 1) {
@@ -212,13 +230,31 @@ function buildNetworkFromRawUxml(doc: ParsedUxmlDocument, fileName: string): Uxm
           if (st.kind === "anchor" || prevNode.kind === "free") prevNode.kind = st.kind; bindSupport(prevNode,st); continue;
         }
         nodes.push(stNode); bindSupport(stNode,st);
-        pushSeg(comp, prevNode, stNode, `[${splitIdx++}]`);
+        pushSeg(comp, prevNode, stNode, `[${splitIdx++}]`,strVal(s.id));
         prevNode = stNode;
       }
-      pushSeg(comp, prevNode, endNode, splitIdx > 1 ? `[${splitIdx}]` : "");
+      pushSeg(comp, prevNode, endNode, splitIdx > 1 ? `[${splitIdx}]` : "",strVal(s.id));
     } else {
-      pushSeg(comp, startNode, endNode);
+      pushSeg(comp, startNode, endNode,"",strVal(s.id));
     }
+  }
+
+  // A declared equipment joint is a centreline-to-shell radial offset,
+  // not a coordinate snap and not an extra support.
+  for(const {node,tap} of tapBindings){
+    const root=ensureNodeForAnchor(tap.rootAnchorId,"tee");
+    if(root.id===node.id)continue;
+    pushSeg(tap.component,node,root,"[explicit header offset]");
+    const seg=segments.at(-1)!;seg.componentClass="RIGID";seg.componentGraphic={rawType:"OLET_HEADER_OFFSET"};seg.sourceRigidOffset={hostComponentId:tap.hostComponentId,hostSegmentId:tap.hostSegmentId,stationMm:tap.stationMm,rootAnchorId:tap.rootAnchorId,offsetMm:tap.offsetMm};seg.fitInputBasis="provisional";
+    diagnostics.push({severity:"info",code:"OLET_EXPLICIT_HOST_OFFSET",recordId:strVal(tap.component.id),message:"Source equipment joint verified against actual radial shell point and host station; exact centreline offset retained separately from pipe spans."});
+  }
+
+  // Preserve the qualified physical source host in the graphical projection:
+  // split spans retain the same directed axis; only an incident mapped span may be used.
+  for(const n of nodes)for(const q of n.supports??[]){
+    if(!q.hostSegmentId)continue;
+    const host=(bySourceSpan.get(q.hostSegmentId)??[]).find(s=>s.startNodeId===n.id||s.endNodeId===n.id);
+    if(host)q.hostSegmentId=host.id;else{q.hostSegmentId=undefined;diagnostics.push({severity:"warning",code:"SUPPORT_GRAPHIC_HOST_UNRESOLVED",recordId:q.id,message:"Normalized symbol host not resolved; raw source identity retained."});}
   }
 
   // Emit TEE / CROSS center-to-port legs & mark branchOdMm
@@ -234,7 +270,7 @@ function buildNetworkFromRawUxml(doc: ParsedUxmlDocument, fileName: string): Uxm
     if (kindUpper === "ELBOW") {
       if (cpAnchor) {
         const cpNode = ensureNodeForAnchor(cpAnchor, "elbow", strVal(c.name || c.id));
-        cpNode.kind = "elbow";
+        cpNode.kind = "elbow";cpNode.componentGraphic={...extractUxmlComponentGraphic(c,doc.unitScaleToM,doc.axes.storedUp).componentGraphic};
       }
       const basis = strVal(attrs["ENGINEERING-BEND-BASIS"] || derived.engineeringGeometryStatus);
       if (basis.includes("VISUAL_CORNER_ONLY")) {
@@ -254,8 +290,13 @@ function buildNetworkFromRawUxml(doc: ParsedUxmlDocument, fileName: string): Uxm
       cpNode.branchOdMm = numOrNull(geom.branchOdMm) ?? numOrNull(c.branchBore) ?? undefined;
       for (const aId of Array.isArray(c.anchorIds) ? (c.anchorIds as unknown[]).map(strVal) : []) {
         if (aId === cpAnchor || !anchorById.has(aId)) continue;
-        const legEnd = ensureNodeForAnchor(aId, "free");
-        pushSeg(c, cpNode, legEnd);
+        const legEnd = ensureNodeForAnchor(aId,"free"),role=anchorById.get(aId)?.role,prior=segments.length;
+        pushSeg(c,cpNode,legEnd);
+        if(segments.length>prior){const s=segments.at(-1)!,bo=numOrNull(geom.branchOdMm),bt=numOrNull(geom.branchWallThicknessMm),ho=s.outerDiameterMm,ht=s.wallThicknessMm;
+          s.componentGraphic={...s.componentGraphic,sourcePortRole:role,headerOdMm:ho,headerWallMm:ht,branchOdMm:bo??undefined,branchWallMm:bt??undefined};
+          if(role==="BP"&&bo!==null&&bt!==null&&bo>2*bt&&bt>0){s.outerDiameterMm=bo;s.wallThicknessMm=bt;s.npsLabel=strVal(c.branchBore||"UNKNOWN");s.schedule="SOURCE";}
+          else if(role==="BP")diagnostics.push({severity:"warning",code:"TEE_BRANCH_SECTION_HELD",recordId:strVal(c.id),message:"Branch OD/wall absent; source exact branch section not established."});
+        }
       }
     }
 

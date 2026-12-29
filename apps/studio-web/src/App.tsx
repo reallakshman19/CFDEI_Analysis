@@ -320,7 +320,7 @@ export function App({
               onSelectModeIndex={(idx) => { setActiveModeIndex(idx); if (activeMesh && activeModal) showModalMode(activeMesh, activeModal, idx); }}
               onSetPipingSel={setPipingSel} onSetPipingNet={setPipingNet} onNewBlankPiping={newBlankPiping}
               onTriggerPcfImport={() => pcfInputRef.current?.click()} onTriggerEitImport={() => eitInputRef.current?.click()} onTriggerUxmlImport={() => uxmlInputRef.current?.click()} onTriggerJsonNetImport={() => jsonNetInputRef.current?.click()}
-              onPushPipingToStress={() => { setStatus(handoffEiNetworkToPipeStress(doc, pipingNet)); setModal("pipeStress", true); }}
+              onPushPipingToStress={() => { try{setStatus(handoffEiNetworkToPipeStress(doc, pipingNet)); setModal("pipeStress", true);}catch(e){setStatus(String(e));} }}
               onFitViewport={() => setTimeout(() => viewportRef.current?.fitToScene(), 50)}
             />
           </aside>
@@ -400,7 +400,7 @@ export function App({
               onClearPins={() => syncPins([])}
               onSetPipingNet={setPipingNet} onSetPipingSel={setPipingSel}
               onInspectEmpirical={(method, inputs) => { void onEnsureEngineeringPorts?.(); setEmpiricalSeed({ method, inputs, nonce: Date.now() }); setWorkspace("empirical"); }}
-              onLaunchTeeSubmodel={(nid) => { if (pipingReport) { setStatus(handoffEiNodeToTeeSubmodel(doc, pipingNet, pipingReport, nid)); setModal("teeSub", true); } }}
+              onLaunchTeeSubmodel={(nid) => { if (pipingReport) { try{setStatus(handoffEiNodeToTeeSubmodel(doc, pipingNet, pipingReport, nid)); setModal("teeSub", true);}catch(e){setStatus(String(e));} } }}
               onLaunchInternalCfd={({ node, seg }) => {
                 const spec = buildInternalCfdSpecFromPiping({ network: pipingNet, node, segment: seg });
                 setCfdSeed(spec);

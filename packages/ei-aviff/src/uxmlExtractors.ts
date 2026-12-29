@@ -2,10 +2,13 @@ import type {
   AcousticSourceSpec,
   DeadLegSpec,
   FluidPhase,
+  PipingComponentClass,
+  PipingComponentGraphicSpec,
   PipingNodeKind,
   PipingNodeSpec,
   PipingSegmentSpec,
   PipingSupportClass,
+  PipingSupportRecordSpec,
   PipingThermowellSpec,
   SbcAttachmentSpec,
   UxmlDiagnostic,
@@ -124,10 +127,125 @@ export function hydrateNodeAttachmentsFromAttrs(targetNode: PipingNodeSpec, attr
   const dl = tryRead<DeadLegSpec>("DEAD-LEG-JSON");
   const sbc = tryRead<SbcAttachmentSpec>("SBC-JSON");
   const tw = tryRead<PipingThermowellSpec>("THERMOWELL-JSON");
+  const sups = tryRead<PipingSupportRecordSpec[]>("SUPPORTS-JSON");
+  const cg = tryRead<PipingComponentGraphicSpec>("COMPONENT-GRAPHIC-JSON");
   if (aiv) targetNode.acousticSource = aiv;
   if (dl) targetNode.deadLeg = dl;
   if (sbc) targetNode.sbc = sbc;
   if (tw) targetNode.thermowell = tw;
+  if (Array.isArray(sups) && sups.length > 0) targetNode.supports = sups;
+  if (cg) targetNode.componentGraphic = cg;
+}
+
+export function extractUxmlComponentGraphic(
+  comp: RawRecord,
+  unitScaleToM: number,
+  storedUp: string
+): { componentClass: PipingComponentClass; componentGraphic?: PipingComponentGraphicSpec } {
+  const attrs = rec(comp.rawAttributes);
+  const explicitJson = attrs["COMPONENT-GRAPHIC-JSON"];
+  const explicitCls = strVal(attrs["COMPONENT-CLASS"]).toUpperCase();
+  if (typeof explicitJson === "string" && explicitJson.trim()) {
+    try {
+      const parsed = checkedJsonParse(explicitJson) as PipingComponentGraphicSpec;
+      const cls = (["PIPE", "FLANGE", "VALVE", "REDUCER", "OLET", "TEE", "ELBOW", "RIGID"].includes(explicitCls)
+        ? explicitCls
+        : "PIPE") as PipingComponentClass;
+      return { componentClass: cls, componentGraphic: parsed };
+    } catch { /* fallback to UXML metadata */ }
+  }
+
+  const kindUpper = strVal(comp.normalizedType || comp.type).toUpperCase();
+  const componentClass: PipingComponentClass =
+    kindUpper === "FLANGE" || kindUpper === "BLIND_FLANGE" || kindUpper === "GASKET" ? "FLANGE"
+      : kindUpper === "VALVE" ? "VALVE"
+        : kindUpper === "INSTRUMENT" || kindUpper === "STRAINER" ? "RIGID"
+        : kindUpper.includes("REDUCER") ? "REDUCER"
+          : kindUpper === "OLET" ? "OLET"
+            : kindUpper === "TEE" || kindUpper === "CROSS" ? "TEE"
+              : kindUpper === "ELBOW" || kindUpper === "BEND" ? "ELBOW"
+                : "PIPE";
+
+  if (componentClass === "PIPE") return { componentClass };
+
+  const norm = rec(comp.normalized);
+  const geom = rec(rec(comp.derived).engineeringGeometry);
+  const faceRaw = strVal(geom.flangeMatingFace || attrs.flangeMatingFace).toUpperCase();
+  const cpRaw = parsePointMm(attrs.cp ?? geom.cp);
+  const cg: PipingComponentGraphicSpec = {
+    rawType: strVal(comp.type || comp.normalizedType),
+    subtype: strVal(norm.subtype || attrs.SUBTYPE || attrs.subtype || (kindUpper === "BLIND_FLANGE" ? "BLIND" : "")) || undefined,
+    endPrep: strVal(norm.endType || attrs.ENDTYPE || attrs.endType) || undefined,
+    flangeOdMm: numOrNull(geom.flangeOdMm) ?? numOrNull(attrs.flangeOdMm) ?? undefined,
+    flangeThicknessMm: numOrNull(geom.flangeThicknessMm) ?? numOrNull(attrs.flangeThicknessMm) ?? undefined,
+    flangeHubBaseOdMm: numOrNull(geom.flangeHubBaseOdMm) ?? numOrNull(attrs.flangeHubBaseOdMm) ?? undefined,
+    flangeHubEndOdMm: numOrNull(geom.flangeHubEndOdMm) ?? numOrNull(attrs.flangeHubEndOdMm) ?? undefined,
+    flangeBoltCount: numOrNull(geom.flangeBoltCount) ?? numOrNull(attrs.flangeBoltCount) ?? undefined,
+    flangeBoltCircleMm: numOrNull(geom.flangeBoltCircleMm) ?? numOrNull(attrs.flangeBoltCircleMm) ?? undefined,
+    flangeBoltHoleMm: numOrNull(geom.flangeBoltHoleMm) ?? numOrNull(attrs.flangeBoltHoleMm) ?? undefined,
+    flangeMatingFace: faceRaw === "EP1" || faceRaw === "EP2" || faceRaw === "CENTER" ? faceRaw : undefined,
+    cpPointM: cpRaw ? uxmlPointToThreeM(cpRaw, unitScaleToM, storedUp) : undefined,
+    valveOverallHeightMm: numOrNull(geom.valveOverallHeightMm) ?? numOrNull(attrs.valveOverallHeightMm) ?? undefined,
+    valveHandwheelDiaMm: numOrNull(geom.valveHandwheelDiaMm) ?? numOrNull(attrs.valveHandwheelDiaMm) ?? undefined,
+    smallOdMm: numOrNull(geom.reducerSmallOdMm) ?? numOrNull(attrs.reducerSmallOdMm) ?? numOrNull(attrs.smallOdMm) ?? numOrNull(geom.oletOdMm) ?? undefined,
+    bendRadiusMm:numOrNull(geom.bendRadiusMm)??numOrNull(attrs["BEND-RADIUS-MM"])??undefined,
+    isEccentric: kindUpper.includes("ECCENTRIC") || strVal(norm.subtype).toUpperCase().includes("ECC"),
+  };
+  return { componentClass, componentGraphic: cg };
+}
+
+function mapUxmlAxisToThree(rawDir: string, storedUp: string): { axis?: string; sign?: string } {
+  const s = rawDir.trim().toUpperCase();
+  if (!s || s === "LATERAL" || s === "AXIAL" || s === "GLOBAL") return {};
+  const m = s.match(/^([+-]?)\s*([XYZ])$/);
+  if (!m) return {};
+  const inSign = m[1] || "";
+  const ax = m[2];
+  if (storedUp !== "+Z") return { axis: `${inSign}${ax}`, sign: inSign };
+  // Transform UXML Z-up -> Three Y-up: +X->+X, +Y->-Z, +Z->+Y
+  if (ax === "X") return { axis: inSign ? `${inSign}X` : "X", sign: inSign };
+  if (ax === "Z") return { axis: inSign ? `${inSign}Y` : "Y", sign: inSign };
+  const inv = inSign === "+" ? "-" : inSign === "-" ? "+" : "";
+  return { axis: `${inv}Z`, sign: inv };
+}
+
+function mapSingleUxmlRestraint(id: string, r: RawRecord, fallbackKind: string, storedUp: string, attrs?: RawRecord): PipingSupportRecordSpec {
+  const rawKind = strVal(r.kind || fallbackKind || "SINGLE_AXIS_WARNING").toUpperCase();
+  const dirStr = strVal(r.direction).toUpperCase();
+  const isAxisRestraint = rawKind.includes("SINGLE") || rawKind.includes("AXIS");
+  const mappedDir = isAxisRestraint || (/^[+-][XYZ]$/.test(dirStr)) ? mapUxmlAxisToThree(dirStr, storedUp) : {};
+  const rawGap = r.gap ?? (attrs ? attrs.SUPPORT_GAP_MM ?? attrs.SUPPORT_GAP ?? attrs.GAP_MM ?? attrs.GAP : undefined);
+  const gapNum = numOrNull(rawGap);
+  const springRate = numOrNull(r.springRateNPerMm) ?? (attrs ? numOrNull(attrs.SPRING_RATE) : null);
+  return {
+    id,
+    family: rawKind,
+    axis: mappedDir.axis,
+    sign: mappedDir.sign,
+    gapMm: gapNum!==null?Math.max(0,gapNum):undefined,
+    sourceAttrs:{...attrs,sourceRestraint:r},
+    springResolved: springRate !== null && springRate > 0 ? true : undefined,
+  };
+}
+
+export function extractUxmlSupportRecords(sup: RawRecord, comp: RawRecord | undefined, supId: string, storedUp: string): PipingSupportRecordSpec[] {
+  const attrs = rec(comp?.rawAttributes);
+  const explicitJson = attrs["SUPPORTS-JSON"];
+  if (typeof explicitJson === "string" && explicitJson.trim()) {
+    try {
+      const parsed = checkedJsonParse(explicitJson);
+      if (Array.isArray(parsed) && parsed.length > 0) return parsed as PipingSupportRecordSpec[];
+    } catch { /* fallback */ }
+  }
+  const restraint = rec(sup.restraint);
+  const fallbackKind = strVal(sup.supportKind || restraint.kind || "SINGLE_AXIS_WARNING");
+  const out: PipingSupportRecordSpec[] = [mapSingleUxmlRestraint(supId, restraint, fallbackKind, storedUp, attrs)];
+  const extras = Array.isArray(restraint.additionalRestraints) ? restraint.additionalRestraints : [];
+  extras.forEach((rawExtra, idx) => {
+    const extra = rec(rawExtra);
+    out.push(mapSingleUxmlRestraint(`${supId}#${idx + 2}`, extra, strVal(extra.kind || "SINGLE_AXIS_WARNING"), storedUp));
+  });
+  return out;
 }
 
 export function parsePipingSystemXml(root: XmlNode, fileName: string): UxmlParseResult {

@@ -51,7 +51,7 @@ export function exportPipingNetworkToUxml(spec: PipingNetworkSpec): string {
       "OPERATING-PRESSURE-PA": seg.operatingPressurePa, "FLUID-PHASE": seg.fluidPhase,
       "FLUID-DENSITY-KG-M3": seg.fluidDensityKgM3, "FLUID-VELOCITY-M-S": seg.fluidVelocityMs,
       "SPEED-OF-SOUND-M-S": seg.speedOfSoundMs, "FLUID-VISCOSITY-PA-S": seg.fluidViscosityPaS,
-      "SUPPORT-CLASS": seg.supportClass, "FIT-INPUT-BASIS": seg.fitInputBasis, "CONNECTION-OD-MM": seg.outerDiameterMm, "CONNECTION-WALL-MM": seg.wallThicknessMm,
+      "SUPPORT-CLASS": seg.supportClass, "FIT-INPUT-BASIS": seg.fitInputBasis, "CFDEI-COMPONENT-CLASS":seg.componentClass,"CFDEI-COMPONENT-GRAPHIC":seg.componentGraphic,"CFDEI-RIGID-OFFSET":seg.sourceRigidOffset, "CONNECTION-OD-MM": seg.outerDiameterMm, "CONNECTION-WALL-MM": seg.wallThicknessMm,
     };
     components.push({ id: compId, type: "PIPE", normalizedType: "PIPE", name: seg.label, pipelineRef: spec.name, lineKey: spec.name, bore, boreUnit: "MM", sizeRaw: seg.npsLabel, rawAttributes: attrs, normalized: { type: "PIPE", nps: seg.npsLabel, schedule: seg.schedule }, derived: { sourceAnchorRolesExplicit: true, engineeringGeometry: { odMm: seg.outerDiameterMm, wallThicknessMm: seg.wallThicknessMm } }, anchorIds: [a1, a2], portIds: [p1, p2], segmentIds: [recordId], confidence: "AUTHORED_SCREENING_PROJECTION", diagnostics: [] });
     anchors.push({ id: a1, componentId: compId, role: "EP1", point: pA }, { id: a2, componentId: compId, role: "EP2", point: pB });
@@ -64,12 +64,12 @@ export function exportPipingNetworkToUxml(spec: PipingNetworkSpec): string {
 
   for (const n of spec.nodes) {
     const id = junctionId(n.id), cp = nodeAnchorId(n.id), incident = incidence.get(n.id)!;
-    const isSupport = n.kind === "anchor" || n.kind === "guide";
+    const isSupport = !!n.sourceSupports?.length || n.kind === "anchor" || n.kind === "guide";
     const supportId = isSupport ? `${id}:SUPPORT` : "";
     const attrs = {
       "CFDEI-AUTHORED": true, "CFDEI-NODE-ID": n.id, "NODE-KIND": n.kind, "NODE-LABEL": n.label,
       "POSITION-M": n.positionM, "NODE-SUPPORT-CLASS": n.supportClass, "WELD-TYPE": n.weldType,
-      "BRANCH-OD-MM": n.branchOdMm, "SOURCE-SUPPORTS": n.sourceSupports, "ACOUSTIC-SOURCE": n.acousticSource, "DEAD-LEG": n.deadLeg,
+      "BRANCH-OD-MM": n.branchOdMm, "SOURCE-SUPPORTS": n.sourceSupports,"CFDEI-GRAPHIC-SUPPORTS":n.supports,"CFDEI-COMPONENT-GRAPHIC":n.componentGraphic, "ACOUSTIC-SOURCE": n.acousticSource, "DEAD-LEG": n.deadLeg,
       SBC: n.sbc, THERMOWELL: n.thermowell,
     };
     components.push({
@@ -79,7 +79,15 @@ export function exportPipingNetworkToUxml(spec: PipingNetworkSpec): string {
       derived: { sourceAnchorRolesExplicit: true }, anchorIds: [cp], portIds: incident, segmentIds: [], supportId, confidence: "AUTHORED_SCREENING_PROJECTION", diagnostics: [],
     });
     anchors.push({ id: cp, componentId: id, role: "CP", point: point(n.positionM) });
-    if (isSupport) {
+    if(n.sourceSupports?.length){
+      for(const [i,r] of n.sourceSupports.entries()){
+        const hostId=n.supports?.find(q=>q.id===r.sourceId)?.hostSegmentId;
+        const host=spec.segments.find(s=>s.id===hostId&&(s.startNodeId===n.id||s.endNodeId===n.id));
+        const other=host&&nodeMap.get(host.startNodeId===n.id?host.endNodeId:host.startNodeId);
+        const stationMm=host&&other&&host.endNodeId===n.id?Math.hypot(...n.positionM.map((v,k)=>(v-other.positionM[k])*1000)):0;
+        supports.push({id:i===0?supportId:`${supportId}:${i+1}`,componentId:id,supportAnchorId:cp,supportKind:r.sourceKind,sourceRecordId:r.sourceId,sourceHostSegmentId:r.sourceHostSegmentId,sourceStationMm:r.sourceStationMm,sourceStoredUp:r.sourceStoredUp,hostCandidates:host?[{componentId:`PIPE:${host.id}`,segmentId:`PIPE:${host.id}:SEG`,stationMm,distanceMm:0,confidence:"EXPLICIT_ENGINEERING"}]:[],restraint:r.sourceRestraint,diagnostics:[]});
+      }
+    }else if (isSupport) {
       const host = spec.segments.find(s => s.startNodeId === n.id || s.endNodeId === n.id);
       const other = host && nodeMap.get(host.startNodeId === n.id ? host.endNodeId : host.startNodeId);
       const stationMm = host && other && host.endNodeId === n.id ? Math.hypot(...n.positionM.map((v,i) => (v - other.positionM[i]) * 1000)) : 0;

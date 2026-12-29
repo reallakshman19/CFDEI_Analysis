@@ -76,7 +76,7 @@ export function handoffEiNetworkToPipeStress(
 ): string {
   const { pipeStressSpec, link, couplingLinks } = buildPipeStressFromEiNetwork(
     network,
-    110,
+    0,
     doc.engineering?.couplingLinks
   );
   commitEngineeringPatch(

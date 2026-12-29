@@ -55,6 +55,7 @@ export function TeeSubmodelModal({ open, teePort, savedSeed, onDisplayInViewport
   const [p2Bar, setP2Bar] = useState(4);
   const [massFlowKgS, setMassFlowKgS] = useState(38);
   const [attenDb, setAttenDb] = useState(2.0);
+  const [gasTempK,setGasTempK]=useState(315),[gasMw,setGasMw]=useState(19.5),[gasGamma,setGasGamma]=useState(1.28),[gasFl,setGasFl]=useState(.85),[gasFd,setGasFd]=useState(.45);
   const [dampingRatio, setDampingRatio] = useState(0.015);
   const [weldClass, setWeldClass] = useState<Bs7608WeldClass>("F2");
   const [scf, setScf] = useState(1.2);
@@ -67,11 +68,12 @@ export function TeeSubmodelModal({ open, teePort, savedSeed, onDisplayInViewport
     setSpec(savedSeed.mesh);
     if (savedSeed.internalPressurePa !== undefined) setPressureBar(savedSeed.internalPressurePa / 1e5);
     if (savedSeed.acoustic) {
-      setP1Bar(Math.round(savedSeed.acoustic.p1Pa / 1e5));
-      setP2Bar(Number((savedSeed.acoustic.p2Pa / 1e5).toFixed(1)));
+      setP1Bar(savedSeed.acoustic.p1Pa / 1e5);
+      setP2Bar(savedSeed.acoustic.p2Pa / 1e5);
       setMassFlowKgS(savedSeed.acoustic.massFlowKgS);
       setAttenDb(savedSeed.acoustic.upstreamAttenuationDb ?? 0);
-    }
+      setGasTempK(savedSeed.acoustic.tempK);setGasMw(savedSeed.acoustic.molecularWeight);setGasGamma(savedSeed.acoustic.gamma??0);setGasFl(savedSeed.acoustic.flFactor??0);setGasFd(savedSeed.acoustic.fdModifier??0);
+    }else{setP1Bar(0);setP2Bar(0);setMassFlowKgS(0);setAttenDb(0);setGasTempK(0);setGasMw(0);setGasGamma(0);setGasFl(0);setGasFd(0);}
   }, [savedSeed]);
 
   const [busy, setBusy] = useState(false);
@@ -86,22 +88,20 @@ export function TeeSubmodelModal({ open, teePort, savedSeed, onDisplayInViewport
       p1Pa: p1Bar * 1e5,
       p2Pa: p2Bar * 1e5,
       massFlowKgS,
-      tempK: 315,
-      molecularWeight: 19.5,
-      gamma: 1.28,
-      flFactor: 0.85,
-      fdModifier: 0.45,
-      pipeIdMm: Math.max(20, spec.headerOdMm - 2 * spec.headerWallMm),
+      tempK:gasTempK,molecularWeight:gasMw,gamma:gasGamma,flFactor:gasFl,fdModifier:gasFd,
+      pipeIdMm: spec.headerOdMm - 2 * spec.headerWallMm,
       upstreamAttenuationDb: attenDb,
     }),
-    [p1Bar, p2Bar, massFlowKgS, attenDb, spec.headerOdMm, spec.headerWallMm]
+    [p1Bar,p2Bar,massFlowKgS,attenDb,gasTempK,gasMw,gasGamma,gasFl,gasFd,spec.headerOdMm,spec.headerWallMm]
   );
 
+  const acousticReady=[acousticSpec.p1Pa,acousticSpec.p2Pa,acousticSpec.massFlowKgS,acousticSpec.tempK,acousticSpec.molecularWeight,gasGamma,gasFl,gasFd,acousticSpec.pipeIdMm].every(v=>Number.isFinite(v)&&v>0)&&acousticSpec.p1Pa>acousticSpec.p2Pa&&gasGamma>1&&gasFl<=1&&Number.isFinite(attenDb)&&attenDb>=0;
+  useEffect(()=>{setAivRes(null);setModalRes(null);},[spec,acousticSpec,dampingRatio,weldClass,scf,exposureHours,bandMinHz,bandMaxHz]);
   const iecPreview = useMemo(() => {
-    if (!teePort) return null;
+    if (!teePort||!acousticReady) return null;
     try { return teePort.computeIec60534Spectrum(acousticSpec); }
     catch { return null; }
-  }, [teePort, acousticSpec]);
+  }, [teePort, acousticSpec,acousticReady]);
 
   if (!open) return null;
 
@@ -151,6 +151,7 @@ export function TeeSubmodelModal({ open, teePort, savedSeed, onDisplayInViewport
 
   const handleSolveAiv3dPsd = async () => {
     if (!teePort) return;
+    if(!acousticReady){setErrorText("AIV HELD: complete explicit gas, pressure, flow and valve coefficients.");return;}
     setBusy(true); setErrorText(null);
     try {
       const res = await teePort.solveTeeAiv3dPsd({
@@ -220,7 +221,10 @@ export function TeeSubmodelModal({ open, teePort, savedSeed, onDisplayInViewport
             {tab === "aiv3d" ? (
               <div className="space-y-2 border-t border-slate-800 pt-2">
                 <div className="text-[11px] font-semibold uppercase tracking-wider text-rose-400">IEC 60534-8-3 Acoustic &amp; Fatigue Setup</div>
+                {savedSeed?.transferWarnings?.map(w=><p key={w} className="text-amber-200">{w}</p>)}
+                {!acousticReady&&<p role="alert" className="text-amber-200">AIV HELD: source values missing or invalid. Enter explicit screening assumptions.</p>}
                 <div className="grid grid-cols-2 gap-1.5">
+                  {([["Gas temperature K",gasTempK,setGasTempK],["Molecular weight kg/kmol",gasMw,setGasMw],["Specific heat ratio",gasGamma,setGasGamma],["Valve recovery FL",gasFl,setGasFl],["Valve style factor Fd",gasFd,setGasFd]] as const).map(([label,v,set])=><label key={label}>{label}<input aria-label={label} disabled={busy} type="number" step="any" value={v} onChange={e=>set(Number(e.target.value))} className="w-full rounded bg-slate-950 px-2 py-1 font-mono"/></label>)}
                   <label className="space-y-0.5"><span className="text-slate-400">P1 Upstream (bar)</span>
                     <input disabled={busy} type="number" step={2} value={p1Bar} onChange={(e) => setP1Bar(Number(e.target.value))} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono" /></label>
                   <label className="space-y-0.5"><span className="text-slate-400">P2 Downstr. (bar)</span>
@@ -240,7 +244,8 @@ export function TeeSubmodelModal({ open, teePort, savedSeed, onDisplayInViewport
                   <label className="space-y-0.5"><span className="text-slate-400">Exposure (hrs)</span>
                     <input disabled={busy} type="number" step={1} value={exposureHours} onChange={(e) => setExposureHours(Number(e.target.value))} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono" /></label>
                 </div>
-                <button type="button" disabled={busy} onClick={() => void handleSolveAiv3dPsd()}
+                <button type="button" onClick={()=>exportEngineeringJson({schema:"tee-aiv-draft-v1",mesh:spec,acoustic:acousticSpec,transferWarnings:savedSeed?.transferWarnings??[],authority:"screening draft"},"tee-aiv-input-draft.json")}>Export AIV input draft</button>
+                <button type="button" disabled={busy||!acousticReady} onClick={() => void handleSolveAiv3dPsd()}
                   className="w-full rounded bg-rose-600 py-2 font-semibold text-white hover:bg-rose-500 disabled:opacity-40">
                   {busy ? "Solving 3D MITC4 Tensor-PSD in Rust WASM..." : "Run 3D AIV Tensor-PSD + Dirlik Fatigue (Rust WASM)"}
                 </button>

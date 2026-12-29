@@ -18,6 +18,10 @@ mod pipe_stress_input_validation;
 pub mod modal;
 pub mod modal_transient;
 pub mod pipe_stress_nl;
+mod pipe_stress_section;
+mod pipe_stress_rigid;
+#[cfg(test)]
+mod pipe_stress_release_tests;
 pub mod plasticity;
 pub mod post;
 pub mod psd;

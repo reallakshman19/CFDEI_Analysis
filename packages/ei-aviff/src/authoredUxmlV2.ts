@@ -43,6 +43,16 @@ function exactPosition(value: unknown, anchor: unknown): Vec3 {
   if (!equalPoint(p, pointM(anchor))) throw new Error("Authored node position disagrees with physical anchor.");
   return p;
 }
+function checkedGraphic(value:unknown):NonNullable<PipingNodeSpec["componentGraphic"]>{
+ if(!value||typeof value!=="object"||Array.isArray(value))throw Error("Invalid component graphic metadata.");
+ const q=rec(value);
+ for(const [k,v] of Object.entries(q)){
+   if(["cpPointM","operatorDir"].includes(k)){if(!Array.isArray(v)||v.length!==3||v.some(x=>typeof x!=="number"||!Number.isFinite(x)))throw Error("Invalid graphic vector.");}
+   else if(typeof v==="number"&&!Number.isFinite(v))throw Error("Invalid graphic dimension.");
+   else if(typeof v!=="number"&&typeof v!=="string"&&typeof v!=="boolean")throw Error("Invalid graphic field.");
+ }
+ return structuredClone(q) as NonNullable<PipingNodeSpec["componentGraphic"]>;
+}
 function nodeFromRecord(c: RawRecord, anchor: RawRecord): PipingNodeSpec {
   const a = rec(c.rawAttributes);
   const node: PipingNodeSpec = {
@@ -56,8 +66,14 @@ function nodeFromRecord(c: RawRecord, anchor: RawRecord): PipingNodeSpec {
   if (a["BRANCH-OD-MM"] !== undefined) node.branchOdMm = number(a["BRANCH-OD-MM"], "branch OD");
   if (a["SOURCE-SUPPORTS"] !== undefined) {
     if (!Array.isArray(a["SOURCE-SUPPORTS"])) throw new Error("Invalid source support list.");
-    node.sourceSupports = a["SOURCE-SUPPORTS"].map(x=>{const r=rec(x);return {sourceId:requiredText(r.sourceId,"source support ID"),sourceKind:requiredText(r.sourceKind,"source support kind"),sourceHostSegmentId:requiredText(r.sourceHostSegmentId,"source host ID"),sourceStationMm:number(r.sourceStationMm,"source station"),sourceRestraint:rec(r.sourceRestraint)};});
+    node.sourceSupports = a["SOURCE-SUPPORTS"].map(x=>{const r=rec(x);return {sourceId:requiredText(r.sourceId,"source support ID"),sourceKind:requiredText(r.sourceKind,"source support kind"),sourceHostSegmentId:requiredText(r.sourceHostSegmentId,"source host ID"),sourceStationMm:number(r.sourceStationMm,"source station"),...(r.sourceStoredUp===undefined?{}:{sourceStoredUp:requiredText(r.sourceStoredUp,"source axes")}),sourceRestraint:rec(r.sourceRestraint)};});
   }
+  if(a["CFDEI-GRAPHIC-SUPPORTS"]!==undefined){
+    const rows=a["CFDEI-GRAPHIC-SUPPORTS"];
+    if(!Array.isArray(rows)||rows.some(x=>!x||typeof x!=="object"||typeof x.id!=="string"||typeof x.family!=="string"||(x.gapMm!==undefined&&(!Number.isFinite(x.gapMm)||x.gapMm<0)))||new Set(rows.map(x=>x.id)).size!==rows.length)throw Error("Invalid graphic support records.");
+    node.supports=structuredClone(rows);
+  }
+  if(a["CFDEI-COMPONENT-GRAPHIC"]!==undefined)node.componentGraphic=checkedGraphic(a["CFDEI-COMPONENT-GRAPHIC"]);
   // Attachments are structured per-node records: retain independent host
   // identities and allow the screening validity layer to report missing data.
   for (const [key, attr] of [["acousticSource","ACOUSTIC-SOURCE"],["deadLeg","DEAD-LEG"],["sbc","SBC"],["thermowell","THERMOWELL"]] as const) {
@@ -128,6 +144,10 @@ export function parseAuthoredNetworkV2(doc: ParsedUxmlDocument, fileName: string
       fluidVelocityMs: number(a["FLUID-VELOCITY-M-S"],"velocity"), speedOfSoundMs: number(a["SPEED-OF-SOUND-M-S"],"sound speed"),
       fluidViscosityPaS: optionalNumber(a["FLUID-VISCOSITY-PA-S"],"viscosity"), operatingPressurePa: number(a["OPERATING-PRESSURE-PA"],"operating pressure"),
       supportClass: enumValue(a["SUPPORT-CLASS"],supportClasses,"support class"),
+      ...(a["CFDEI-COMPONENT-CLASS"]===undefined?{}:{componentClass:enumValue<NonNullable<PipingSegmentSpec["componentClass"]>>(a["CFDEI-COMPONENT-CLASS"],new Set(["PIPE","FLANGE","VALVE","REDUCER","OLET","TEE","ELBOW","RIGID"]),"component graphic class")}),
+      ...(a["CFDEI-COMPONENT-GRAPHIC"]===undefined?{}:{componentGraphic:checkedGraphic(a["CFDEI-COMPONENT-GRAPHIC"])}),
+      ...(a["CFDEI-RIGID-OFFSET"]===undefined?{}:{sourceRigidOffset:(()=>{const o=rec(a["CFDEI-RIGID-OFFSET"]);const d={hostComponentId:requiredText(o.hostComponentId,"offset host component"),hostSegmentId:requiredText(o.hostSegmentId,"offset host span"),stationMm:number(o.stationMm,"offset station"),rootAnchorId:requiredText(o.rootAnchorId,"offset root"),offsetMm:number(o.offsetMm,"offset length")};if(Math.abs(d.offsetMm-lengthMm)>1e-6)throw Error("Rigid offset geometry mismatch.");return d;})()}),
+
       ...(a["FIT-INPUT-BASIS"] === undefined ? {} : { fitInputBasis: enumValue<"provisional" | "reviewed">(a["FIT-INPUT-BASIS"], new Set<"provisional" | "reviewed">(["provisional", "reviewed"]), "FIT input basis") }),
     });
   }
@@ -135,7 +155,11 @@ export function parseAuthoredNetworkV2(doc: ParsedUxmlDocument, fileName: string
   const supports = indexed(doc.supports,"support");
   for (const support of supports.values()) {
     const n = nodeByComp.get(strVal(support.componentId));
-    if (!n || !["anchor","guide"].includes(n.kind) || support.supportKind !== n.kind.toUpperCase()) throw new Error("Authored support/physical node mismatch.");
+    if(!n)throw new Error("Authored support/physical node mismatch.");
+    if(support.sourceRecordId!==undefined){
+      const row=n.sourceSupports?.find(r=>r.sourceId===support.sourceRecordId);
+      if(!row||support.supportKind!==row.sourceKind||support.sourceHostSegmentId!==row.sourceHostSegmentId||support.sourceStationMm!==row.sourceStationMm||support.sourceStoredUp!==row.sourceStoredUp||JSON.stringify(support.restraint)!==JSON.stringify(row.sourceRestraint))throw Error("Authored source restraint projection mismatch.");
+    }else if(!["anchor","guide"].includes(n.kind)||support.supportKind!==n.kind.toUpperCase())throw Error("Authored support/physical node mismatch.");
   }
   const loss = doc.lossContract.find(r=>r.code==="SCREENING_PROJECTION") ?? {};
   const count = (value: unknown) => Math.max(0, Math.floor(numOrNull(value) ?? 0));

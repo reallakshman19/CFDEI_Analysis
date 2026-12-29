@@ -145,6 +145,8 @@ export function PipeStressModal({ open, pipeStressPort, savedSpec, unitSystem = 
   }, [pipeStressPort, activeSpec]);
 
   const shown = wasmRes ?? liveRes.result;
+  const heldSourceCount=activeSpec.sourceBasis?.restraints?.filter(r=>r.status==="held").length??0;
+  const qualificationStatus=heldSourceCount?"PARTIAL_SOURCE_MODEL":activeSpec.sourceBasis?"REVIEWED_SCREENING_INPUTS":"SCREENING_ONLY";
   const nozzleEval = useMemo(() => {
     if (!shown||customSpec) return null;
     const anc = shown.supportReactions.find((s) => s.opeStatus === "ANCHORED") ?? shown.supportReactions[0];
@@ -229,7 +231,8 @@ export function PipeStressModal({ open, pipeStressPort, savedSpec, unitSystem = 
             )}</fieldset>}
             <p className="rounded border border-amber-700 p-2 text-amber-200">Beam/support screening only. ASME B31.3/B31J clause and material/allowable source qualification not established. Manual OCC data only; no envelope load transfer.</p>
             {liveRes.error&&<div role="alert" className="text-amber-200">{liveRes.error}</div>}
-            {wasmRes&&<button type="button" className="w-full rounded bg-teal-700 p-1.5" onClick={()=>{exportEngineeringJson({schema:"pipe-stress-screen-v1",authority:"screening only",spec:activeSpec,result:wasmRes},"pipe-stress-native-receipt.json");onPersistSpec?.(activeSpec);}}>Export native pipe stress receipt</button>}
+            {liveRes.result&&<button type="button" className="w-full rounded bg-slate-700 p-1.5" onClick={()=>exportEngineeringJson({schema:"pipe-stress-screen-v1",authority:"screening only",solver:"TypeScript",qualificationStatus,spec:activeSpec,result:liveRes.result},"pipe-stress-ts-receipt.json")}>Export live TS pipe stress receipt</button>}
+            {wasmRes&&<button type="button" className="w-full rounded bg-teal-700 p-1.5" onClick={()=>{exportEngineeringJson({schema:"pipe-stress-screen-v1",authority:"screening only",solver:"Rust WASM",qualificationStatus,spec:activeSpec,result:wasmRes},"pipe-stress-native-receipt.json");onPersistSpec?.(activeSpec);}}>Export native pipe stress receipt</button>}
 
             {shown && (
               <div className="max-h-40 overflow-y-auto rounded border border-slate-800 bg-slate-950/75 p-2 font-mono text-[10px]">
@@ -271,15 +274,15 @@ export function PipeStressModal({ open, pipeStressPort, savedSpec, unitSystem = 
           </div>
 
           <div className="min-h-0 space-y-2.5 md:col-span-7 md:overflow-y-auto md:pr-2">
-            <EngineeringTopology nodes={activeSpec.nodesM.map((position,i)=>({id:`N${i+1}`,position,kind:activeSpec.supports.filter(s=>s.nodeIndex===i).map(s=>s.kind).join("+")||undefined}))} reaches={activeSpec.elements}/>
+            <EngineeringTopology nodes={activeSpec.nodesM.map((position,i)=>({id:`N${i+1}`,position,kind:activeSpec.supports.filter(s=>s.nodeIndex===i).map(s=>s.kind).join("+")||undefined}))} reaches={[...activeSpec.elements,...(activeSpec.rigidLinks??[]).map(r=>({id:r.id,startNode:r.masterNode,endNode:r.slaveNode,rigid:true}))]}/>
             {shown && (
               <>
                 <div className="flex items-center justify-between">
                   <span className="font-semibold text-slate-200">
                     Nonlinear beam stress screen ({shown.dofCount} DOFs · Lifted Shoes: {shown.liftedSupportCountOpe} {wasmRes ? "· Rust WASM" : "· Live"})
                   </span>
-                  <span className={`rounded px-2 py-0.5 font-mono text-[11px] font-bold ${shown.passesB313 ? "bg-emerald-950 text-emerald-300" : "bg-rose-950 text-rose-300"}`}>
-                    {shown.passesB313 ? "WITHIN APPROX. SCREEN" : "EXCEEDS SCREEN / NOT CONVERGED"}
+                  <span className={`rounded px-2 py-0.5 font-mono text-[11px] font-bold ${heldSourceCount?"bg-amber-950 text-amber-300":shown.passesB313 ? "bg-emerald-950 text-emerald-300" : "bg-rose-950 text-rose-300"}`}>
+                    {heldSourceCount?`PARTIAL MODEL · ${heldSourceCount} SOURCE RESTRAINTS HELD`:shown.passesB313 ? "WITHIN APPROX. SCREEN" : "EXCEEDS SCREEN / NOT CONVERGED"}
                   </span>
                 </div>
 
