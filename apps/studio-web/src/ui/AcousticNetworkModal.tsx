@@ -5,6 +5,7 @@ import type {
   CompressorCylinderSpec,
 } from "@g3d/core-contracts";
 import { useMemo, useState } from "react";
+import { downloadDynamicEnvelope } from "./dynamicEnvelopeReceipt";
 import {
   BranchedPulsationSpectrumSvg,
   CompressorHarmonicsBarSvg,
@@ -123,7 +124,7 @@ export function AcousticNetworkModal({ open, acousticPort, onPushForcesToPipeStr
   const [throwCfg, setThrowCfg] = useState<"single" | "opposed_180" | "triplex_120">("opposed_180");
   const [doubleActing, setDoubleActing] = useState(true);
 
-  const [wasmRes, setWasmRes] = useState<AcousticNetworkResult | null>(null);
+  const [completed, setWasmRes] = useState<{ inputKey: string; result: AcousticNetworkResult } | null>(null);
   const [runSpeedSweep, setRunSpeedSweep] = useState(false);
   const [busy, setBusy] = useState(false);
   const [errText, setErrText] = useState<string | null>(null);
@@ -164,13 +165,15 @@ export function AcousticNetworkModal({ open, acousticPort, onPushForcesToPipeStr
     });
   }, [runSpeedSweep, acousticPort, netSpec, compSpec, rpm]);
 
+  const inputKey = JSON.stringify(netSpec);
+  const wasmRes = completed?.inputKey === inputKey ? completed.result : null;
   const shownRes = wasmRes ?? liveRes;
   if (!open) return null;
 
   const handleVerifyWasm = async () => {
     if (!acousticPort) return;
     setBusy(true); setErrText(null);
-    try { setWasmRes(await acousticPort.solveNetworkWasm(netSpec)); }
+    try { setWasmRes({ inputKey, result: await acousticPort.solveNetworkWasm(netSpec) }); }
     catch (err) { setErrText(err instanceof Error ? err.message : String(err)); }
     finally { setBusy(false); }
   };
@@ -239,11 +242,12 @@ export function AcousticNetworkModal({ open, acousticPort, onPushForcesToPipeStr
               </label>
             </div>
 
-            {shownRes && onPushForcesToPipeStress && (
-              <button type="button" onClick={() => onPushForcesToPipeStress(netSpec, shownRes)}
-                className="w-full rounded bg-orange-600 py-1.5 font-semibold text-white hover:bg-orange-500">
-                Push 3D Shaking Forces → B31.3 Stress (V1.3)
-              </button>
+            {shownRes && (
+              <div className="space-y-1 rounded border border-amber-800 bg-amber-950/20 p-2 text-[11px] text-amber-200">
+                <div role="note">Structural transfer HOLD. Independent peak frequencies and missing phase are not simultaneous structural loads. A reviewed 3D match is required.</div>
+                {onPushForcesToPipeStress && <button type="button" onClick={() => onPushForcesToPipeStress(netSpec, shownRes)} className="w-full rounded border border-amber-700 py-1.5">Stage source inputs (no structural loads)</button>}
+                <button type="button" onClick={() => downloadDynamicEnvelope("acoustic", netSpec, shownRes, wasmRes ? "Rust WASM" : "TypeScript")} className="w-full rounded border border-slate-600 py-1.5">Export screening envelope receipt</button>
+              </div>
             )}
             <button type="button" disabled={busy} onClick={() => void handleVerifyWasm()}
               className="w-full rounded bg-indigo-600 py-2 font-semibold text-white hover:bg-indigo-500 disabled:opacity-40">

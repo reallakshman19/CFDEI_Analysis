@@ -73,6 +73,33 @@ try{
  await tee.getByRole("status").filter({hasText:/nodes · .* quads · geometry only/}).waitFor();
  evidence.equalTeePreview=await tee.getByRole("status").filter({hasText:/nodes · .* quads · geometry only/}).innerText();
  await shot("adopt-equal-tee-geometry-hold");
+ // Dynamic envelope handoff must never fabricate a target structural model.
+ await tee.getByRole("button",{name:"Close",exact:true}).click();
+ const saveDoc=async()=>{const ev=page.waitForEvent("download");await page.getByRole("button",{name:/^Save/}).click();const d=await ev;const data=JSON.parse((await readFile(await d.path())).toString("utf8"));await page.getByRole("button",{name:"Saved",exact:true}).waitFor();return data;};
+ const beforeDynamic=await saveDoc();
+ const dynamicReceipts=[];
+ for(const [kind,ribbon,dialogLabel,verify,indicator] of [
+  ["acoustic",/^Acoustic Net/,/Branched 3D Acoustic Network Solver/,/Verify Full Network in Rust WASM/,/Global Admittance Solution.*Rust WASM/],
+  ["surge",/^Surge Net/,/Branched 3D Liquid Surge Network MOC/,/Verify Full Network in Rust WASM/,/Courant-1 Sync MOC.*Rust WASM/]]){
+  await page.getByRole("button",{name:ribbon}).first().click();
+  const modal=page.getByRole("dialog",{name:dialogLabel});await modal.waitFor();
+  await modal.getByText(/Structural transfer HOLD/).waitFor();
+  await modal.getByRole("button",{name:verify}).click();
+  await modal.getByText(indicator).waitFor({timeout:120000});
+  const ev=page.waitForEvent("download");await modal.getByRole("button",{name:"Export screening envelope receipt"}).click();const downloaded=await ev;
+  const receipt=JSON.parse((await readFile(await downloaded.path())).toString("utf8"));
+  assert.equal(receipt.disposition,"HOLD_STRUCTURAL_TRANSFER");assert.equal(receipt.kind,kind);assert.equal(receipt.runtime,"Rust WASM");
+  await modal.getByRole("button",{name:"Stage source inputs (no structural loads)"}).click();
+  await shot(`dynamic-${kind}-hold`);dynamicReceipts.push(receipt);
+  await modal.getByRole("button",{name:"Close",exact:true}).click();
+ }
+ const afterDynamic=await saveDoc();
+ assert.deepEqual(afterDynamic.engineering.pipeStressSpec,beforeDynamic.engineering.pipeStressSpec);
+ assert.deepEqual(afterDynamic.engineering.acousticNetwork,dynamicReceipts[0].input);
+ assert.deepEqual(afterDynamic.engineering.surgeNetwork,dynamicReceipts[1].input);
+ assert.deepEqual(afterDynamic.engineering.couplingLinks,beforeDynamic.engineering.couplingLinks);
+ evidence.dynamicEnvelopeGuard={unchangedStructuralModel:true,unchangedCouplingLinks:true,receipts:dynamicReceipts.map(r=>({kind:r.kind,disposition:r.disposition,runtime:r.runtime}))};
+ await writeFile(resolve(out,"dynamic-envelope-receipts.json"),JSON.stringify(dynamicReceipts,null,2));
  evidence.workers=workers;assert.equal(errors.length,0,errors);
 }catch(err){
  evidence.error=String(err);evidence.visibleText=(await page.locator("body").innerText()).slice(-30000);await shot("adopt-held");throw err;

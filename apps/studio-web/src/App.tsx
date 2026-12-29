@@ -436,8 +436,8 @@ export function App({
         onCommitSketch={(p) => { const id = createSketchCommand(p); setSelectedNodeIds([id]); setSelectedHit({ nodeId: id, faceId: 0 }); setModal("sketch", false); }}
         onBuild3dSbcModel={(d, st, lbl) => { loadDocument(d, 0); setStudy(st); setModal("sbc", false); setWorkspace("simulate"); if (d.activeCamera) viewportRef.current?.setCamera(d.activeCamera); setStatus(`Generated ${lbl}`); }}
         onDisplayShellSubmodel={(d, fit) => { viewportRef.current?.setShellSubmodel(d); if (fit && d) setTimeout(() => viewportRef.current?.fitToScene(), 30); }}
-        onPushAcousticToStress={(s, r) => { setStatus(handoffAcousticForcesToPipeStress(doc, s, r)); setModal("acousticNet", false); setModal("pipeStress", true); }}
-        onPushSurgeToStress={(s, r) => { setStatus(handoffSurgeThrustsToPipeStress(doc, s, r)); setModal("surgeNet", false); setModal("pipeStress", true); }}
+        onPushAcousticToStress={(s, r) => { setStatus(handoffAcousticForcesToPipeStress(doc, s, r)); }}
+        onPushSurgeToStress={(s, r) => { setStatus(handoffSurgeThrustsToPipeStress(doc, s, r)); }}
         onDisplayPipeStress3d={(s, r, sc, fit) => { viewportRef.current?.setPipeStressOverlay(s, r, sc); if (fit && s) setTimeout(() => viewportRef.current?.fitToScene(), 30); }}
         onDisplayOpenFoamVtk3d={(sl, f) => { viewportRef.current?.setOpenFoamSliceOverlay(sl, f); if (sl) setTimeout(() => viewportRef.current?.fitToScene(), 30); }}
         onShowPlasticResult={(mesh, res) => { setActiveMesh(mesh); setActiveResult(res); setWorkspace("simulate"); viewportRef.current?.setFeaResult(mesh, res, buildStaticViewportStyle(doc, feaDisplay, res)); }}
