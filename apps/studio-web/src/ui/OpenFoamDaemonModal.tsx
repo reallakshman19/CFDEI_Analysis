@@ -94,7 +94,7 @@ export function OpenFoamDaemonModal({
   useEffect(() => {
     if (open && seedFoamSpec) {
       setCustomCaseName(seedFoamSpec.caseName);
-      if(seedFoamSpec.domainMode==="laminar_channel")setChannel({kind:seedFoamSpec.channelKind??"poiseuille",lengthM:seedFoamSpec.channelLengthM??2,gapM:seedFoamSpec.channelGapM??.1,nx:seedFoamSpec.channelNx??40,ny:seedFoamSpec.channelNy??16});
+      if((seedFoamSpec.domainMode==="laminar_channel"||seedFoamSpec.domainMode==="laminar_round_pipe"))setChannel({kind:seedFoamSpec.channelKind??"poiseuille",lengthM:seedFoamSpec.channelLengthM??2,gapM:seedFoamSpec.channelGapM??.1,nx:seedFoamSpec.channelNx??40,ny:seedFoamSpec.channelNy??16});
       setDomainMode(seedFoamSpec.domainMode ?? "external_tunnel");
       setSolver(seedFoamSpec.solver);
       setTurbulence(seedFoamSpec.turbulence);
@@ -122,7 +122,7 @@ export function OpenFoamDaemonModal({
   const buildCurrentSpec = (): OpenFoamCaseSpec => ({
     caseName: (customCaseName || caseName || "cad_wind_tunnel").replace(/[^A-Za-z0-9_-]/g, "_"),
     domainMode,
-    ...(domainMode==="laminar_channel"?{channelKind:channel.kind,channelLengthM:channel.lengthM,channelGapM:channel.gapM,channelNx:channel.nx,channelNy:channel.ny}:{}),
+    ...((domainMode==="laminar_channel"||domainMode==="laminar_round_pipe")?{channelKind:channel.kind,channelLengthM:channel.lengthM,channelGapM:channel.gapM,channelNx:channel.nx,channelNy:channel.ny}:{}),
     solver,
     turbulence,
     inletVelocityMs: [inletUx, 0, 0],
@@ -269,7 +269,8 @@ export function OpenFoamDaemonModal({
               <label>Case name<input aria-label="Case name" value={customCaseName} onChange={e=>setCustomCaseName(e.target.value)} className="w-full bg-slate-950 rounded p-1"/></label>
               <label>Kinematic viscosity (m²/s)<input aria-label="FVM kinematic viscosity" type="number" step="any" value={kinematicVisc} onChange={e=>setKinematicVisc(Number(e.target.value))} className="w-full bg-slate-950 rounded p-1"/></label>
               <label className="col-span-2 space-y-0.5"><span className="text-slate-400">Domain Topology</span>
-                <select value={domainMode} onChange={(e) => {setDomainMode(e.target.value as OpenFoamDomainMode);if(e.target.value==="laminar_channel"){setSolver("simpleFoam");setTurbulence("laminar");setInletUx(.1);setKinematicVisc(.001);setFluidDensity(1);setMaxIters(400);setNumProcs(1);}}} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono text-[11px]">
+                <select value={domainMode} onChange={(e) => {setDomainMode(e.target.value as OpenFoamDomainMode);if(e.target.value==="laminar_channel"){setSolver("simpleFoam");setTurbulence("laminar");setInletUx(.1);setKinematicVisc(.001);setFluidDensity(1);setMaxIters(2000);setNumProcs(1);}if(e.target.value==="laminar_round_pipe"){setSolver("simpleFoam");setTurbulence("laminar");setPipeIdMm(40);setInletUx(.05);setKinematicVisc(1e-5);setFluidDensity(1000);setChannel(v=>({...v,lengthM:2,nx:40,ny:32}));setMaxIters(2000);setNumProcs(1);}}} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono text-[11px]">
+                  <option value="laminar_round_pipe">Analytic round pipe (FVM)</option>
                   <option value="laminar_channel">Analytic laminar channel (FVM)</option>
                   <option value="external_tunnel">External Bluff-Body Wind Tunnel</option>
                   <option value="internal_pipe_bend">Internal 90° Pipe Bend (FIT / Slug)</option>
@@ -277,7 +278,8 @@ export function OpenFoamDaemonModal({
                 </select></label>
               {(domainMode==="internal_pipe_bend"||domainMode==="internal_deadleg_tee")&&<p role="status" className="text-amber-300">Conformal fluid boundary is a geometry candidate; CAD-domain flow and self-intersection qualification require separate checkMesh / actual FVM evidence.</p>}
               {domainMode==="laminar_channel"&&<><label>Channel benchmark<select aria-label="Channel benchmark" value={channel.kind} onChange={e=>setChannel({...channel,kind:e.target.value as "poiseuille"|"couette"})}><option value="poiseuille">Plane Poiseuille</option><option value="couette">Plane Couette</option></select></label>{([["Channel length (m)","lengthM"],["Channel gap (m)","gapM"],["Channel Nx","nx"],["Channel Ny","ny"]] as const).map(([label,key])=><label key={key}>{label}<input aria-label={label} type="number" step="any" value={channel[key]} onChange={e=>setChannel({...channel,[key]:Number(e.target.value)})} className="w-full bg-slate-950 px-2 py-1"/></label>)}</>}
-              {(domainMode === "internal_pipe_bend" || domainMode === "internal_deadleg_tee") && (
+              {domainMode==="laminar_round_pipe"&&<><p className="col-span-2 text-sky-300">Hagen–Poiseuille axisymmetric wedge, pressure-gradient driven. 40 mm, Re 200 benchmark. Independent numerical qualification pending.</p>{([["Pipe length (m)","lengthM"],["Axial divisions","nx"],["Radial divisions","ny"]] as const).map(([label,key])=><label key={key}>{label}<input aria-label={label} type="number" step="any" value={channel[key]} onChange={e=>setChannel({...channel,[key]:Number(e.target.value)})} className="w-full bg-slate-950 px-2 py-1"/></label>)}</>}
+              {(domainMode === "internal_pipe_bend" || domainMode === "internal_deadleg_tee" || domainMode==="laminar_round_pipe") && (
                 <label className="space-y-0.5"><span className="text-slate-400">Pipe ID (mm)</span>
                   <input type="number" step={1} value={pipeIdMm} onChange={(e) => setPipeIdMm(Number(e.target.value))} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono" /></label>
               )}
@@ -306,7 +308,7 @@ export function OpenFoamDaemonModal({
                   <option value="SpalartAllmarasDDES">Spalart-Allmaras DDES</option>
                   <option value="laminar">Laminar</option>
                 </select></label>
-              <label className="space-y-0.5"><span className="text-slate-400">Inlet Ux (m/s)</span>
+              <label className="space-y-0.5"><span className="text-slate-400">{domainMode==="laminar_round_pipe"?"Reference mean U (m/s)":"Inlet Ux (m/s)"}</span>
                 <input type="number" step={1} value={inletUx} onChange={(e) => setInletUx(Number(e.target.value))} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono" /></label>
               <label className="space-y-0.5"><span className="text-slate-400">MPI Cores (-np)</span>
                 <input type="number" min={1} max={health?.cpuCount ?? 16} value={numProcs} onChange={(e) => setNumProcs(Math.max(1, Number(e.target.value)))} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono" /></label>

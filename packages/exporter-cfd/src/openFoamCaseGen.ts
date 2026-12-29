@@ -6,6 +6,7 @@ import type {
   OpenFoamCaseSpec,
   Vec3,
 } from "@g3d/core-contracts";
+import {laminarRoundPipeCase} from "./laminarRoundPipeCase";
 import {channelCase} from "./channelCase";
 import { extractOpenFoamFeatureEdges } from "./featureEdgeMesh";
 import { buildInternalPipeGeometry } from "./internalPipeMeshGen";
@@ -23,6 +24,7 @@ export function generateOpenFoamCaseBundle(
   mesh?: MeshBufferPayload
 ): OpenFoamCaseBundle {
   if(spec.domainMode==="laminar_channel")return channelCase(spec);
+  if(spec.domainMode==="laminar_round_pipe")return laminarRoundPipeCase(spec);
   const cleanName = spec.caseName.replace(/[^A-Za-z0-9_-]/g, "_") || "cad_cfd_case";
   const isInternal = spec.domainMode === "internal_pipe_bend" || spec.domainMode === "internal_deadleg_tee";
   const internalGeom = isInternal ? buildInternalPipeGeometry(spec) : null;

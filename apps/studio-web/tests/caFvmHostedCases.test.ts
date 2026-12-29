@@ -11,6 +11,12 @@ it("exports exact bounded laminar controls for independent v2512 replay",()=>{
   const bundle=generateOpenFoamCaseBundle(spec);expect(bundle.cellEstimate).toBe(40*ny);
   if(out) for(const f of bundle.files){const p=resolve(out,caseName,f.path);mkdirSync(dirname(p),{recursive:true});writeFileSync(p,f.content);}
  }
+ for(const nr of [16,32,48]){
+  const spec:OpenFoamCaseSpec={caseName:"round_pipe_"+nr,domainMode:"laminar_round_pipe",pipeIdMm:40,channelLengthM:2,channelNx:40,channelNy:nr,solver:"simpleFoam",turbulence:"laminar",inletVelocityMs:[.05,0,0],kinematicViscosityM2s:1e-5,fluidDensityKgM3:1000,maxIterations:2000};
+  const bundle=generateOpenFoamCaseBundle(spec);expect(bundle.cellEstimate).toBe(40*nr);
+  expect(bundle.files.find(f=>f.path==="0/p")!.content).toContain("0.02");
+  if(out)for(const f of bundle.files){const p=resolve(out,spec.caseName,f.path);mkdirSync(dirname(p),{recursive:true});writeFileSync(p,f.content);}
+ }
  if(out) {
   const radius=.2027/2,base={diameterM:.2027,secondaryDiameterM:.13,upstreamM:.8108,downstreamM:1.6216,bendRadiusM:.30405,branchTopM:radius+.52,nCirc:64};
   mkdirSync(resolve(out,"surfaces"),{recursive:true});

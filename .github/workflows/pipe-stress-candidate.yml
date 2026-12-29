@@ -78,7 +78,7 @@ jobs:
               # Retain individual intersection diagnostics; a closed surface is not proof of no self-intersection.
               if test -s selfInterPoints.obj; then mv selfInterPoints.obj "${surf}.selfInterPoints.obj"; else rm -f selfInterPoints.obj; fi
             done
-            for case in plane_*; do
+            for case in plane_* round_pipe_*; do
               cd "/cases/$case"
               blockMesh > log.blockMesh 2>&1
               checkMesh > log.checkMesh 2>&1
@@ -89,6 +89,7 @@ jobs:
             done
           '
           python3 scripts/verify_ca_fvm_channel.py fvm-evidence
+          python3 scripts/verify_ca_round_pipe.py fvm-evidence
           python3 -m venv "$RUNNER_TEMP/ca-geometry-env"
           "$RUNNER_TEMP/ca-geometry-env/bin/pip" install numpy==2.2.6
           OPENBLAS_NUM_THREADS=1 "$RUNNER_TEMP/ca-geometry-env/bin/python" scripts/verify_ca_surface_intersections.py fvm-evidence

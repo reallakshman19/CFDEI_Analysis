@@ -20,7 +20,8 @@ export type OpenFoamDomainMode =
   | "external_tunnel"
   | "internal_pipe_bend"
   | "internal_deadleg_tee"
-  | "laminar_channel";
+  | "laminar_channel"
+  | "laminar_round_pipe";
 
 export interface OpenFoamCaseSpec {
   caseName: string;
