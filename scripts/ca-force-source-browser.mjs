@@ -21,4 +21,15 @@ try{
  const ev=page.waitForEvent("download");await p.getByRole("link",{name:"Download force spectrum receipt"}).click();const d=await ev;
  const receipt=JSON.parse(await readFile(await d.path(),"utf8"));assert.deepEqual(receipt,expected);assert.equal(errors.length,0);
  await page.screenshot({path:resolve(out,"real-v2512-source-spectrum.png")});await writeFile(resolve(out,"actual-source-ui-receipt.json"),JSON.stringify({receipt,pageErrors:errors},null,2));
+ await fluid.getByRole("button",{name:"Cavitation / flash",exact:true}).click();
+ const pressure=fluid.getByRole("region",{name:"Reviewed absolute pressure vapor map"});
+ await pressure.getByLabel("Import pressure field JSON",{exact:true}).setInputFiles(resolve(root,"actual-pressure-source.json"));
+ await pressure.getByRole("checkbox",{name:/Reviewed full pressure field/}).check();
+ await pressure.getByRole("button",{name:"Map pressure vapor margin"}).click();await pressure.getByText("HOLD_PHASE_CHANGE_MODEL",{exact:true}).waitFor();
+ const pe=page.waitForEvent("download");await pressure.getByRole("link",{name:"Download pressure vapor receipt"}).click();const pp=JSON.parse(await readFile(await (await pe).path(),"utf8"));
+ const ref=JSON.parse(await readFile(resolve(root,"actual-pressure-reference.json"),"utf8"));
+ for(const [label,k] of [["BELOW","below"],["UNCERTAIN","uncertain"],["ABOVE","above"]])assert.equal(pp.cells.filter(c=>c.class===label).length,ref[k]);
+ assert(Math.abs(pp.minAbsolutePa-ref.minimumPa)<1e-8);assert.equal(errors.length,0);
+ await page.screenshot({path:resolve(out,"real-v2512-pressure-vapor-map.png")});await writeFile(resolve(out,"actual-pressure-ui-receipt.json"),JSON.stringify({receipt:pp,independent:ref,pageErrors:errors},null,2));
+
 }finally{await browser.close();}

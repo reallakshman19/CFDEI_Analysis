@@ -1,3 +1,4 @@
+import {ReviewedPressureFieldPanel} from "./ReviewedPressureFieldPanel";
 import {ReviewedForceSpectrumPanel} from "./ReviewedForceSpectrumPanel";
 import {ElbowPlugMomentumPanel} from "./ElbowPlugMomentumPanel";
 import type {
@@ -16,7 +17,7 @@ export interface FluidDynamicsModalProps {
 }
 
 export function FluidDynamicsModal({ open, fluidEngine, onClose }: FluidDynamicsModalProps) {
-  const [tab, setTab] = useState<"tmm" | "moc" | "beam" | "plug" | "forceSpectrum">("tmm");
+  const [tab, setTab] = useState<"tmm" | "moc" | "beam" | "plug" | "forceSpectrum" | "pressureField">("tmm");
 
   // Tab 1: 1D Acoustic Pulsation TMM (API 618 / BPF / Dead-Leg)
   const [tmmLenM, setTmmLenM] = useState(12.0);
@@ -118,12 +119,14 @@ export function FluidDynamicsModal({ open, fluidEngine, onClose }: FluidDynamics
               </button>
               <button type="button" onClick={()=>setTab("plug")} className="rounded px-2.5 py-0.5">Slug / phase source</button>
               <button type="button" onClick={()=>setTab("forceSpectrum")} className="rounded px-2.5 py-0.5">FIT force spectrum</button>
+              <button type="button" onClick={()=>setTab("pressureField")} className="rounded px-2.5 py-0.5">Cavitation / flash</button>
             </div>
           </div>
           <button type="button" onClick={onClose} className="rounded bg-slate-800 px-2.5 py-1 text-slate-300 hover:bg-slate-700">Close</button>
         </div>
 
         <div className="grid grid-cols-1 gap-4 overflow-y-auto p-4 text-xs md:grid-cols-12">
+          {tab === "pressureField" && <ReviewedPressureFieldPanel engine={fluidEngine}/>}
           {tab === "forceSpectrum" && <ReviewedForceSpectrumPanel engine={fluidEngine}/>}
           {tab === "plug" && <ElbowPlugMomentumPanel engine={fluidEngine}/>}
           {tab === "tmm" && (

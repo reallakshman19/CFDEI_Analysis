@@ -191,6 +191,14 @@ await foam.getByRole("button",{name:"Close",exact:true}).click();
  assert(Math.abs(spectrum.bins[8].crossImagN2Hz[0]-2)<1e-9);assert(spectrum.relativeParsevalError<1e-9);
  evidence.reviewedForceSpectrum=spectrum;await shot("reviewed-force-cross-spectrum");
  await spectral.getByLabel("Force source ID / version",{exact:true}).fill("changed");await spectral.getByText(/Result stale/).waitFor();
+
+ await fluid.getByRole("button",{name:"Cavitation / flash",exact:true}).click();
+ const pressure=fluid.getByRole("region",{name:"Reviewed absolute pressure vapor map"});await pressure.getByRole("button",{name:"Load synthetic pressure-datum benchmark"}).click();
+ await pressure.getByRole("checkbox",{name:/Reviewed full pressure field/}).check();await pressure.getByRole("button",{name:"Map pressure vapor margin"}).click();
+ await pressure.getByText("HOLD_PHASE_CHANGE_MODEL",{exact:true}).waitFor();
+ const pressureEv=page.waitForEvent("download");await pressure.getByRole("link",{name:"Download pressure vapor receipt"}).click();const pressureReceipt=JSON.parse(await readFile(await (await pressureEv).path(),"utf8"));
+ assert.equal(pressureReceipt.minAbsolutePa,99980);assert.equal(pressureReceipt.subsaturationVolumeM3,3);assert.equal(pressureReceipt.nearSaturationVolumeM3,2);
+ evidence.pressureField=pressureReceipt;await shot("reviewed-pressure-vapor-map");
  await fluid.getByRole("button",{name:"Close",exact:true}).click();
 
  await page.getByRole("button",{name:/^Acoustic Net/}).first().click();
