@@ -98,3 +98,24 @@ jobs:
         with:
           name: actual-v2512-fvm-controls
           path: fvm-evidence
+  tee-ccx:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Install independent CalculiX
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y calculix-ccx
+          mkdir -p tee-ccx-evidence
+          dpkg-query -W calculix-ccx > tee-ccx-evidence/solver-version.txt
+      - name: Actual native same-mesh control and independent S4 solve
+        run: |
+          CA_TEE_CCX_OUTPUT="$PWD/tee-ccx-evidence" cargo +stable test --release --locked --manifest-path crates/fea-kernel-rs/Cargo.toml export_tee_flexibility_same_mesh_reference -- --ignored --nocapture
+          python3 scripts/verify_ca_tee_ccx.py tee-ccx-evidence
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: actual-tee-shell-ccx-comparison
+          path: tee-ccx-evidence
