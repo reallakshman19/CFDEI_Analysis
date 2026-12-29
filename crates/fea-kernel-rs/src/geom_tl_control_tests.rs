@@ -1,6 +1,6 @@
 use super::*;
 const TET4:[f64;12]=[0.,0.,0.,1.,0.,0.,0.,1.,0.,0.,0.,1.];
-const TET10:[f64;30]=[0.,0.,0.,1.,0.,0.,0.,1.,0.,0.,0.,1.,0.5,0.,0.,0.5,0.5,0.,0.,0.5,0.,0.,0.,0.5,0.5,0.,0.5,0.,0.5,0.5];
+const TET10:[f64;30]=[0.,0.,0.,1.,0.,0.,0.,1.,0.,0.,0.,1.,0.5,0.,0.,0.5,0.5,0.,0.,0.5,0.,0.,0.,0.5,0.,0.5,0.5,0.5,0.,0.5];
 fn material()->ElasticConstants{ElasticConstants{c11:2e9,c12:0.,mu:1e9}}
 fn affine_disp(x:&[f64],stretch:f64)->Vec<f64>{x.chunks_exact(3).flat_map(|p|[(stretch-1.)*p[0],0.,0.]).collect()}
 #[test]
@@ -32,4 +32,10 @@ fn affine_stretch_energy_pk2_and_tangent_agree_with_independent_calculus(){
   let inversion=affine_disp(x,-0.1);
   assert!(evaluate_tl_control(x,kind,&inversion,&material()).is_err());
  }
+}
+
+#[test]
+fn incorrect_last_two_tet10_nodes_rejected(){
+ let mut wrong=TET10; for i in 0..3{wrong.swap(24+i,27+i);}
+ assert!(evaluate_tl_control(&wrong,ElementType::Tet10,&[0.;30],&material()).is_err());
 }

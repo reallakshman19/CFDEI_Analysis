@@ -1,6 +1,6 @@
 //! Bounded element-level St Venant–Kirchhoff TL candidate adapted from supplied P3.2.
 //! The global Newton/buckling solver is deliberately not enabled.
-use crate::elements::ElasticConstants;
+use crate::elements::{ElasticConstants,eval_tet10_ref};
 use crate::stress::von_mises_from_tensor;
 use crate::types::ElementType;
 const ALPHA_GP: f64 = 0.5854101966249685;
@@ -20,17 +20,6 @@ struct TlElemCache {
     dny: Vec<f64>,
     dnz: Vec<f64>,
     weights: Vec<f64>,
-}
-
-#[inline]
-fn eval_tet10_derivs(xi: f64, eta: f64, zeta: f64) -> ([f64; 10], [f64; 10], [f64; 10]) {
-    let l0 = 1.0 - xi - eta - zeta;
-    let (l1, l2, l3) = (xi, eta, zeta);
-    let d0 = -(4.0 * l0 - 1.0);
-    let d_xi = [d0, 4.0 * l1 - 1.0, 0.0, 0.0, 4.0 * (l0 - l1), 4.0 * l2, -4.0 * l2, -4.0 * l3, 0.0, 4.0 * l3];
-    let d_eta = [d0, 0.0, 4.0 * l2 - 1.0, 0.0, -4.0 * l1, 4.0 * l1, 4.0 * (l0 - l2), -4.0 * l3, 4.0 * l3, 0.0];
-    let d_zeta = [d0, 0.0, 0.0, 4.0 * l3 - 1.0, -4.0 * l1, 0.0, -4.0 * l2, 4.0 * (l0 - l3), 4.0 * l2, 4.0 * l1];
-    (d_xi, d_eta, d_zeta)
 }
 
 #[inline]
@@ -91,7 +80,8 @@ fn build_tl_cache(node_coords: &[f64], nodes: &[u32], elem_type: ElementType) ->
             let mut weights = Vec::with_capacity(4);
             let mut vol = 0.0;
             for (gp, &[xi, eta, zeta, w_ref]) in TET_GAUSS_4.iter().enumerate() {
-                let (d_xi, d_eta, d_zeta) = eval_tet10_derivs(xi, eta, zeta);
+                let (mut shape,mut d_xi,mut d_eta,mut d_zeta)=([0.0;10],[0.0;10],[0.0;10],[0.0;10]);
+                eval_tet10_ref(xi,eta,zeta,&mut shape,&mut d_xi,&mut d_eta,&mut d_zeta);
                 let mut j = [0.0; 9];
                 for a in 0..10 {
                     j[0] += d_xi[a] * x[a]; j[1] += d_eta[a] * x[a]; j[2] += d_zeta[a] * x[a];

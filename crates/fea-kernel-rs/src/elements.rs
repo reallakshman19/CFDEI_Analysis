@@ -48,7 +48,7 @@ const TET10_MIDSIDE_EDGES: [(usize, usize); 6] = [
 ];
 
 #[inline]
-fn eval_tet10_ref(
+pub(crate) fn eval_tet10_ref(
     xi: f64,
     eta: f64,
     zeta: f64,
