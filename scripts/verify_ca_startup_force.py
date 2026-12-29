@@ -8,8 +8,9 @@ def vector_rows(path):
     # Current OpenFOAM emits force.dat (total, pressure, viscous[, porous]); older
     # forces.dat emits (pressure, viscous, porous) plus moment vectors. Refuse unrecognized headers.
     vectors=[]
+    flat_header=any(line.lstrip("# ").split()==["Time","total_x","total_y","total_z","pressure_x","pressure_y","pressure_z","viscous_x","viscous_y","viscous_z"] for line in header.splitlines())
     if path.name=="force.dat" and "total" in header.lower() and "pressure" in header.lower() and "viscous" in header.lower():
-        mode="total pressure viscous"
+        mode="v2512 flat total pressure viscous" if flat_header else "total pressure viscous"
     elif path.name=="forces.dat" and "pressure" in header.lower() and "viscous" in header.lower():
         mode="pressure viscous porous"
     else:raise ValueError(f"Unrecognized force header: {path}: {header}")
@@ -18,7 +19,11 @@ def vector_rows(path):
         time=float(line.split()[0]);groups=re.findall(r"\(([^()]*)\)",line)
         v=[list(map(float,g.split())) for g in groups]
         if any(len(x)!=3 for x in v):raise ValueError(line)
-        if mode=="total pressure viscous":
+        if mode=="v2512 flat total pressure viscous":
+            values=list(map(float,line.split()))
+            assert len(values)==10,line
+            total,pressure,viscous=values[1:4],values[4:7],values[7:10]
+        elif mode=="total pressure viscous":
             assert len(v) in (3,4),line
             total,pressure,viscous=v[:3]
         else:
