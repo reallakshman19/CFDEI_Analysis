@@ -1,0 +1,84 @@
+import assert from "node:assert/strict";
+import {readFile,writeFile} from "node:fs/promises";
+import {resolve} from "node:path";
+import {chromium} from "playwright";
+const browser=await chromium.launch({headless:true,executablePath:process.env.CHROMIUM_PATH||undefined,args:["--no-sandbox","--disable-dev-shm-usage","--use-gl=angle","--use-angle=swiftshader","--enable-unsafe-swiftshader"]});
+const ctx=await browser.newContext({viewport:{width:1440,height:900},acceptDownloads:true});
+await ctx.addInitScript(()=>Object.defineProperty(window,"showSaveFilePicker",{value:undefined,configurable:true}));
+const page=await ctx.newPage();page.setDefaultTimeout(60000);
+const errors=[],cases=[];page.on("pageerror",e=>errors.push(String(e)));
+const out=process.env.SCREENSHOT_DIR||"browser-evidence";
+const evidence={cases,pageErrors:errors};
+const shot=name=>page.screenshot({path:resolve(out,name+".png")});
+const ro=.2191/2,ri=ro-.00818,L=8,w=7850*Math.PI*(ro*ro-ri*ri)*9.80665,I=Math.PI/4*(ro**4-ri**4);
+const material={youngsModulusPa:200e9,poissonsRatio:.3,metalDensityKgM3:7850,thermalAlphaPerK:12e-6,cyclicFactorF:1};
+const panel=page.getByRole("region",{name:"Pipe stress source review"}),dialog=page.getByRole("dialog",{name:/V1.3 Nonlinear 3D Pipe Stress/});
+async function saveVisibleNetwork(){
+ const download=page.waitForEvent("download");await page.getByRole("button",{name:/^Save/}).click();
+ const file=await download, bytes=await readFile(await file.path());
+ await page.getByRole("button",{name:"Saved",exact:true}).waitFor();
+ return JSON.parse(bytes).engineering.pipingNetwork;
+}
+async function resultCsv(){
+ await dialog.getByText("Accepted signed case results / CSV",{exact:true}).click();
+ await dialog.getByLabel("Case",{exact:true}).selectOption("SUS");
+ await dialog.getByLabel("Table",{exact:true}).selectOption("stress");
+ const pending=page.waitForEvent("download");await dialog.getByRole("button",{name:"Export CSV"}).click();
+ const csv=await readFile(await (await pending).path(),"utf8");
+ const row=csv.trim().split("\n")[1].split(",").map(x=>x.replaceAll('"',""));
+ return {csv,stressMpa:Number(row[2]),ratio:Number(row[5])};
+}
+async function runCase(fixed){
+ const name=fixed?"CA-B04-fixed-fixed":"CA-B03-cantilever";
+ await page.getByRole("banner").getByRole("button",{name:"+ Blank",exact:true}).click();
+ await page.getByText("Nodes: 1 · Segs: 0",{exact:true}).waitFor();
+ // Author geometry and explicit restraint via the actual canvas HUD, not state injection or import.
+ await page.getByRole("button",{name:"- Remove Source",exact:true}).click();
+ await page.getByRole("button",{name:"+anchor",exact:true}).click();
+ await page.getByRole("button",{name:"+ Route Here",exact:true}).click();
+ await page.getByRole("button",{name:"X",exact:true}).click();
+ await page.getByLabel("Quick length meters").fill("8");
+ await page.getByRole("button",{name:"Add m",exact:true}).click();
+ await page.getByText("Nodes: 2 · Segs: 1",{exact:true}).waitFor();
+ await page.getByRole("button",{name:"Select",exact:true}).click();
+ await page.getByRole("button",{name:/^N-2 FIT/}).click();
+ if(fixed)await page.getByRole("button",{name:"+anchor",exact:true}).click();
+ else await page.getByLabel("Node Kind",{exact:true}).selectOption("free");
+ const net=await saveVisibleNetwork();
+ assert.equal(net.nodes.length,2);assert.equal(net.segments.length,1);
+ const seg=net.segments[0],a=net.nodes[0].positionM,b=net.nodes[1].positionM;
+ assert(Math.abs(Math.hypot(...a.map((x,i)=>b[i]-x))-L)<1e-10);
+ assert.equal(seg.outerDiameterMm,219.1);assert.equal(seg.wallThicknessMm,8.18);
+ assert.equal(net.nodes.flatMap(n=>n.supports??[]).length,fixed?2:1);
+ assert(net.nodes.flatMap(n=>n.supports??[]).every(x=>x.family==="ANCHOR"));
+ await shot(name+"-authored");
+ if(!await panel.isVisible())await page.getByRole("button",{name:"Export Network → B31.3 Pipe Stress (V1.3)",exact:true}).click();
+ await panel.getByText("Reviewed material / allowable basis",{exact:true}).click();
+ const allowable=fixed?1e6:138e6;
+ for(const [key,value] of Object.entries({...material,allowableScPa:allowable,allowableShPa:allowable}))await panel.locator('input[aria-label$="m:'+key+'"]').fill(String(value));
+ await panel.getByLabel("Liberal allowable").selectOption("no");
+ await panel.getByText("Reviewed operating conditions (1)",{exact:true}).click();
+ await panel.getByText(seg.label,{exact:true}).click();
+ for(const key of ["pressurePa","deltaTempC","fluidDensityKgM3","insulationMassKgM","corrosionAllowanceMm"])await panel.locator('input[aria-label$="'+seg.id+':'+key+'"]').fill("0");
+ await panel.getByRole("checkbox",{name:/I reviewed all entered properties/}).check();
+ await panel.getByRole("status").getByText(/INPUT READY/).waitFor();
+ await panel.getByRole("button",{name:"Transfer reviewed model to solver"}).click();
+ await dialog.waitFor();
+ await dialog.getByRole("button",{name:/Verify Full Nonlinear System in Rust WASM/}).click();
+ await dialog.getByText(/· Rust WASM/).waitFor();
+ const actual=await resultCsv(),expected=w*L**2/(fixed?12:2)/(I/ro)/1e6;
+ const errorPct=Math.abs(actual.stressMpa-expected)/expected*100;
+ assert(errorPct<=5,JSON.stringify({expected,actual,errorPct}));
+ assert(fixed?actual.ratio>1:actual.ratio<1);
+ await writeFile(resolve(out,name+".csv"),actual.csv);
+ cases.push({name,expected,actualMpa:actual.stressMpa,errorPct,ratio:actual.ratio,lengthM:L,anchors:fixed?2:1,method:"Actual UI Rust WASM beam FEA"});
+ await shot(name+"-solved");
+ await dialog.getByRole("button",{name:"Close",exact:true}).click();
+}
+try{
+ await page.goto(process.env.PIPE_STRESS_BROWSER_URL||"http://localhost:4188/",{waitUntil:"networkidle"});
+ await page.getByRole("button",{name:"Piping (EI)",exact:true}).click();
+ await runCase(false);await runCase(true);
+ assert.equal(errors.length,0,errors);
+}catch(err){evidence.error=String(err);evidence.visibleText=(await page.locator("body").innerText()).slice(-30000);await shot("ca-beam-ui-held");throw err;}
+finally{await writeFile(resolve(out,"ca-beam-ui-benchmarks.json"),JSON.stringify(evidence,null,2));await browser.close();}
