@@ -45,3 +45,4 @@ export * from "./pipePhysicalMemberContracts";
 export * from "./pipeStressArcProjection";
 
 export * from "./pipeStressMaterialLibrary";
+export * from "./pipeStressPriorEvidence";

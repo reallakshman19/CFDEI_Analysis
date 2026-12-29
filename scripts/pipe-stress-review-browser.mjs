@@ -18,6 +18,14 @@ try {
   await page.getByText(/Nodes: 44 · Segs: 34/).waitFor({timeout:30000});
   await exp.click(); const panel=page.getByRole("region",{name:"Pipe stress source review"});
   await panel.waitFor();
+  await panel.getByText(/Prior reviewed benchmark evidence/).click();
+  await panel.getByLabel("Prior benchmark original CII").setInputFiles(resolve("apps/studio-web/tests/fixtures/pipe-stress/fabricated-prior-control.cii"));
+  await panel.getByLabel("Prior benchmark canonical JSON").setInputFiles(resolve("apps/studio-web/tests/fixtures/pipe-stress/fabricated-prior-control.json"));
+  await panel.getByRole("button",{name:"Verify prior benchmark evidence"}).click();
+  await panel.getByText(/SOURCE DIGESTS MATCH · numerical benchmark HOLD/).waitFor();
+  await panel.getByText(/2 nodes · 1 members/).waitFor();
+  await panel.getByRole("checkbox",{name:/I recognize this as the prior reviewed cold reference/}).check();
+  await panel.getByText(/No solve, source mutation or release authorized/).waitFor();await panel.getByText(/Prior reviewed benchmark evidence/).click();
   await panel.getByRole("status").getByText(/HOLD/).waitFor();
   await panel.getByText(/Original source engineering inventory/).click();
   await panel.getByText(/Source SHA256: 1c0e054500db018a9daae0ae6b2bd31bb837131d436994ed80e4b70b1088d95c/).waitFor();

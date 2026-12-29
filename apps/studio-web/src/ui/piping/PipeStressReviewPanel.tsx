@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo } from "react";
+import { PipeStressPriorEvidencePanel } from "./PipeStressPriorEvidencePanel";
 import { PipeStressMaterialPackReview } from "./PipeStressMaterialPackReview";
 import { PipeStressArcPreview } from "./PipeStressArcPreview";
 import { reviewNetworkForPipeStress, projectReviewedVisualMarkers, reviewSourceArcs, reviewSourceFittings, reviewTwoPortFittings, projectReviewedArcs,projectReviewedTees,projectReviewedOutlets,validPipeStressReferenceCase,reviewCiiSupportProposals,projectCiiIdentities,type ReviewedMaterialReceipt,type PipeStressReferenceCase, type PipeStressReviewInput, type PipingNetworkSpec, type NonlinearPipeSupportSpec, type Vec3 } from "@g3d/core-contracts";
@@ -49,7 +50,7 @@ export function PipeStressReviewPanel({ network, onTransfer, onSelect }: Props) 
   const val = (key: string) => fields[key]?.trim() ? Number(fields[key]) : NaN;
   const input = (key: string, label: string, placeholder?: string) => <label key={key} className="block text-slate-300">{label}<input aria-label={label + " " + key} type="number" step="any" value={fields[key] ?? ""} placeholder={placeholder} onChange={e => { setAccepted(false); setFields(f => ({ ...f, [key]: e.target.value })); }} className="block w-full border border-slate-600 rounded bg-slate-950 p-1" /></label>;
   const material = Object.fromEntries(materialFields.map(([k]) => [k, val("m:" + k)])) as unknown as PipeStressReviewInput["material"];
-  material.useLiberalAllowable = liberal === "yes";
+  material.useLiberalAllowable = liberal === "" ? undefined : liberal === "yes";
   const operatingBySegment = Object.fromEntries(arcWorking.network.segments.map(seg => [seg.id, Object.fromEntries(operatingFields.map(([k]) => [k, val(seg.id + ":" + k)]))])) as PipeStressReviewInput["operatingBySegment"];
   const ciiProposals=useMemo(()=>reviewCiiSupportProposals(outletWorking.network),[outletWorking.network]);
   const ciiById=new Map(ciiProposals.map(p=>[p.id,p]));
@@ -83,6 +84,7 @@ export function PipeStressReviewPanel({ network, onTransfer, onSelect }: Props) 
   const result = reviewNetworkForPipeStress(network, review);
   return <section aria-label="Pipe stress source review" className="space-y-2 rounded border border-amber-700 p-2">
     <h3 className="font-semibold text-amber-200">B31.3 candidate · Review source model</h3>
+    <PipeStressPriorEvidencePanel/>
     <label className="block"><input type="checkbox" checked={rankProfile} onChange={e=>{setRankProfile(e.target.checked);setAccepted(false);}}/> Explicit active-restraint stability review (permit components without anchors only if all six rigid modes are constrained; no artificial anchor; equilibrated stiffness solve)</label>
     <details><summary>Named mechanical reference case (optional)</summary>
       <p>Default remains existing SUS/OPE/OCC workflow. A reviewed W or W+H reference deliberately omits pressure, thermal, occasional and seismic actions, retains original entered source P/ΔT, and is not a code check. W excludes H preload; W+H includes reviewed hanger preload.</p>
