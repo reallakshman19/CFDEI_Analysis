@@ -25,7 +25,7 @@ import { computeIec60534SpectrumTs } from "./iec60534Engine";
  * so the 3D conformal O-grid quad shell mesh renders live in Three.js as the engineer edits
  * dimensions, and topology can be falsified deterministically in Vitest.
  */
-export function buildConformalTeePreviewMeshTs(spec: TeeSubmodelMeshSpec): TeeSubmodelMeshPayload {
+export function buildConformalTeePreviewMeshTs(spec: TeeSubmodelMeshSpec, extended = false): TeeSubmodelMeshPayload {
   const tH = spec.headerWallMm * 0.001;
   const tB = spec.branchWallMm * 0.001;
   const rH = 0.5 * (spec.headerOdMm * 0.001 - tH);
@@ -33,7 +33,9 @@ export function buildConformalTeePreviewMeshTs(spec: TeeSubmodelMeshSpec): TeeSu
   if (tH <= 1e-4 || tB <= 1e-4 || rH <= tH || rB <= tB) {
     throw new Error("Invalid header or branch OD/wall thickness.");
   }
-  if (rB >= 0.88 * rH) {
+  const useExtended=extended && rB>=0.88*rH;
+  if(useExtended&&(!Number.isFinite(rB)||!Number.isFinite(rH)||rB>rH*(1+1e-12)))throw Error("Extended tee branch mean radius exceeds header.");
+  if (!extended && rB >= 0.88 * rH) {
     throw new Error("Conformal O-grid tee requires branch mean radius < 0.88 * header mean radius.");
   }
 
@@ -52,10 +54,11 @@ export function buildConformalTeePreviewMeshTs(spec: TeeSubmodelMeshSpec): TeeSu
   const tPad = Math.max(0, spec.padThicknessMm ?? 0) * 0.001;
   const padOuterR = Math.max(0, spec.padOuterRadiusMm ?? 0) * 0.001;
 
-  const phiIntMax = Math.asin(Math.max(-0.999, Math.min(0.999, rB / rH)));
+  const limit=useExtended?1:0.999;
+  const phiIntMax = Math.asin(Math.max(-limit, Math.min(limit, rB / rH)));
   const sIntMax = rH * phiIntMax;
-  const sPatch = Math.min(rH * Math.PI * 0.62, Math.max(sIntMax + 2.5 * tH, sIntMax * 1.65));
-  const xPatch = Math.min(lH * 0.4, Math.max(rB + 2.5 * tH, rB * 1.75));
+  const sPatch = Math.min(rH * Math.PI * (useExtended?0.84:0.62), Math.max(sIntMax + 2.5 * tH, sIntMax * (useExtended?1.38:1.65)));
+  const xPatch = Math.min(lH * (useExtended?0.42:0.4), Math.max(rB + 2.5 * tH, rB * (useExtended?1.65:1.75)));
 
   const drRef = Math.max(1e-4, Math.min(xPatch - rB, sPatch - sIntMax));
   const u04 = Math.min(0.22, (0.4 * tH) / drRef);
@@ -96,7 +99,7 @@ export function buildConformalTeePreviewMeshTs(spec: TeeSubmodelMeshSpec): TeeSu
     for (let ic = 0; ic < nCirc; ic += 1) {
       const a = (2 * Math.PI * ic) / nCirc;
       const xIn = rB * Math.cos(a);
-      const sIn = rH * Math.asin(Math.max(-0.999, Math.min(0.999, (rB * Math.sin(a)) / rH)));
+      const sIn = rH * Math.asin(Math.max(-limit, Math.min(limit, (rB * Math.sin(a)) / rH)));
       const [xOut, sOut] = outerRect(ic);
       row.push(addNode(headerXyz((1 - u) * xIn + u * xOut, (1 - u) * sIn + u * sOut)));
     }
@@ -228,7 +231,7 @@ function toRustMeshCfg(s: TeeSubmodelMeshSpec) {
 export class TeeSubmodelClient implements TeeSubmodelPort {
   cancelAdvancedWasm():boolean{return cancelAdvancedWasm(this);}
   buildPreviewMesh(spec: TeeSubmodelMeshSpec): TeeSubmodelMeshPayload {
-    return buildConformalTeePreviewMeshTs(spec);
+    return buildConformalTeePreviewMeshTs(spec, true);
   }
 
   computeIec60534Spectrum(spec: Iec60534AcousticSpec): Iec60534SpectrumResult {

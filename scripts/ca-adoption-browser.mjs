@@ -62,6 +62,17 @@ try{
  await tee.getByText(/360° Weld-Toe IIW Hot-Spot/).waitFor({timeout:120000});
  assert(workers.some(w=>w.includes("multiPhysicsWorker")),workers);
  await shot("adopt-offthread-tee");evidence.offthreadTee=true;
+ // Equal tee is geometry-only until fresh independent numerical qualification.
+ await tee.getByLabel("Branch OD (mm)",{exact:true}).fill("508");
+ await tee.getByLabel("Branch t (mm)",{exact:true}).fill("9.53");
+ await tee.getByText(/Extended tee: geometry-only preview/).waitFor();
+ assert(await tee.getByRole("button",{name:"Solve 3D MITC4 Pressure + IIW Hot-Spots"}).isDisabled());
+ assert(await tee.getByRole("button",{name:/Extract Shifted AIV Shell Modes/}).isDisabled());
+ assert.equal(await tee.getByText(/360° Weld-Toe IIW Hot-Spot/).count(),0);
+ await tee.getByRole("button",{name:"Preview 3D Mesh",exact:true}).click();
+ await tee.getByRole("status").filter({hasText:/nodes · .* quads · geometry only/}).waitFor();
+ evidence.equalTeePreview=await tee.getByRole("status").filter({hasText:/nodes · .* quads · geometry only/}).innerText();
+ await shot("adopt-equal-tee-geometry-hold");
  evidence.workers=workers;assert.equal(errors.length,0,errors);
 }catch(err){
  evidence.error=String(err);evidence.visibleText=(await page.locator("body").innerText()).slice(-30000);await shot("adopt-held");throw err;
