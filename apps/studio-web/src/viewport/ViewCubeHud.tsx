@@ -26,12 +26,12 @@ function quatToCssMatrix3d(q: [number, number, number, number]): string {
 }
 
 const CUBE_FACES: Array<{ label: string; preset: StandardViewPreset; transform: string }> = [
-  { label: "FRONT",  preset: "front",  transform: "rotateY(0deg) translateZ(34px)" },
-  { label: "BACK",   preset: "back",   transform: "rotateY(180deg) translateZ(34px)" },
-  { label: "RIGHT",  preset: "right",  transform: "rotateY(90deg) translateZ(34px)" },
-  { label: "LEFT",   preset: "left",   transform: "rotateY(-90deg) translateZ(34px)" },
-  { label: "TOP",    preset: "top",    transform: "rotateX(90deg) translateZ(34px)" },
-  { label: "BOTTOM", preset: "bottom", transform: "rotateX(-90deg) translateZ(34px)" },
+  { label: "FRONT",  preset: "front",  transform: "rotateY(0deg) translateZ(28px)" },
+  { label: "BACK",   preset: "back",   transform: "rotateY(180deg) translateZ(28px)" },
+  { label: "RIGHT",  preset: "right",  transform: "rotateY(90deg) translateZ(28px)" },
+  { label: "LEFT",   preset: "left",   transform: "rotateY(-90deg) translateZ(28px)" },
+  { label: "TOP",    preset: "top",    transform: "rotateX(90deg) translateZ(28px)" },
+  { label: "BOTTOM", preset: "bottom", transform: "rotateX(-90deg) translateZ(28px)" },
 ];
 
 export const ViewCubeHud = forwardRef<ViewCubeHandle, ViewCubeHudProps>(function ViewCubeHud(
@@ -55,11 +55,11 @@ export const ViewCubeHud = forwardRef<ViewCubeHandle, ViewCubeHudProps>(function
   );
 
   return (
-    <div className="pointer-events-auto absolute right-4 top-4 z-20 flex flex-col items-center gap-2 select-none">
-      <div className="relative flex h-24 w-24 items-center justify-center" style={{ perspective: "260px" }}>
+    <div className="pointer-events-auto absolute right-2.5 top-2.5 z-20 flex flex-col items-center gap-1.5 select-none">
+      <div className="relative flex h-20 w-20 items-center justify-center" style={{ perspective: "240px" }}>
         <div
           ref={cubeRef}
-          className="relative h-[68px] w-[68px]"
+          className="relative h-[56px] w-[56px]"
           style={{ transformStyle: "preserve-3d", willChange: "transform" }}
         >
           {CUBE_FACES.map((f) => (

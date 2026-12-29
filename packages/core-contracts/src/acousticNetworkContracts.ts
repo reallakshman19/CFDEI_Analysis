@@ -149,6 +149,7 @@ export interface Api618SpeedSweepResult {
 }
 
 export interface AcousticNetworkPort {
+  cancelAdvancedWasm?():boolean;
   synthesizeCompressorHarmonics(spec: CompressorCylinderSpec): CompressorHarmonicResult;
   solveNetworkFastTs(spec: AcousticNetworkSpec): AcousticNetworkResult;
   solveNetworkWasm(spec: AcousticNetworkSpec): Promise<AcousticNetworkResult>;

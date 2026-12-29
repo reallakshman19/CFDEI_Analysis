@@ -35,6 +35,10 @@ export type {
   GizmoMode,
   GizmoSpace,
   PickFilterMode,
+  PipingDrawCommit,
+  PipingDrawOptions,
+  PipingDrawPreviewInfo,
+  PipingToolMode,
   ProjectedHotspot,
   StandardViewPreset,
   ViewportBackendKind,
@@ -52,6 +56,7 @@ export { parseStlBytes } from "./stlParser";
 export type { ParsedStlResult } from "./stlParser";
 export { PipingOverlayLayer } from "./pipingOverlayLayer";
 export type { PipingPickHit } from "./pipingOverlayLayer";
+export { PipingDrawTool, countRenderableTriangles, resolvePipingFocusPoint } from "./pipingDrawTool";
 export {
   WORLD_UP_PRESETS,
   derivePipeFrame,

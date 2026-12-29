@@ -1,3 +1,4 @@
+import {advancedWorkerAvailable,invokeAdvancedWasm,cancelAdvancedWasm} from "./multiPhysicsWorkerHost";
 import type {
   SurgeNetworkPort,
   SurgeNetworkResult,
@@ -393,10 +394,12 @@ export function solveBranchedSurgeNetworkTs(spec: SurgeNetworkSpec): SurgeNetwor
 }
 
 export class SurgeNetworkClient implements SurgeNetworkPort {
+  cancelAdvancedWasm():boolean{return cancelAdvancedWasm(this);}
   solveSurgeNetworkFastTs(spec: SurgeNetworkSpec): SurgeNetworkResult {
     return solveBranchedSurgeNetworkTs(spec);
   }
   solveSurgeNetworkWasm(spec: SurgeNetworkSpec): Promise<SurgeNetworkResult> {
+    if(advancedWorkerAvailable())return invokeAdvancedWasm<SurgeNetworkResult>(this,"surge",spec);
     return runSurgeNetworkWasmBridge(spec);
   }
 }

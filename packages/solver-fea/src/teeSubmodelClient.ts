@@ -1,3 +1,5 @@
+import {advancedWorkerAvailable,invokeAdvancedWasm,cancelAdvancedWasm} from "./multiPhysicsWorkerHost";
+import {assertWasmHeapSafe,estimateShellSubmodelBytes} from "./wasmMemoryGuard";
 import type {
   Iec60534AcousticSpec,
   Iec60534SpectrumResult,
@@ -224,6 +226,7 @@ function toRustMeshCfg(s: TeeSubmodelMeshSpec) {
 }
 
 export class TeeSubmodelClient implements TeeSubmodelPort {
+  cancelAdvancedWasm():boolean{return cancelAdvancedWasm(this);}
   buildPreviewMesh(spec: TeeSubmodelMeshSpec): TeeSubmodelMeshPayload {
     return buildConformalTeePreviewMeshTs(spec);
   }
@@ -233,6 +236,8 @@ export class TeeSubmodelClient implements TeeSubmodelPort {
   }
 
   async solveStaticSubmodel(req: TeeSubmodelStaticRequest): Promise<TeeSubmodelStaticResult> {
+    if(advancedWorkerAvailable())return invokeAdvancedWasm<TeeSubmodelStaticResult>(this,"teeStatic",req);
+    const preview=buildConformalTeePreviewMeshTs(req.mesh);assertWasmHeapSafe(estimateShellSubmodelBytes(preview.nodeCount,preview.quadCount,"static"));
     const wasm = await ensureRustFeaWasm();
     const raw = wasm.run_tee_pressure_submodel_wasm({
       mesh: toRustMeshCfg(req.mesh),
@@ -276,6 +281,8 @@ export class TeeSubmodelClient implements TeeSubmodelPort {
   }
 
   async solveModalBand(req: TeeModalBandRequest): Promise<TeeModalBandResult> {
+    if(advancedWorkerAvailable())return invokeAdvancedWasm<TeeModalBandResult>(this,"teeModal",req);
+    const preview=buildConformalTeePreviewMeshTs(req.mesh);assertWasmHeapSafe(estimateShellSubmodelBytes(preview.nodeCount,preview.quadCount,"modal_band"));
     const wasm = await ensureRustFeaWasm();
     const tee = wasm.generate_tee_shell_mesh_wasm(toRustMeshCfg(req.mesh));
     const handle = wasm.run_shell_modal_band_wasm({
@@ -320,6 +327,8 @@ export class TeeSubmodelClient implements TeeSubmodelPort {
   }
 
   async solveTeeAiv3dPsd(req: TeeAiv3dPsdRequest): Promise<TeeAiv3dPsdResult> {
+    if(advancedWorkerAvailable())return invokeAdvancedWasm<TeeAiv3dPsdResult>(this,"teePsd",req);
+    const preview=buildConformalTeePreviewMeshTs(req.mesh);assertWasmHeapSafe(estimateShellSubmodelBytes(preview.nodeCount,preview.quadCount,"aiv_3d_psd"));
     const wasm = await ensureRustFeaWasm();
     const raw = wasm.run_tee_aiv_3d_psd_wasm({
       mesh: toRustMeshCfg(req.mesh),

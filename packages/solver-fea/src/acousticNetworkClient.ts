@@ -1,3 +1,5 @@
+import {advancedWorkerAvailable,invokeAdvancedWasm,cancelAdvancedWasm} from "./multiPhysicsWorkerHost";
+import {assertWasmHeapSafe,estimateAcousticNetworkBytes} from "./wasmMemoryGuard";
 import type {
   AcousticNetworkPort,
   AcousticNetworkResult,
@@ -15,6 +17,7 @@ import { ensureRustFeaWasm } from "./wasmSolverWorker";
 export { solveBranchedAcousticNetworkTs, synthesizeCompressorHarmonicsTs };
 
 export class AcousticNetworkClient implements AcousticNetworkPort {
+  cancelAdvancedWasm():boolean{return cancelAdvancedWasm(this);}
   synthesizeCompressorHarmonics(spec: CompressorCylinderSpec): CompressorHarmonicResult {
     return synthesizeCompressorHarmonicsTs(spec);
   }
@@ -22,6 +25,8 @@ export class AcousticNetworkClient implements AcousticNetworkPort {
     return solveBranchedAcousticNetworkTs(spec);
   }
   async solveNetworkWasm(spec: AcousticNetworkSpec): Promise<AcousticNetworkResult> {
+    if(advancedWorkerAvailable())return invokeAdvancedWasm<AcousticNetworkResult>(this,"acoustic",spec);
+    assertWasmHeapSafe(estimateAcousticNetworkBytes(spec.nodes.length,Math.max(spec.numFreqSteps,spec.discreteFreqsHz?.length??0)));
     const wasm = await ensureRustFeaWasm();
     const raw = wasm.run_branched_acoustic_network_wasm({
       fluid_density_kg_m3: spec.fluidDensityKgM3,
@@ -69,6 +74,7 @@ export class AcousticNetworkClient implements AcousticNetworkPort {
     return solveApi618SpeedSweepTs(spec);
   }
   solveApi618SpeedSweepWasm(spec: Api618SpeedSweepSpec): Promise<Api618SpeedSweepResult> {
+    if(advancedWorkerAvailable())return invokeAdvancedWasm<Api618SpeedSweepResult>(this,"speedSweep",spec);
     return runApi618SpeedSweepWasmBridge(spec);
   }
 }

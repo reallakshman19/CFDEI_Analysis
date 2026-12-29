@@ -110,7 +110,7 @@ export function StudioRibbon(props: StudioRibbonProps) {
       {props.workspace === "model" ? (
         <div className="flex flex-wrap items-center gap-1">
           <button type="button" onClick={props.onOpenSketcher} className={`${BTN} bg-emerald-700/85 text-white hover:bg-emerald-600`}>2D Sketch</button>
-          <button type="button" onClick={props.onTriggerImport} className={`${BTN} bg-slate-800 text-sky-300 hover:bg-slate-700`}>Import</button>
+          <button type="button" onClick={props.onTriggerImport} className={`${BTN} bg-slate-800 text-sky-300 hover:bg-slate-700`}>Import / Open .g3d</button>
           <span className="mx-1 h-4 w-px bg-slate-800" />
           <span className="mr-1 text-[10px] uppercase tracking-wider text-slate-500">Create</span>
           {(["box", "cylinder", "sphere", "cone", "torus"] as const).map((k) => (

@@ -2,6 +2,7 @@ import {PipeStressReferenceReceipt} from "./PipeStressReferenceReceipt";
 import {PipeStressExactContactHistory} from "./PipeStressExactContactHistory";
 import {
   ASME_MATERIALS_DB,
+  inspectCaesarNeutralCii,type CaesarNeutralReview,
   evaluateAsmeMaterialAtTemp,
   evaluateEquipmentNozzleLoad,
   type EquipmentNozzleStandard,
@@ -124,6 +125,7 @@ export function PipeStressModal({ open, pipeStressPort, savedSpec, unitSystem = 
   const [wasmRes, setWasmRes] = useState<{ specKey: string; result: NonlinearPipeStressResult } | null>(null);
   const [busy, setBusy] = useState(false);
   const [errText, setErrText] = useState<string | null>(null);
+  const [neutralReview,setNeutralReview]=useState<CaesarNeutralReview|null>(null);
 
   const activeSpec = useMemo(() => {
     const base = customSpec ?? buildPipeStressPreset(preset, deltaTempC, pressureBar, frictionMu, guideGapMm, occForceKn);
@@ -142,13 +144,13 @@ export function PipeStressModal({ open, pipeStressPort, savedSpec, unitSystem = 
   const specKey = JSON.stringify(activeSpec);
   useEffect(() => () => { pipeStressPort?.cancelPipeStressWasm?.(); }, [pipeStressPort, specKey]);
   const live = useMemo(() => {
-    if (!pipeStressPort) return { result: null, error: null };
+    if (!pipeStressPort||neutralReview) return { result: null, error: null };
     if(activeSpec.referenceCase?.precisionMethod==="DOUBLE_DOUBLE_SPARSE_REFERENCE")return {result:null,error:null};
     try { return { result: pipeStressPort.solvePipeStressFastTs(activeSpec), error: null }; }
     catch (e) { return { result: null, error: e instanceof Error ? e.message : String(e) }; }
-  }, [pipeStressPort, activeSpec]);
+  }, [pipeStressPort, activeSpec,neutralReview]);
   const validWasm = wasmRes?.specKey === specKey ? wasmRes.result : null;
-  const currentResult = validWasm ?? live.result;
+  const currentResult = neutralReview?null:validWasm ?? live.result;
   const shown = currentResult?.susConverged && currentResult.opeConverged && currentResult.occConverged ? currentResult : null;
   const nozzleEval = useMemo(() => {
     if (!shown) return null;
@@ -163,13 +165,17 @@ export function PipeStressModal({ open, pipeStressPort, savedSpec, unitSystem = 
     setErrText(null); setWasmRes(null);
     try {
       const f = files[0];
-      const parsed = pipeStressPort.parseCaesarCii(await f.text(), f.name);
+      const source=await f.text();
+      const review=inspectCaesarNeutralCii(source,f.name);
+      setNeutralReview(review);
+      if(review){pipeStressPort.cancelPipeStressWasm?.();return;}
+      const parsed = pipeStressPort.parseCaesarCii(source, f.name);
       setCustomSpec(parsed); onPersistSpec?.(parsed);
     } catch (err) { setErrText(err instanceof Error ? err.message : String(err)); }
   };
 
   const handleVerifyWasm = async () => {
-    if (!pipeStressPort) return;
+    if (!pipeStressPort||neutralReview) return;
     setBusy(true); setErrText(null);
     try { setWasmRes({ specKey, result: await pipeStressPort.solvePipeStressWasm(activeSpec) }); }
     catch (err) { setErrText(err instanceof Error ? err.message : String(err)); }
@@ -199,6 +205,14 @@ export function PipeStressModal({ open, pipeStressPort, savedSpec, unitSystem = 
               </button>
             </div>
             <input ref={ciiRef} type="file" accept=".cii,.txt" className="hidden" onChange={(e) => { void handleImportCii(e.target.files); e.target.value = ""; }} />
+            {neutralReview&&<section aria-label="Neutral CII source review" className="rounded border border-amber-700 p-2 space-y-1 text-amber-200">
+              <strong>HOLD — {neutralReview.name} (raw source review only)</strong>
+              <p>CONTROL count {neutralReview.declaredElements??"unknown"}; {neutralReview.completeElementBlocks} framed element blocks; {neutralReview.restraintSlots} restraint slots (not applied supports).</p>
+              <ul>{neutralReview.issues.map((issue,i)=><li key={i}>{issue}</li>)}</ul>
+              <details><summary>Original section rows</summary><div className="max-h-52 overflow-auto">{neutralReview.sections.map((sec,i)=><details key={i}><summary>{sec.name} · {sec.rows.length} records</summary><pre className="whitespace-pre-wrap">{sec.rows.slice(0,200).map(r=>r.line+": "+r.raw).join("\n")}{sec.rows.length>200?"\nPreview limited to 200 rows; complete records preserved in memory.":""}</pre></details>)}</div></details>
+              <button type="button" className="rounded bg-slate-800 px-2 py-1" onClick={()=>setNeutralReview(null)}>Return to previous model (not the imported CII)</button>
+            </section>}
+
 
             <select value={customSpec ? "__custom__" : preset}
               onChange={(e) => { setCustomSpec(null); setPreset(e.target.value as PipeStressPresetId); setWasmRes(null); }}
@@ -265,7 +279,7 @@ export function PipeStressModal({ open, pipeStressPort, savedSpec, unitSystem = 
                 }} className="w-full accent-sky-500" />
               </div>
             )}
-            <button type="button" disabled={busy} onClick={() => void handleVerifyWasm()}
+            <button type="button" disabled={busy||!!neutralReview} onClick={() => void handleVerifyWasm()}
               className="w-full rounded bg-amber-600 py-2 font-semibold text-white hover:bg-amber-500 disabled:opacity-40">
               {busy ? "Solving Nonlinear B31.3 in Rust WASM..." : "Verify Full Nonlinear System in Rust WASM"}
             </button>

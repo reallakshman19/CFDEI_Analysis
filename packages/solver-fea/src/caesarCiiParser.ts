@@ -1,3 +1,4 @@
+import {inspectCaesarNeutralCii} from "@g3d/core-contracts";
 import type {
   NonlinearPipeStressSpec,
   NonlinearPipeSupportSpec,
@@ -30,6 +31,7 @@ export function parseCaesarCiiText(
   ciiText: string,
   name = "Imported CAESAR II Model"
 ): NonlinearPipeStressSpec & { ciiMeta?: ParsedCaesarCiiMetadata } {
+  if(inspectCaesarNeutralCii(ciiText,name))throw Error("Neutral CII source review required: inspect original records, then use reviewed UXML/CII source handoff. No inferred structural result.");
   const lines = ciiText.split(/\r?\n/);
   const upperAll = ciiText.toUpperCase();
   const isImperial = upperAll.includes("UNITS=ENGLISH") || upperAll.includes("ENGLISH.FIL");

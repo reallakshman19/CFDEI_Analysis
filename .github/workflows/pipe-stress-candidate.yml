@@ -23,6 +23,9 @@ jobs:
           npm --workspace=@g3d/studio-web run preview -- --host 127.0.0.1 --port 4188 > preview.log 2>&1 &
           for i in $(seq 1 60); do curl -sf http://127.0.0.1:4188/ >/dev/null && break; sleep 1; done
           PIPE_STRESS_BROWSER_URL=http://127.0.0.1:4188/ SCREENSHOT_DIR="$PWD/browser-evidence" node scripts/pipe-stress-review-browser.mjs
+      - name: Actual adoption browser journeys
+        if: success()
+        run: PIPE_STRESS_BROWSER_URL=http://127.0.0.1:4188/ SCREENSHOT_DIR="$PWD/browser-evidence" node scripts/ca-adoption-browser.mjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:

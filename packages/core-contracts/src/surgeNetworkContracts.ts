@@ -134,6 +134,7 @@ export interface SurgeNetworkResult {
 }
 
 export interface SurgeNetworkPort {
+  cancelAdvancedWasm?():boolean;
   solveSurgeNetworkFastTs(spec: SurgeNetworkSpec): SurgeNetworkResult;
   solveSurgeNetworkWasm(spec: SurgeNetworkSpec): Promise<SurgeNetworkResult>;
 }

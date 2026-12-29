@@ -152,7 +152,8 @@ export function SurgeNetworkModal({ open, surgePort, onPushThrustsToPipeStress, 
               Column Separation · Pump Coastdown · Surge Vessel · 3D Bend Thrusts
             </span>
           </div>
-          <button type="button" onClick={onClose} className="rounded bg-slate-800 px-2.5 py-1 text-slate-200 hover:bg-slate-700">Close</button>
+          {busy&&surgePort?.cancelAdvancedWasm&&<button type="button" onClick={()=>surgePort.cancelAdvancedWasm?.()} className="rounded bg-rose-700 px-2 py-1 text-white">Cancel solve</button>}
+          <button type="button" onClick={()=>{surgePort?.cancelAdvancedWasm?.();onClose();}} className="rounded bg-slate-800 px-2.5 py-1 text-slate-200 hover:bg-slate-700">Close</button>
         </div>
 
         <div className="grid grid-cols-1 gap-4 overflow-y-auto p-4 text-xs md:grid-cols-12">

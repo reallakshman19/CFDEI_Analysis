@@ -69,6 +69,7 @@ export interface AsmePcc1BoltCheck {
 }
 
 export interface ContactMpcPort {
+  cancelAdvancedWasm?():boolean;
   evaluateAsmePcc1Estimate(spec: BoltedFlangeSubmodelSpec, boltRootDiameterMm: number): AsmePcc1BoltCheck;
   evaluateShoeBreakawayEstimate(spec: PipeShoeContactSpec): {
     predictedState: "STICK" | "SLIDING" | "LIFT_OFF";

@@ -1,3 +1,4 @@
+import {WebglContextGuard} from "./webglContextGuard";
 import type {
   CameraState,
   FeaConstraint,
@@ -18,34 +19,28 @@ import { BcGlyphLayer } from "./bcGlyphLayer";
 import { CadStudioEnvironment } from "./cadEnvironment";
 import { CadMeshLayer } from "./cadMeshLayer";
 import { CadCameraRig } from "./cameraRig";
-import { extractFeaHotspots, projectFeaHotspots, type FeaHotspotPair } from "./feaHotspots";
-import { projectPinnedProbes, type PinnedFeaProbe } from "./feaPinnedProbes";
+import { extractFeaHotspots, type FeaHotspotPair } from "./feaHotspots";
+import type { PinnedFeaProbe } from "./feaPinnedProbes";
 import type { FeaProbeHit } from "./feaProbe";
+import { aggregateSceneTriangles, emitFeaAnnotationsHelper, resolveHitFocusPoint, syncBcGlyphsHelper } from "./feaOverlayHelper";
 import { FeaRenderLayer } from "./feaRenderLayer";
 import { CadGizmoController } from "./gizmoController";
+import { intersectGroundPlane, PipingDrawTool, resolvePipingFocusPoint } from "./pipingDrawTool";
 import { PipingOverlayLayer } from "./pipingOverlayLayer";
 import { extractActiveCadMeshFromGroup, MultiPhysicsOverlayLayer } from "./multiPhysicsOverlayLayer";
 import { ShellSubmodelLayer, type ShellSubmodelRenderData } from "./shellSubmodelLayer";
 import { ViewportPointerDispatcher } from "./pointerDispatcher";
 import type {
-  FeaAnimationMode,
-  GizmoMode,
-  GizmoSpace,
-  PickFilterMode,
-  StandardViewPreset,
-  ViewportBackendKind,
-  ViewportCallbacks,
-  ViewportClipPlane,
-  ViewportFeaStyle,
-  ViewportMeshOptions,
-  ViewportPickHit,
-  ViewportSelectionHighlight,
+  FeaAnimationMode, GizmoMode, GizmoSpace, PickFilterMode, PipingDrawOptions, PipingToolMode,
+  StandardViewPreset, ViewportBackendKind, ViewportCallbacks, ViewportClipPlane,
+  ViewportFeaStyle, ViewportMeshOptions, ViewportPickHit, ViewportSelectionHighlight,
 } from "./types";
 
 export class ViewportEngine {
   readonly backendKind: ViewportBackendKind = "three-webgl2";
 
   private readonly renderer: THREE.WebGLRenderer;
+  private contextGuard?:WebglContextGuard;
   private readonly scene = new THREE.Scene();
   private readonly cameraRig: CadCameraRig;
   private readonly env = new CadStudioEnvironment();
@@ -53,17 +48,21 @@ export class ViewportEngine {
   private readonly feaLayer = new FeaRenderLayer();
   private readonly bcLayer = new BcGlyphLayer();
   private readonly pipingLayer = new PipingOverlayLayer();
+  private readonly pipingDraw = new PipingDrawTool();
   private readonly shellSubLayer = new ShellSubmodelLayer();
   private readonly multiPhysLayer = new MultiPhysicsOverlayLayer();
   private readonly gizmo: CadGizmoController;
   private readonly pointer: ViewportPointerDispatcher;
   private readonly raycaster = new THREE.Raycaster();
   private readonly resizeObserver: ResizeObserver;
-
   private readonly viewProjScratch = new Float32Array(16);
   private readonly ndcPointer = new THREE.Vector2();
   private clipPlane: ViewportClipPlane = { enabled: false, normal: [0, 1, 0], offset: 0 };
   private pickFilter: PickFilterMode = "face";
+  private pipingToolMode: PipingToolMode = "select";
+  private activePipingSpec: PipingNetworkSpec | null = null;
+  private activePipingNetId: string | null = null;
+  private pipingSelectedId: string | null = null;
   private highlight: ViewportSelectionHighlight = {
     selectedNodeId: null, selectedFaceId: 0, selectedEdgeId: 0,
     hoveredNodeId: null, hoveredFaceId: 0, hoveredEdgeId: 0,
@@ -84,72 +83,100 @@ export class ViewportEngine {
   private lastFrameTimestamp = 0;
   private lastStatsEmit = 0;
 
-  private constructor(
-    private readonly canvas: HTMLCanvasElement,
-    private readonly callbacks: ViewportCallbacks
-  ) {
+  private constructor(private readonly canvas: HTMLCanvasElement, private readonly callbacks: ViewportCallbacks) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false, powerPreference: "high-performance", preserveDrawingBuffer: true });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-    this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.05;
+    this.renderer.shadowMap.enabled = true; this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping; this.renderer.toneMappingExposure = 1.05;
     this.renderer.localClippingEnabled = true;
-
     this.scene.background = new THREE.Color(0x0f172a);
-    this.scene.add(this.env.group, this.cadLayer.root, this.feaLayer.root, this.bcLayer.root, this.pipingLayer.root, this.shellSubLayer.root, this.multiPhysLayer.root);
+    this.scene.add(this.env.group, this.cadLayer.root, this.feaLayer.root, this.bcLayer.root, this.pipingLayer.root, this.pipingDraw.root, this.shellSubLayer.root, this.multiPhysLayer.root);
 
     this.cameraRig = new CadCameraRig(canvas, () => this.requestRender(), (s) => this.callbacks.onCameraCommit?.(s));
-    this.gizmo = new CadGizmoController(
-      this.cameraRig.activeCamera, canvas, this.cameraRig.controls, this.scene,
-      {
-        onRenderNeeded: () => this.requestRender(),
-        onTransient: (id, t) => this.callbacks.onTransformTransient?.(id, t),
-        onCommit: (id, t) => { this.refreshBcGlyphs(); this.callbacks.onTransformCommit?.(id, t); },
-      }
-    );
-
+    this.gizmo = new CadGizmoController(this.cameraRig.activeCamera, canvas, this.cameraRig.controls, this.scene, {
+      onRenderNeeded: () => this.requestRender(),
+      onTransient: (id, t) => { if (!id.startsWith("__piping_node__:")) this.callbacks.onTransformTransient?.(id, t); },
+      onCommit: (id, t) => {
+        if (id.startsWith("__piping_node__:")) { this.callbacks.onPipingNodeMoveCommit?.(id.slice("__piping_node__:".length), [...t.position] as [number, number, number]); return; }
+        this.refreshBcGlyphs(); this.callbacks.onTransformCommit?.(id, t);
+      },
+    });
     this.pointer = new ViewportPointerDispatcher(canvas, {
-      isInteractionBlocked: () => this.gizmo.isDragging,
+      isInteractionBlocked: () => this.gizmo.isDragging||Boolean(this.contextGuard?.isContextLost),
       onHoverCss: (cx, cy) => this.handleHover(cx, cy),
       onClickCss: (cx, cy, additive) => this.handleClick(cx, cy, additive),
+      onDoubleClickCss: (cx, cy) => this.handleDoubleClick(cx, cy),
     });
-
     this.resizeObserver = new ResizeObserver(() => this.syncCanvasSize());
     this.resizeObserver.observe(canvas);
+    this.contextGuard=new WebglContextGuard(canvas,this.renderer,this.scene,{
+      onLost:()=>{if(this.rafId!==null)cancelAnimationFrame(this.rafId);this.rafId=null;this.startOrbitBenchmark(false);this.callbacks.onContextLost?.(true);},
+      onRestored:()=>{this.callbacks.onContextLost?.(false);this.syncCanvasSize();this.requestRender();}
+    });
     this.syncCanvasSize();
   }
 
-  static async create(canvas: HTMLCanvasElement, callbacks: ViewportCallbacks = {}): Promise<ViewportEngine> {
-    return new ViewportEngine(canvas, callbacks);
-  }
-
-  setCamera(state: CameraState): void {
-    this.cameraRig.setState(state);
-    this.gizmo.setCamera(this.cameraRig.activeCamera);
-  }
+  static async create(canvas: HTMLCanvasElement, callbacks: ViewportCallbacks = {}): Promise<ViewportEngine> { return new ViewportEngine(canvas, callbacks); }
+  setCamera(state: CameraState): void { this.cameraRig.setState(state); this.gizmo.setCamera(this.cameraRig.activeCamera); }
   getCamera(): CameraState { return this.cameraRig.getState(); }
-
-  setProjection(projection: "perspective" | "orthographic"): void {
-    this.cameraRig.setProjection(projection);
-    this.gizmo.setCamera(this.cameraRig.activeCamera);
-    this.requestRender();
-  }
-
+  setProjection(projection: "perspective" | "orthographic"): void { this.cameraRig.setProjection(projection); this.gizmo.setCamera(this.cameraRig.activeCamera); this.requestRender(); }
   snapToView(preset: StandardViewPreset, instant = false): void { this.cameraRig.snapToView(preset, instant); }
+  focusPoint(pt: [number, number, number], radiusM = 1.6): void { this.cameraRig.focusPoint(pt, radiusM); }
   fitToScene(): void {
-    const box = this.shellSubLayer.isActive ? this.shellSubLayer.computeBounds() : this.multiPhysLayer.isActive ? this.multiPhysLayer.computeBounds() : this.pipingLayer.isActive ? this.pipingLayer.computeBounds() : this.cadLayer.computeSceneBounds();
+    const box = this.shellSubLayer.isActive ? this.shellSubLayer.computeBounds()
+      : this.multiPhysLayer.isActive ? this.multiPhysLayer.computeBounds()
+      : this.pipingLayer.isActive ? this.pipingLayer.computeBounds()
+      : this.cadLayer.computeSceneBounds();
     if (!box.isEmpty()) this.cameraRig.fitToBox(box);
   }
 
   setPipingNetwork(spec: PipingNetworkSpec | null, report: PipingScreeningReport | null, selectedId: string | null = null): void {
+    const isNewNet = Boolean(spec && spec.id !== this.activePipingNetId);
+    this.activePipingSpec = spec;
+    this.activePipingNetId = spec?.id ?? null;
+    this.pipingSelectedId = selectedId;
     this.pipingLayer.setNetwork(spec, report, selectedId);
     this.cadLayer.setSolidsVisible(!spec, false);
+    this.syncPipingNodeGizmo();
+    if (isNewNet) {
+      const box = this.pipingLayer.computeBounds();
+      if (!box.isEmpty()) this.cameraRig.fitToBox(box);
+    }
     this.requestRender();
+  }
+
+  setPipingToolMode(mode: PipingToolMode): void {
+    this.pipingToolMode = mode;
+    if (mode !== "draw") { this.pipingDraw.hidePreview(); this.callbacks.onPipingDrawPreview?.(null); }
+    this.syncPipingNodeGizmo();
+    this.requestRender();
+  }
+
+  setPipingDrawOptions(opts: Partial<PipingDrawOptions>): void {
+    this.pipingDraw.setOptions(opts);
+    this.requestRender();
+  }
+
+  private syncPipingNodeGizmo(): void {
+    if (this.pipingToolMode !== "move_node" || !this.activePipingSpec) {
+      if (this.pipingToolMode !== "select" && !this.highlight.selectedNodeId) this.gizmo.attach(null, null);
+      return;
+    }
+    const pivot = this.pipingDraw.syncNodePivot(this.activePipingSpec, this.pipingSelectedId);
+    if (pivot && this.pipingSelectedId) {
+      this.gizmo.setMode("translate");
+      this.gizmo.attach(`__piping_node__:${this.pipingSelectedId}`, pivot);
+    } else {
+      this.gizmo.attach(null, null);
+    }
   }
 
   clearPipingNetwork(): void {
     this.pipingLayer.clear();
+    this.pipingDraw.hidePreview();
+    this.activePipingSpec = null;
+    this.activePipingNetId = null;
+    this.gizmo.attach(null, null);
     if (!this.feaLayer.isActive && !this.shellSubLayer.isActive) this.cadLayer.setSolidsVisible(true, false);
     this.requestRender();
   }
@@ -217,48 +244,21 @@ export class ViewportEngine {
 
   setClipPlane(clipPlane: ViewportClipPlane): void {
     this.clipPlane = { ...clipPlane, normal: [...clipPlane.normal] };
-    const threePlane = clipPlane.enabled
-      ? new THREE.Plane(new THREE.Vector3(...clipPlane.normal).normalize(), -clipPlane.offset)
-      : null;
-    this.cadLayer.setClipPlane(threePlane);
-    this.feaLayer.setClipPlane(this.clipPlane);
-    this.requestRender();
+    const threePlane = clipPlane.enabled ? new THREE.Plane(new THREE.Vector3(...clipPlane.normal).normalize(), -clipPlane.offset) : null;
+    this.cadLayer.setClipPlane(threePlane); this.feaLayer.setClipPlane(this.clipPlane); this.requestRender();
   }
-
   setBoundaryConditionGlyphs(constraints: readonly FeaConstraint[], loads: readonly FeaLoad[], visible = true): void {
-    this.activeConstraints = constraints;
-    this.activeLoads = loads;
-    this.bcLayer.setVisible(visible);
-    this.refreshBcGlyphs();
-    this.requestRender();
+    this.activeConstraints = constraints; this.activeLoads = loads;
+    this.bcLayer.setVisible(visible); this.refreshBcGlyphs(); this.requestRender();
   }
-
-  private refreshBcGlyphs(): void {
-    if (this.activeConstraints.length === 0 && this.activeLoads.length === 0) { this.bcLayer.clear(); return; }
-    const bounds = this.cadLayer.computeSceneBounds();
-    const radius = bounds.isEmpty() ? 1.0 : Math.max(0.1, bounds.getBoundingSphere(new THREE.Sphere()).radius);
-    this.bcLayer.sync({
-      constraints: this.activeConstraints,
-      loads: this.activeLoads,
-      faceLookup: this.cadLayer.buildFaceLookup(),
-      modelRadiusM: radius,
-    });
-  }
+  private refreshBcGlyphs(): void { syncBcGlyphsHelper(this.cadLayer, this.bcLayer, this.activeConstraints, this.activeLoads); }
 
   setFeaResult(mesh: VolumeMeshPayload, result: FeaResultPayload, style: ViewportFeaStyle): void {
-    this.feaLayer.setResult(mesh, result, style);
-    this.feaLayer.setClipPlane(this.clipPlane);
-    this.cadLayer.setSolidsVisible(false, style.showUndeformedEdges);
-    this.gizmo.attach(null, null);
-    this.hotspots = extractFeaHotspots(mesh, result, style.field);
-    this.requestRender();
+    this.feaLayer.setResult(mesh, result, style); this.feaLayer.setClipPlane(this.clipPlane);
+    this.cadLayer.setSolidsVisible(false, style.showUndeformedEdges); this.gizmo.attach(null, null);
+    this.hotspots = extractFeaHotspots(mesh, result, style.field); this.requestRender();
   }
-
-  setVolumetricSliceCap(slice: VolumetricSlicePayload | null): void {
-    this.feaLayer.setVolumetricSliceCap(slice);
-    this.requestRender();
-  }
-
+  setVolumetricSliceCap(slice: VolumetricSlicePayload | null): void { this.feaLayer.setVolumetricSliceCap(slice); this.requestRender(); }
   updateFeaStyle(style: ViewportFeaStyle): void {
     const prevField = this.feaLayer.currentStyle?.field;
     this.feaLayer.updateStyle(style);
@@ -270,81 +270,77 @@ export class ViewportEngine {
     }
     this.requestRender();
   }
-
   setFeaAnimationMode(mode: FeaAnimationMode): void { this.feaLayer.setAnimationMode(mode); this.requestRender(); }
-
   clearFeaResult(): void {
-    this.feaLayer.clear();
-    this.cadLayer.setSolidsVisible(true, false);
-    this.pinnedProbes = [];
-    this.hotspots = null;
-    this.callbacks.onPinnedProbesProject?.([]);
-    this.callbacks.onHotspotsProject?.([]);
-    this.requestRender();
+    this.feaLayer.clear(); this.cadLayer.setSolidsVisible(true, false);
+    this.pinnedProbes = []; this.hotspots = null;
+    this.callbacks.onPinnedProbesProject?.([]); this.callbacks.onHotspotsProject?.([]); this.requestRender();
   }
-
   setPinnedProbes(pins: readonly PinnedFeaProbe[]): void { this.pinnedProbes = [...pins]; this.requestRender(); }
-
   startOrbitBenchmark(active: boolean): void {
-    if (!active) {
-      if (this.benchmarkRafId !== null) { cancelAnimationFrame(this.benchmarkRafId); this.benchmarkRafId = null; }
-      return;
-    }
+    if (!active) { if (this.benchmarkRafId !== null) { cancelAnimationFrame(this.benchmarkRafId); this.benchmarkRafId = null; } return; }
     if (this.benchmarkRafId !== null) return;
-    const step = () => {
-      if (this.disposed) return;
-      this.cameraRig.nudgeOrbit(0.015);
-      this.benchmarkRafId = requestAnimationFrame(step);
-    };
+    const step = () => { if (!this.disposed) { this.cameraRig.nudgeOrbit(0.015); this.benchmarkRafId = requestAnimationFrame(step); } };
     this.benchmarkRafId = requestAnimationFrame(step);
   }
-
   private setRayFromCss(cssX: number, cssY: number): void {
-    const w = Math.max(1, this.canvas.clientWidth);
-    const h = Math.max(1, this.canvas.clientHeight);
+    const w = Math.max(1, this.canvas.clientWidth), h = Math.max(1, this.canvas.clientHeight);
     this.ndcPointer.set((cssX / w) * 2 - 1, 1 - (cssY / h) * 2);
     this.raycaster.setFromCamera(this.ndcPointer, this.cameraRig.activeCamera);
   }
-
   pickAtSync(cssX: number, cssY: number): ViewportPickHit | null {
-    const t0 = performance.now();
-    this.setRayFromCss(cssX, cssY);
-    const hit = this.cadLayer.pickRay(this.raycaster, this.pickFilter);
-    this.lastPickMs = performance.now() - t0;
-    return hit;
+    const t0 = performance.now(); this.setRayFromCss(cssX, cssY);
+    const hit = this.cadLayer.pickRay(this.raycaster, this.pickFilter); this.lastPickMs = performance.now() - t0; return hit;
   }
-
   probeFeaAtSync(cssX: number, cssY: number): FeaProbeHit | null {
     if (!this.feaLayer.isActive) return null;
-    const t0 = performance.now();
-    this.setRayFromCss(cssX, cssY);
+    const t0 = performance.now(); this.setRayFromCss(cssX, cssY);
     const o = this.raycaster.ray.origin, d = this.raycaster.ray.direction;
-    const hit = this.feaLayer.probeRay([o.x, o.y, o.z], [d.x, d.y, d.z]);
-    this.lastPickMs = performance.now() - t0;
-    return hit;
+    const hit = this.feaLayer.probeRay([o.x, o.y, o.z], [d.x, d.y, d.z]); this.lastPickMs = performance.now() - t0; return hit;
   }
 
   private handleHover(cx: number, cy: number): void {
-    if (this.feaLayer.isActive) {
-      this.callbacks.onFeaProbe?.(this.probeFeaAtSync(cx, cy), cx, cy);
+    if (this.pipingLayer.isActive) {
+      this.setRayFromCss(cx, cy);
+      if (this.pipingToolMode === "draw") {
+        const info = this.pipingDraw.updateHover(this.raycaster, this.cameraRig.activeCamera.position, this.activePipingSpec, true);
+        this.callbacks.onPipingDrawPreview?.(info);
+        if (info) this.callbacks.onHoverWorldPoint?.(info.endM);
+        this.requestRender();
+      } else {
+        this.callbacks.onHoverWorldPoint?.(intersectGroundPlane(this.raycaster));
+      }
       return;
     }
+    if (this.feaLayer.isActive) { this.callbacks.onFeaProbe?.(this.probeFeaAtSync(cx, cy), cx, cy); return; }
     const hit = this.pickAtSync(cx, cy);
-    this.highlight = {
-      ...this.highlight,
-      hoveredNodeId: hit?.nodeId ?? null,
-      hoveredFaceId: hit?.faceId ?? 0,
-      hoveredEdgeId: hit?.edgeId ?? 0,
-    };
+    this.highlight = { ...this.highlight, hoveredNodeId: hit?.nodeId ?? null, hoveredFaceId: hit?.faceId ?? 0, hoveredEdgeId: hit?.edgeId ?? 0 };
     this.cadLayer.applyHighlight(this.highlight);
     this.callbacks.onHoverChange?.(hit);
+    if (hit?.worldPoint) this.callbacks.onHoverWorldPoint?.(hit.worldPoint);
     this.requestRender();
+  }
+
+  private handleDoubleClick(cx: number, cy: number): void {
+    this.setRayFromCss(cx, cy);
+    const res = resolveHitFocusPoint(
+      this.pipingLayer.isActive, this.activePipingSpec,
+      () => this.pipingLayer.pickRay(this.raycaster),
+      () => this.pickAtSync(cx, cy),
+      resolvePipingFocusPoint
+    );
+    if (res) this.cameraRig.focusPoint(res.pt, res.radius);
   }
 
   private handleClick(cx: number, cy: number, additive: boolean): void {
     if (this.pipingLayer.isActive) {
       this.setRayFromCss(cx, cy);
-      this.callbacks.onPipingPickClick?.(this.pipingLayer.pickRay(this.raycaster));
+      if (this.pipingToolMode === "draw") {
+        const commit = this.pipingDraw.buildCommitPayload(this.activePipingSpec);
+        if (commit) { this.callbacks.onPipingDrawCommit?.(commit); return; }
+      }
+      const hit = this.pipingLayer.pickRay(this.raycaster);
+      this.callbacks.onPipingPickClick?.(hit);
       return;
     }
     if (this.feaLayer.isActive) {
@@ -359,13 +355,13 @@ export class ViewportEngine {
 
   requestRender(): void {
     this.dirty = true;
-    if (this.rafId !== null || this.disposed) return;
+    if (this.rafId !== null || this.disposed || this.contextGuard?.isContextLost) return;
     this.rafId = requestAnimationFrame(this.renderFrame);
   }
 
   private readonly renderFrame = (now: number): void => {
     this.rafId = null;
-    if (this.disposed) return;
+    if (this.disposed||this.contextGuard?.isContextLost) return;
 
     const camMoving = this.cameraRig.tick(now);
     const feaAnimating = this.feaLayer.tickAnimation(now);
@@ -381,20 +377,11 @@ export class ViewportEngine {
     this.callbacks.onCameraOrientation?.(this.cameraRig.getInverseQuaternion(), this.cameraRig.currentProjection);
 
     if (this.feaLayer.isActive && (this.pinnedProbes.length > 0 || this.hotspots)) {
-      const vp = this.cameraRig.getViewProjectionMatrix(this.viewProjScratch);
-      const cw = this.canvas.clientWidth, ch = this.canvas.clientHeight;
-      const defScale = this.feaLayer.currentDeformScale;
-      if (this.callbacks.onPinnedProbesProject) {
-        this.callbacks.onPinnedProbesProject(
-          projectPinnedProbes(this.pinnedProbes, vp, cw, ch, false, defScale, this.clipPlane)
-        );
-      }
-      if (this.callbacks.onHotspotsProject) {
-        const showH = this.feaLayer.currentStyle?.showHotspots ?? true;
-        this.callbacks.onHotspotsProject(
-          showH && this.hotspots ? projectFeaHotspots(this.hotspots, vp, cw, ch, defScale, this.clipPlane) : []
-        );
-      }
+      emitFeaAnnotationsHelper(
+        this.feaLayer, this.pinnedProbes, this.hotspots,
+        this.cameraRig.getViewProjectionMatrix(this.viewProjScratch),
+        this.canvas.clientWidth, this.canvas.clientHeight, this.clipPlane, this.callbacks
+      );
     }
 
     if (this.lastFrameTimestamp > 0) {
@@ -405,13 +392,16 @@ export class ViewportEngine {
 
     if (this.callbacks.onStats && now - this.lastStatsEmit > 250) {
       this.lastStatsEmit = now;
-      const s = this.cadLayer.getStats();
+      const stats = aggregateSceneTriangles(this.cadLayer, [
+        { active: this.shellSubLayer.isActive, root: this.shellSubLayer.root },
+        { active: this.multiPhysLayer.isActive, root: this.multiPhysLayer.root },
+        { active: this.pipingLayer.isActive, root: this.pipingLayer.root },
+        { active: this.feaLayer.isActive, root: this.feaLayer.root },
+      ]);
       this.callbacks.onStats({
-        backend: this.backendKind, fps: Math.round(this.smoothedFps),
-        frameTimeMs: Number(this.lastFrameMs.toFixed(2)),
-        triangleCount: s.triangleCount, meshCount: s.meshCount,
-        lastPickMs: Number(this.lastPickMs.toFixed(2)),
-        projection: this.cameraRig.currentProjection,
+        backend: this.backendKind, fps: Math.round(this.smoothedFps), frameTimeMs: Number(this.lastFrameMs.toFixed(2)),
+        triangleCount: stats.triangleCount, meshCount: stats.meshCount,
+        lastPickMs: Number(this.lastPickMs.toFixed(2)), projection: this.cameraRig.currentProjection,
       });
     }
 
@@ -419,28 +409,14 @@ export class ViewportEngine {
   };
 
   private syncCanvasSize(): void {
-    const w = Math.max(1, this.canvas.clientWidth);
-    const h = Math.max(1, this.canvas.clientHeight);
-    this.renderer.setSize(w, h, false);
-    this.cameraRig.resize(w, h);
-    this.requestRender();
+    const w = Math.max(1, this.canvas.clientWidth), h = Math.max(1, this.canvas.clientHeight);
+    this.renderer.setSize(w, h, false); this.cameraRig.resize(w, h); this.requestRender();
   }
 
   dispose(): void {
-    this.disposed = true;
-    this.startOrbitBenchmark(false);
+    this.disposed = true; this.contextGuard?.dispose(); this.startOrbitBenchmark(false);
     if (this.rafId !== null) cancelAnimationFrame(this.rafId);
-    this.pointer.dispose();
-    this.resizeObserver.disconnect();
-    this.gizmo.dispose();
-    this.cameraRig.dispose();
-    this.cadLayer.dispose();
-    this.feaLayer.dispose();
-    this.bcLayer.dispose();
-    this.pipingLayer.dispose();
-    this.shellSubLayer.dispose();
-    this.multiPhysLayer.dispose();
-    this.env.dispose();
-    this.renderer.dispose();
+    this.pointer.dispose(); this.resizeObserver.disconnect(); this.gizmo.dispose(); this.cameraRig.dispose();
+    for (const d of [this.cadLayer, this.feaLayer, this.bcLayer, this.pipingLayer, this.pipingDraw, this.shellSubLayer, this.multiPhysLayer, this.env, this.renderer]) d.dispose();
   }
 }

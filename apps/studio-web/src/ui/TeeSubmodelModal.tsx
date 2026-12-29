@@ -186,7 +186,8 @@ export function TeeSubmodelModal({ open, teePort, savedSeed, onDisplayInViewport
           <div className="flex gap-1.5">
             <button type="button" onClick={handlePreviewMesh} className="rounded bg-sky-700 px-2 py-1 text-white hover:bg-sky-600">Preview 3D Mesh</button>
             <button type="button" onClick={() => onDisplayInViewport(null)} className="rounded bg-slate-800 px-2 py-1 text-slate-300 hover:bg-slate-700">Clear 3D</button>
-            <button type="button" onClick={onClose} className="rounded bg-slate-800 px-2.5 py-1 text-slate-200 hover:bg-slate-700">Close</button>
+            {busy&&teePort?.cancelAdvancedWasm&&<button type="button" onClick={()=>teePort.cancelAdvancedWasm?.()} className="rounded bg-rose-700 px-2 py-1 text-white">Cancel solve</button>}
+          <button type="button" onClick={()=>{teePort?.cancelAdvancedWasm?.();onClose();}} className="rounded bg-slate-800 px-2.5 py-1 text-slate-200 hover:bg-slate-700">Close</button>
           </div>
         </div>
 
