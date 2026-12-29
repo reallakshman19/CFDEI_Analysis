@@ -119,3 +119,46 @@ jobs:
         with:
           name: actual-tee-shell-ccx-comparison
           path: tee-ccx-evidence
+  cad-fvm-native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - name: Generate exact application 3D internal bend decks
+        run: |
+          mkdir -p cad-fvm-evidence
+          CA_CAD_FVM_OUTPUT="$PWD/cad-fvm-evidence" npm test -- apps/studio-web/tests/caFvmCadHostedCase.test.ts
+      - name: Actual v2512 boundary and mesh acceptance before flow
+        run: |
+          image=opencfd/openfoam-default@sha256:1cf4efd92bfc8d5429bb924e7992e6fe481cdd7ee5974dd49ec36313cdb6cfc1
+          docker pull "$image"
+          docker image inspect "$image" --format '{{json .RepoDigests}}' > cad-fvm-evidence/solver-image.json
+          docker run --rm --network none --user "$(id -u):$(id -g)" --entrypoint /bin/bash -v "$PWD/cad-fvm-evidence:/cases:rw" -w /cases "$image" -c '
+            set +e
+            source /usr/lib/openfoam/openfoam2512/etc/bashrc
+            set -e
+            echo "$WM_PROJECT_VERSION" > solver-version.txt
+            for c in cad_elbow_*; do
+              cd "/cases/$c"
+              surfaceCheck -checkSelfIntersection constant/triSurface/pipeInterior.stl > log.surfaceCheck 2>&1
+              grep -F "Surface is closed" log.surfaceCheck
+              grep -F "Surface is not self-intersecting" log.surfaceCheck
+              blockMesh > log.blockMesh 2>&1
+              snappyHexMesh -overwrite > log.snappyHexMesh 2>&1
+              checkMesh -allTopology -allGeometry > log.checkMesh 2>&1
+              grep -F "Mesh OK" log.checkMesh
+              simpleFoam > log.simpleFoam 2>&1
+              postProcess -func writeCellCentres -latestTime > log.cellCentres 2>&1
+              cd /cases
+            done
+          '
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: actual-v2512-full-3d-cad-elbow
+          path: cad-fvm-evidence
