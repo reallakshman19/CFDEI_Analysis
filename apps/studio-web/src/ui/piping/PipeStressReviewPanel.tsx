@@ -68,6 +68,7 @@ export function PipeStressReviewPanel({ network, onTransfer, onSelect }: Props) 
   const referenceCase=refFormula?{id:refId,formula:refFormula,authority:refAuthority,evidenceRef:refEvidence,verified:refVerified} as PipeStressReferenceCase:undefined;
   const coldReference=validPipeStressReferenceCase(referenceCase);
   const twoPorts=useMemo(()=>reviewTwoPortFittings(outletWorking.network,coldReference),[outletWorking.network,coldReference]);
+  const ciiRigidOptions=twoPorts.filter(p=>p.geometryEligible&&p.ciiRigid);
   const activeTwo=twoPorts.filter(p=>p.geometryEligible&&selectedTwoPorts.includes(p.segmentId));
   const rigidIds=new Set(activeTwo.filter(p=>p.kind==="rigid").map(p=>p.segmentId));
   const rigidBySegment=Object.fromEntries(activeTwo.filter(p=>p.kind==="rigid").map(p=>{const k=p.segmentId;return [k,{massKg:val(k+":bodyMass"),cogM:["x","y","z"].map(axis=>val(k+":cog:"+axis)) as Vec3,zeroThermalStrainReviewed:zeroStrainReviewed.includes(k),evidenceRef:fields[k+":bodyEvidence"]??""}];})) as PipeStressReviewInput["rigidBySegment"];
@@ -152,8 +153,16 @@ export function PipeStressReviewPanel({ network, onTransfer, onSelect }: Props) 
     </details>}
     {twoPorts.length>0&&<details><summary>Review physical two-port fittings ({twoPorts.length})</summary>
       <p>Exact ports only. Original pressure, topology and section conflicts remain HOLD; no automatic repairs. Geometry selection does not infer mass, COG or stiffness.</p>
+      {ciiRigidOptions.length>0&&<div className="border border-slate-600 rounded p-2">
+        <p>Original CII rigid source: {ciiRigidOptions.length} eligible bodies. Source N converted using 9.80665 N/kg. Missing fluid volume and insulation OD are not physical zeros; explicit reviewed cold benchmark known-weight basis only, not full operating mass.</p>
+        <button type="button" onClick={()=>{setSelectedTwoPorts(v=>[...new Set([...v,...ciiRigidOptions.map(p=>p.segmentId)])]);setAccepted(false);}}>Select eligible CII rigid bodies</button>
+        {coldReference&&refAuthority==="OWNER_BENCHMARK_REFERENCE"&&<button type="button" disabled={!ciiRigidOptions.some(p=>selectedTwoPorts.includes(p.segmentId))} onClick={()=>{
+          const picked=ciiRigidOptions.filter(p=>selectedTwoPorts.includes(p.segmentId));setFields(old=>{const next={...old};for(const p of picked){const v=p.ciiRigid!,k=p.segmentId;next[k+":bodyMass"]=String(v.massKg);const cog=p.sourceCogM??v.midpointM;for(const [i,a] of ["x","y","z"].entries())next[k+":cog:"+a]=String(cog[i]);next[k+":bodyEvidence"]="Owner cold reference; original "+v.sourceComponentId+" CII-RIGID-WEIGHT-N="+v.weightN+"; "+(p.sourceCogM?"explicit original COG":"reviewed centerline midpoint (source reference convention)")+"; known source weight only, unreported additional fluid/insulation excluded; reviewed zero thermal strain."; }return next;});setZeroStrainReviewed(v=>[...new Set([...v,...picked.map(p=>p.segmentId)])]);setAccepted(false);
+        }}>Explicitly stage selected known CII weights and reviewed COG / zero strain (cold reference)</button>}
+      </div>}
       {twoPorts.map(p=><details key={p.segmentId}><summary>{p.label} · {p.kind==="rigid"?"rigid body":"concentric reducer"} · {p.geometryEligible?"eligible for review":"HOLD"}</summary>
         {p.reasons.map((r,i)=><p key={i} className="text-amber-200">{r}</p>)}
+        {p.ciiRigid&&<p>Original CII rigid type {p.ciiRigid.typeCode} ({p.ciiRigid.typeName}) · length {p.ciiRigid.lengthMm} mm · weight {p.ciiRigid.weightN} N</p>}
         {p.sourceDryMassKg!==undefined&&<p>Original dry mass: {p.sourceDryMassKg} kg (not an assumed total mass).</p>}
         {p.geometryEligible&&<><label className="block"><input type="checkbox" checked={selectedTwoPorts.includes(p.segmentId)} onChange={e=>{setSelectedTwoPorts(v=>e.target.checked?[...v,p.segmentId]:v.filter(x=>x!==p.segmentId));setAccepted(false);}}/> Review {p.label} for bounded zero-pressure static mechanics</label>
           {selectedTwoPorts.includes(p.segmentId)&&(p.kind==="rigid"?<>

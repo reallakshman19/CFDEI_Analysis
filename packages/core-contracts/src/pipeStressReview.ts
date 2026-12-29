@@ -113,8 +113,8 @@ export function reviewNetworkForPipeStress(network: PipingNetworkSpec, review?: 
     let physicalArc:PipeStressPhysicalArc|undefined,physicalTaper:PipeStressPhysicalTaper|undefined;
     const comp=sourceComponentById.get(seg.sourceBinding?.componentId??"");
     const sourceType=String(comp?.normalizedType??comp?.type??"").toUpperCase();
-    if(sourceType==="UNKNOWN")add("SOURCE_COMPONENT_REVIEW","segment",seg.id,"Unknown source component cannot be treated as a straight pipe; explicit original element mechanics required.");
     const two=twoPorts.get(seg.id),rigid=review?.rigidBySegment?.[seg.id],taper=review?.taperBySegment?.[seg.id];
+    if(sourceType==="UNKNOWN"&&!(two?.ciiRigid&&two.geometryEligible&&rigid))add("SOURCE_COMPONENT_REVIEW","segment",seg.id,"Unknown source component cannot be treated as a straight pipe; explicit original element mechanics required.");
     const operating=review?.operatingBySegment[seg.id];
     if(referenceCase&&operating){
       const source=network.structuralSource?.operatingEvidence[seg.sourceBinding?.componentId??""];

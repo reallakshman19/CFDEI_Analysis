@@ -1,0 +1,276 @@
+{
+  "id": "cii-rigid-control",
+  "name": "Fabricated CII source flanged valve",
+  "nodes": [
+    {
+      "id": "A",
+      "label": "A",
+      "kind": "anchor",
+      "positionM": [
+        0,
+        0,
+        0
+      ],
+      "sourceAnchorIds": [
+        "P1:a"
+      ],
+      "supports": [
+        {
+          "id": "A1",
+          "family": "ANCHOR"
+        }
+      ]
+    },
+    {
+      "id": "B",
+      "label": "B",
+      "kind": "free",
+      "positionM": [
+        1,
+        0,
+        0
+      ],
+      "sourceAnchorIds": [
+        "P1:b",
+        "P2:a"
+      ]
+    },
+    {
+      "id": "C",
+      "label": "C",
+      "kind": "free",
+      "positionM": [
+        2,
+        0,
+        0
+      ],
+      "sourceAnchorIds": [
+        "P2:b"
+      ]
+    }
+  ],
+  "segments": [
+    {
+      "npsLabel": "8",
+      "schedule": "40",
+      "outerDiameterMm": 219.1,
+      "wallThicknessMm": 8.18,
+      "fluidPhase": "gas",
+      "fluidDensityKgM3": 0,
+      "fluidVelocityMs": 0,
+      "speedOfSoundMs": 420,
+      "operatingPressurePa": 0,
+      "supportClass": "medium",
+      "id": "P1",
+      "label": "P1 source",
+      "startNodeId": "A",
+      "endNodeId": "B",
+      "sourceBinding": {
+        "componentId": "P1",
+        "segmentId": "P1:SEG",
+        "startAnchorId": "P1:a",
+        "endAnchorId": "P1:b"
+      }
+    },
+    {
+      "npsLabel": "8",
+      "schedule": "40",
+      "outerDiameterMm": 219.1,
+      "wallThicknessMm": 8.18,
+      "fluidPhase": "gas",
+      "fluidDensityKgM3": 0,
+      "fluidVelocityMs": 0,
+      "speedOfSoundMs": 420,
+      "operatingPressurePa": 1000000.0,
+      "supportClass": "medium",
+      "id": "P2",
+      "label": "P2 source",
+      "startNodeId": "B",
+      "endNodeId": "C",
+      "sourceBinding": {
+        "componentId": "P2",
+        "segmentId": "P2:SEG",
+        "startAnchorId": "P2:a",
+        "endAnchorId": "P2:b"
+      }
+    }
+  ],
+  "uxmlMeta": {
+    "schemaVersion": "uxml-topology-v1",
+    "profile": "UXML-TOPOLOGY-FULL",
+    "axes": {
+      "version": "uxml-axes/1",
+      "storedUp": "+Y",
+      "storedUnit": "mm"
+    },
+    "diagnostics": [],
+    "componentCount": 2,
+    "anchorCount": 4,
+    "portCount": 4,
+    "segmentCount": 2,
+    "supportCount": 1,
+    "visualElbowCount": 0,
+    "unresolvedSupportCount": 0,
+    "modelId": "cii-rigid-control",
+    "purpose": "synthetic geometry review control",
+    "exportLocks": []
+  },
+  "structuralSource": {
+    "version": "uxml-structural-source/1",
+    "units": {
+      "coordinates": "MM",
+      "length": "MM",
+      "weight": "KG"
+    },
+    "axes": {
+      "version": "uxml-axes/1",
+      "storedUp": "+Y",
+      "storedUnit": "mm"
+    },
+    "components": [
+      {
+        "id": "P1",
+        "type": "PIPE",
+        "normalizedType": "PIPE",
+        "rawAttributes": {
+          "SOURCE": "cii-to-uxml",
+          "CII-ELEMENT-TYPE": "PIPE",
+          "CII-FROM-NODE": 10,
+          "CII-TO-NODE": 20
+        },
+        "anchorIds": [
+          "P1:a",
+          "P1:b"
+        ]
+      },
+      {
+        "id": "P2",
+        "type": "UNKNOWN",
+        "normalizedType": "UNKNOWN",
+        "rawAttributes": {
+          "SOURCE": "cii-to-uxml",
+          "CII-ELEMENT-TYPE": "RIGID",
+          "CII-FROM-NODE": 20,
+          "CII-TO-NODE": 30,
+          "CII-RIGID-TYPE": 4,
+          "CII-RIGID-TYPE-NAME": "FLANGED VALVE",
+          "CII-RIGID-WEIGHT-N": 294.1995,
+          "WEIGHT": 30,
+          "LENGTH": 1000
+        },
+        "segmentIds": [
+          "P2:SEG"
+        ],
+        "anchorIds": [
+          "P2:a",
+          "P2:b"
+        ]
+      }
+    ],
+    "anchors": [
+      {
+        "id": "P1:a",
+        "componentId": "P1",
+        "role": "EP1",
+        "point": {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        },
+        "meta": {
+          "ciiStationId": "10"
+        }
+      },
+      {
+        "id": "P1:b",
+        "componentId": "P1",
+        "role": "EP2",
+        "point": {
+          "x": 1000,
+          "y": 0,
+          "z": 0
+        },
+        "meta": {
+          "ciiStationId": "20"
+        }
+      },
+      {
+        "id": "P2:a",
+        "componentId": "P2",
+        "role": "EP1",
+        "point": {
+          "x": 1000,
+          "y": 0,
+          "z": 0
+        },
+        "meta": {
+          "ciiStationId": "20"
+        }
+      },
+      {
+        "id": "P2:b",
+        "componentId": "P2",
+        "role": "EP2",
+        "point": {
+          "x": 2000,
+          "y": 0,
+          "z": 0
+        },
+        "meta": {
+          "ciiStationId": "30"
+        }
+      }
+    ],
+    "ports": [
+      {
+        "id": "P1portA",
+        "componentId": "P1",
+        "anchorId": "P1:a",
+        "connectsTo": "ENDPOINT"
+      },
+      {
+        "id": "P1portB",
+        "componentId": "P1",
+        "anchorId": "P1:b",
+        "connectsTo": "P2portA"
+      },
+      {
+        "id": "P2portA",
+        "componentId": "P2",
+        "anchorId": "P2:a",
+        "connectsTo": "P1portB"
+      },
+      {
+        "id": "P2portB",
+        "componentId": "P2",
+        "anchorId": "P2:b",
+        "connectsTo": "ENDPOINT"
+      }
+    ],
+    "segments": [
+      {
+        "id": "P2:SEG",
+        "componentId": "P2",
+        "type": "RIGID_AXIS",
+        "startAnchorId": "P2:a",
+        "endAnchorId": "P2:b"
+      }
+    ],
+    "supports": [],
+    "topologyHints": [],
+    "lossContract": [],
+    "operatingEvidence": {
+      "P1": {
+        "componentId": "P1",
+        "componentKind": "PIPE",
+        "outerDiameterMm": 219.1,
+        "wallThicknessMm": 8.18
+      },
+      "P2": {
+        "componentId": "P2",
+        "componentKind": "UNKNOWN",
+        "pressure1Pa": 1000000.0
+      }
+    }
+  }
+}
