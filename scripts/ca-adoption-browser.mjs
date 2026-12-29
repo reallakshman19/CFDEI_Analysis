@@ -16,6 +16,8 @@ try{
  await page.getByRole("button",{name:"Piping (EI)",exact:true}).click();
  await page.getByRole("banner").getByRole("button",{name:"+ Blank",exact:true}).click();
  await page.getByText("Nodes: 1 · Segs: 0",{exact:true}).waitFor();
+ await page.getByText("EI mechanism coverage · prototype",{exact:true}).click();
+ const coverage=page.getByRole("region",{name:"EI mechanism coverage"});await coverage.getByText(/No overall EI compliance or safety PASS/).waitFor();await coverage.getByText("Mechanic"+"al excitation",{exact:true}).waitFor();await coverage.getByText("Integrated fatigue / mitigation",{exact:true}).waitFor();await shot("EI-mechanism-coverage-blank");evidence.mechanismCoverage=true;await page.getByText("EI mechanism coverage · prototype",{exact:true}).click();
  await page.getByRole("button",{name:"+ Route Here",exact:true}).click();
  await page.getByRole("button",{name:"X",exact:true}).click();
  await page.getByLabel("Quick length meters").fill("3.5");

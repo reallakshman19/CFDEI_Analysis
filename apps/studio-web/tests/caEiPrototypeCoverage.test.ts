@@ -1,0 +1,7 @@
+import {describe,it,expect} from "vitest";
+import {buildEiPrototypeCoverage,type PipingNetworkSpec} from "@g3d/core-contracts";
+const blank:PipingNetworkSpec={id:"blank",name:"Blank",nodes:[],segments:[]};
+describe("EI prototype coverage never treats absent/unreviewed source as PASS",()=>{
+ it("reports all mechanisms with explicit missing/separate-source states",()=>{const a=buildEiPrototypeCoverage(blank);expect(a.length).toBe(10);expect(new Set(a.map(x=>x.mechanism)).size).toBe(10);expect(a.every(x=>x.status!=="CONFIGURED_NOT_QUALIFIED")).toBe(true);expect(a.find(x=>x.mechanism==="MECHANICAL")?.status).toBe("SEPARATE_SOURCE_NOT_RECONCILED");});
+ it("counts configured sources without interpreting them as validated, and identifies multiphase records separately",()=>{const n:PipingNetworkSpec={...blank,nodes:[{id:"a",label:"A",kind:"anchor",positionM:[0,0,0]},{id:"b",label:"B",kind:"dead_leg",positionM:[1,0,0],deadLeg:{lengthM:.4,branchIdMm:40}}],segments:[{id:"p",label:"p",startNodeId:"a",endNodeId:"b",npsLabel:"4",schedule:"40",outerDiameterMm:114,wallThicknessMm:6,fluidPhase:"two_phase",fluidDensityKgM3:20,fluidVelocityMs:5,speedOfSoundMs:340,operatingPressurePa:1e6,supportClass:"medium"}]};const a=buildEiPrototypeCoverage(n);for(const id of ["FIT_FIV","FIP","MULTIPHASE_SLUG"]){expect(a.find(x=>x.mechanism===id)?.configuredRecords).toBe(1);expect(a.find(x=>x.mechanism===id)?.status).toBe("CONFIGURED_NOT_QUALIFIED");}expect(a.find(x=>x.mechanism==="AIV")?.status).toBe("SOURCE_INPUT_REQUIRED");});
+});

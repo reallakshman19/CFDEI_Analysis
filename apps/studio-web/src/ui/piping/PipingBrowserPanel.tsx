@@ -4,6 +4,7 @@ import type {
   PipingScreeningReport,
 } from "@g3d/core-contracts";
 import { useState } from "react";
+import {EiPrototypeCoveragePanel} from "./EiPrototypeCoveragePanel";
 import { PipeStressReviewPanel } from "./PipeStressReviewPanel";
 import { EI_DEMO_NETWORK_META, type EiDemoNetworkId } from "../eiDemoNetworks";
 import { formatPipingEntityLabel, formatSegmentDisplay } from "./pipingDisplayUtils";
@@ -42,9 +43,9 @@ export function PipingBrowserPanel(props: PipingBrowserPanelProps) {
     <div className="flex flex-1 flex-col overflow-hidden text-xs">
       <div className="space-y-2 border-b border-slate-800 p-2">
         <div className="flex flex-wrap items-center justify-between gap-1">
-          <span className="text-[11px] font-semibold uppercase tracking-wider text-amber-300">AIV/FIV Tree</span>
+          <span className="text-[11px] font-semibold uppercase tracking-wider text-amber-300">Piping / EI Tree</span>
           <span className={`rounded border px-1.5 py-0.5 font-mono text-[10px] font-bold uppercase ${BAND_BADGE[report.governingBand]}`}>
-            MAX {report.maxLof.toFixed(2)} ({report.governingMechanism})
+            SCREEN MAX {report.maxLof.toFixed(2)} ({report.governingMechanism})
           </span>
         </div>
 
@@ -63,6 +64,7 @@ export function PipingBrowserPanel(props: PipingBrowserPanelProps) {
           <button type="button" onClick={props.onTriggerJsonImport} className="rounded bg-slate-800 px-1.5 py-1 font-mono text-[10px] text-sky-300 hover:bg-slate-700">.JSON</button>
         </div>
 
+        <EiPrototypeCoveragePanel network={network}/>
         {showBenchmarks&&<section aria-label="Engineering benchmark library" className="space-y-1 border border-sky-800 p-2">
           {BEAM_BENCHMARKS.map(b=><button key={b.id} type="button" onClick={()=>{props.onLoadBenchmark?.(buildBeamBenchmarkNetwork(b.id as BeamBenchmarkId));setReviewOpen(true);}} className="block w-full rounded bg-slate-800 p-1 text-left"><strong>{b.id} · {b.title}</strong><br/>Beam FEA · hand reference {b.referenceMpa.toFixed(4)} MPa{b.referenceHz!==null?` · ${b.referenceHz.toFixed(3)} Hz`:""}</button>)}
           <p className="text-slate-400">Validated source controls. Loading never approves or solves a changed model.</p>
