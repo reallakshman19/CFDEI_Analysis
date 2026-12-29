@@ -129,6 +129,14 @@ try{
  const startupRef=JSON.parse(startupRead("channel_reference.json"));assert.equal(startupRef.timeStepS,0.0125);assert.equal(startupRef.steps,512);assert.equal(startupRef.ny,32);
  assert(startupRead("system/controlDict").includes("lowerWallForce"));assert(startupRead("0/U").includes("internalField uniform (0 0 0)"));
  evidence.startupCouetteUi=startupRef;await shot("startup-couette-force-user-export");await writeFile(resolve(out,"startup-couette-ui.tar"),await readFile(startupPath));
+
+ await foam.getByLabel("Case name",{exact:true}).fill("vof_plug_ui");await foam.getByLabel("Domain Topology",{exact:true}).selectOption("vof_plug_control");
+ await foam.getByRole("region",{name:"Prescribed 3D VOF plug control"}).waitFor();
+ assert(await foam.getByRole("button",{name:/Submit & Solve in WSL2/}).isDisabled());
+ const vofEv=page.waitForEvent("download");await foam.getByRole("button",{name:".tar",exact:true}).click();const vofPath=await (await vofEv).path(),vofMembers=execFileSync("tar",["-tf",vofPath],{encoding:"utf8"}).split("\n");
+ const vofRead=s=>execFileSync("tar",["-xOf",vofPath,vofMembers.find(x=>x.endsWith(s))],{encoding:"utf8"});
+ const vof=JSON.parse(vofRead("vofPlugReference.json"));assert.equal(vof.geometry.nx,80);assert.equal(vof.steps,80);assert(Math.abs(vof.expectedCentroidM-.23)<1e-12);assert(vofRead("Allrun").includes("setFields"));
+ evidence.vofControlUi=vof;await shot("vof-plug-control-user-export");await writeFile(resolve(out,"vof-plug-ui.tar"),await readFile(vofPath));
 await foam.getByRole("button",{name:"Close",exact:true}).click();
 
  // Actual opt-in pressure PSD control: explicit reviewed inputs, receipt and stale state.

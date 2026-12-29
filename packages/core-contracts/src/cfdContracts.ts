@@ -21,7 +21,8 @@ export type OpenFoamDomainMode =
   | "internal_pipe_bend"
   | "internal_deadleg_tee"
   | "laminar_channel"
-  | "laminar_round_pipe";
+  | "laminar_round_pipe"
+  | "vof_plug_control";
 
 export interface OpenFoamCaseSpec {
   caseName: string;
@@ -36,6 +37,7 @@ export interface OpenFoamCaseSpec {
   channelGapM?:number;
   channelNx?:number;
   channelNy?:number;
+  vofPlugControl?:{lengthM:number;widthM:number;nx:number;crossCells:number;startM:number;endM:number;dtS:number;gasDensityKgM3:number;gasNuM2s:number};
   inletVelocityMs: Vec3;
   kinematicViscosityM2s: number;
   fluidDensityKgM3: number;

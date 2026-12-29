@@ -1,3 +1,4 @@
+import {vofPlugControlCase} from "./vofPlugControlCase";
 import type {
   CfdExporterPort,
   MeshBufferPayload,
@@ -25,6 +26,7 @@ export function generateOpenFoamCaseBundle(
   spec: OpenFoamCaseSpec,
   mesh?: MeshBufferPayload
 ): OpenFoamCaseBundle {
+  if(spec.domainMode==="vof_plug_control")return vofPlugControlCase(spec);
   if(spec.domainMode==="laminar_channel")return channelCase(spec);
   if(spec.domainMode==="laminar_round_pipe")return laminarRoundPipeCase(spec);
   const cleanName = spec.caseName.replace(/[^A-Za-z0-9_-]/g, "_") || "cad_cfd_case";

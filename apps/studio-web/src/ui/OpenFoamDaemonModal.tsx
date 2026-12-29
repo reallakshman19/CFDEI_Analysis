@@ -1,3 +1,4 @@
+import {VofPlugControlFields,VOF_PLUG_EXAMPLE} from "./VofPlugControlFields";
 import type {
   CfdExporterPort,
   MeshBufferPayload,
@@ -41,6 +42,7 @@ export function OpenFoamDaemonModal({
   const [health, setHealth] = useState<OpenFoamDaemonHealth | null>(null);
   const [connError, setConnError] = useState<string | null>(null);
 
+  const [vof,setVof]=useState(VOF_PLUG_EXAMPLE);
   const [domainMode, setDomainMode] = useState<OpenFoamDomainMode>("external_tunnel");
   const [bodyFit,setBodyFit]=useState({enabled:false,ratio:1.5,section:12,radial:6,axial:76,physicalForces:false,forceDt:.001});
   const [channel,setChannel]=useState({kind:"poiseuille" as NonNullable<OpenFoamCaseSpec["channelKind"]>,lengthM:2,gapM:.1,nx:40,ny:16,dt:.025});
@@ -96,7 +98,7 @@ export function OpenFoamDaemonModal({
     if (open && seedFoamSpec) {
       setCustomCaseName(seedFoamSpec.caseName);
       if((seedFoamSpec.domainMode==="laminar_channel"||seedFoamSpec.domainMode==="laminar_round_pipe"))setChannel({kind:seedFoamSpec.channelKind??"poiseuille",lengthM:seedFoamSpec.channelLengthM??2,gapM:seedFoamSpec.channelGapM??.1,nx:seedFoamSpec.channelNx??40,ny:seedFoamSpec.channelNy??16,dt:seedFoamSpec.channelTimeStepS??.025});
-      setDomainMode(seedFoamSpec.domainMode ?? "external_tunnel");
+      setDomainMode(seedFoamSpec.domainMode ?? "external_tunnel");if(seedFoamSpec.vofPlugControl)setVof(seedFoamSpec.vofPlugControl);
       setBodyFit({enabled:seedFoamSpec.internalMeshMethod==="body_fitted_elbow",ratio:seedFoamSpec.bendRadiusRatio??1.5,section:seedFoamSpec.bodyFitSectionCells??12,radial:seedFoamSpec.bodyFitRadialCells??6,axial:seedFoamSpec.baseCellCountX??76,physicalForces:seedFoamSpec.recordPhysicalBoundaryForces??false,forceDt:seedFoamSpec.forceTimeStepS??.001});
       setSolver(seedFoamSpec.solver);
       setTurbulence(seedFoamSpec.turbulence);
@@ -124,6 +126,7 @@ export function OpenFoamDaemonModal({
   const buildCurrentSpec = (): OpenFoamCaseSpec => ({
     caseName: (customCaseName || caseName || "cad_wind_tunnel").replace(/[^A-Za-z0-9_-]/g, "_"),
     domainMode,
+    ...(domainMode==="vof_plug_control"?{vofPlugControl:vof}:{}),
     ...(domainMode==="internal_pipe_bend"&&bodyFit.enabled?{internalMeshMethod:"body_fitted_elbow" as const,bendRadiusRatio:bodyFit.ratio,bodyFitSectionCells:bodyFit.section,bodyFitRadialCells:bodyFit.radial,baseCellCountX:bodyFit.axial,recordPhysicalBoundaryForces:bodyFit.physicalForces,...(bodyFit.physicalForces&&solver==="pimpleFoam"?{forceTimeStepS:bodyFit.forceDt}:{})}:{}),
     ...((domainMode==="laminar_channel"||domainMode==="laminar_round_pipe")?{channelKind:channel.kind,channelLengthM:channel.lengthM,channelGapM:channel.gapM,channelNx:channel.nx,channelNy:channel.ny,...(channel.kind==="couette_startup"?{channelTimeStepS:channel.dt}:{})}:{}),
     solver,
@@ -162,7 +165,7 @@ export function OpenFoamDaemonModal({
   };
 
   const handleSubmitAndStream = async () => {
-    if (!cfdExporter || !daemonPort) return;
+    if (!cfdExporter || !daemonPort || domainMode==="vof_plug_control") return;
     abortRef.current?.abort();
     const ctrl = new AbortController();
     abortRef.current = ctrl;
@@ -273,13 +276,15 @@ export function OpenFoamDaemonModal({
               <label>Fluid density (kg/m³)<input aria-label="FVM fluid density" type="number" step="any" value={fluidDensity} onChange={e=>setFluidDensity(Number(e.target.value))} className="w-full bg-slate-950 rounded p-1"/></label>
               <label>Kinematic viscosity (m²/s)<input aria-label="FVM kinematic viscosity" type="number" step="any" value={kinematicVisc} onChange={e=>setKinematicVisc(Number(e.target.value))} className="w-full bg-slate-950 rounded p-1"/></label>
               <label className="col-span-2 space-y-0.5"><span className="text-slate-400">Domain Topology</span>
-                <select aria-label="Domain Topology" value={domainMode} onChange={(e) => {setDomainMode(e.target.value as OpenFoamDomainMode);if(e.target.value==="laminar_channel"){setSolver("simpleFoam");setTurbulence("laminar");setInletUx(.1);setKinematicVisc(.001);setFluidDensity(1);setMaxIters(2000);setNumProcs(1);}if(e.target.value==="laminar_round_pipe"){setSolver("simpleFoam");setTurbulence("laminar");setPipeIdMm(40);setInletUx(.05);setKinematicVisc(1e-5);setFluidDensity(1000);setChannel(v=>({...v,lengthM:2,nx:40,ny:32}));setMaxIters(2000);setNumProcs(1);}}} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono text-[11px]">
+                <select aria-label="Domain Topology" value={domainMode} onChange={(e) => {setDomainMode(e.target.value as OpenFoamDomainMode);if(e.target.value==="vof_plug_control"){setSolver("interFoam");setTurbulence("laminar");setInletUx(.1);setKinematicVisc(1e-6);setFluidDensity(1000);setMaxIters(80);setNumProcs(1);setVof(VOF_PLUG_EXAMPLE);}if(e.target.value==="laminar_channel"){setSolver("simpleFoam");setTurbulence("laminar");setInletUx(.1);setKinematicVisc(.001);setFluidDensity(1);setMaxIters(2000);setNumProcs(1);}if(e.target.value==="laminar_round_pipe"){setSolver("simpleFoam");setTurbulence("laminar");setPipeIdMm(40);setInletUx(.05);setKinematicVisc(1e-5);setFluidDensity(1000);setChannel(v=>({...v,lengthM:2,nx:40,ny:32}));setMaxIters(2000);setNumProcs(1);}}} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono text-[11px]">
                   <option value="laminar_round_pipe">Analytic round pipe (FVM)</option>
+                  <option value="vof_plug_control">3D periodic VOF plug transport</option>
                   <option value="laminar_channel">Analytic laminar channel (FVM)</option>
                   <option value="external_tunnel">External Bluff-Body Wind Tunnel</option>
                   <option value="internal_pipe_bend">Internal 90° Pipe Bend (FIT / Slug)</option>
                   <option value="internal_deadleg_tee">Internal Closed Dead-Leg Tee (FIP)</option>
                 </select></label>
+              {domainMode==="vof_plug_control"&&<><VofPlugControlFields value={vof} onChange={setVof}/><p className="text-amber-300 col-span-2">Export-only control: initialization requires setFields before interFoam (included in Allrun). Live daemon path held until separately qualified.</p></>}
               {domainMode==="internal_pipe_bend"&&<><label>Elbow mesh method<select aria-label="Elbow mesh method" value={bodyFit.enabled?"body_fitted_elbow":"snappy"} onChange={e=>setBodyFit(v=>({...v,enabled:e.target.value==="body_fitted_elbow"}))} className="w-full bg-slate-950 p-1"><option value="snappy">Surface snappy (mesh qualification held)</option><option value="body_fitted_elbow">Parametric body-fit O-grid (candidate)</option></select></label>{bodyFit.enabled&&<>{([['Bend R/D','ratio'],['Section cells','section'],['Radial cells','radial'],['Total axial divisions','axial']] as const).map(([l,k])=><label key={k}>{l}<input aria-label={l} type="number" step="any" value={bodyFit[k]} onChange={e=>setBodyFit(v=>({...v,[k]:Number(e.target.value)}))} className="w-full bg-slate-950 p-1"/></label>)}<p className="text-sky-300">Body-fitted parametric elbow only. No snappy/prism settings applied. Strict mesh check before flow.</p><label><input aria-label="Record physical SI boundary forces" type="checkbox" checked={bodyFit.physicalForces} onChange={e=>setBodyFit(v=>({...v,physicalForces:e.target.checked}))}/> Record signed physical wall/port forces (candidate)</label>{bodyFit.physicalForces&&solver==="pimpleFoam"&&<label>Force source dt (s)<input aria-label="Force source dt (s)" type="number" step="any" value={bodyFit.forceDt} onChange={e=>setBodyFit(v=>({...v,forceDt:Number(e.target.value)}))}/></label>}</>}</>}
               {(domainMode==="internal_pipe_bend"||domainMode==="internal_deadleg_tee")&&<p role="status" className="text-amber-300">Conformal fluid boundary is a geometry candidate; CAD-domain flow and self-intersection qualification require separate checkMesh / actual FVM evidence.</p>}
               {domainMode==="laminar_channel"&&<><label>Channel benchmark<select aria-label="Channel benchmark" value={channel.kind} onChange={e=>{const kind=e.target.value as typeof channel.kind;setChannel({...channel,kind});setSolver(kind==="couette_startup"?"pimpleFoam":"simpleFoam");setTurbulence("laminar");if(kind==="couette_startup")setMaxIters(256);}}><option value="poiseuille">Plane Poiseuille</option><option value="couette">Plane Couette</option><option value="couette_startup">Transient Couette force control</option></select></label>{channel.kind==="couette_startup"&&<label>Fixed transient dt (s)<input aria-label="Fixed transient dt (s)" type="number" step="any" value={channel.dt} onChange={e=>setChannel({...channel,dt:Number(e.target.value)})}/></label>}{([["Channel length (m)","lengthM"],["Channel gap (m)","gapM"],["Channel Nx","nx"],["Channel Ny","ny"]] as const).map(([label,key])=><label key={key}>{label}<input aria-label={label} type="number" step="any" value={channel[key]} onChange={e=>setChannel({...channel,[key]:Number(e.target.value)})} className="w-full bg-slate-950 px-2 py-1"/></label>)}</>}
@@ -344,7 +349,7 @@ export function OpenFoamDaemonModal({
             </label>
 
             <div className="flex gap-1.5">
-              <button type="button" disabled={isRunning || !health} onClick={() => void handleSubmitAndStream()}
+              <button type="button" disabled={isRunning || !health || domainMode==="vof_plug_control"} onClick={() => void handleSubmitAndStream()}
                 className="flex-1 rounded bg-cyan-600 py-2 font-semibold text-white hover:bg-cyan-500 disabled:opacity-40">
                 {isRunning ? `Running (${stage})...` : "Submit & Solve in WSL2 OpenFOAM"}
               </button>
