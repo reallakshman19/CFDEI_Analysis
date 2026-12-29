@@ -109,6 +109,27 @@ jobs:
         with:
           name: actual-v2512-fvm-controls
           path: fvm-evidence
+  shell-candidate-wasm:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: cargo install wasm-pack --version 0.13.1 --locked
+      - name: Build independent opt-in shell runtime from exact source
+        run: wasm-pack build crates/fea-kernel-rs --release --target web --out-dir "$PWD/shell-candidate-runtime" -- --features wasm
+      - name: Actual WASM coherent cylinder pressure controls
+        run: node scripts/ca-cylinder-harmonic-wasm.mjs shell-candidate-runtime
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: shell-harmonic-candidate-wasm
+          path: shell-candidate-runtime
   source-browser:
     needs: [frontend, fvm-native]
     runs-on: ubuntu-24.04
@@ -156,6 +177,7 @@ jobs:
           python3 scripts/verify_ca_tee_ccx.py tee-ccx-evidence
           CA_TEE_CCX_OUTPUT="$PWD/tee-ccx-evidence" cargo +stable test --release --locked --manifest-path crates/fea-kernel-rs/Cargo.toml export_cylinder_pressure_same_mesh_reference -- --ignored --nocapture
           python3 scripts/verify_ca_cylinder_pressure.py tee-ccx-evidence
+          CA_TEE_CCX_OUTPUT="$PWD/tee-ccx-evidence" cargo +stable test --release --locked --manifest-path crates/fea-kernel-rs/Cargo.toml native_cylinder_harmonic_pressure_controls -- --ignored --nocapture
       - uses: actions/upload-artifact@v4
         if: always()
         with:
