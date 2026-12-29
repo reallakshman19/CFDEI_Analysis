@@ -76,6 +76,31 @@ async function runCase(fixed,fluidDensity=0){
  await writeFile(resolve(out,name+".csv"),actual.csv);
  cases.push({name,expected,actualMpa:actual.stressMpa,errorPct,ratio:actual.ratio,lengthM:L,fluidDensity,massPerM,refMode1:fixed?null:refMode1,mode1Hz,mode2Hz,anchors:fixed?2:1,method:"Actual UI Rust WASM beam FEA"});
  await shot(name+"-solved");
+ if(fluidDensity){
+  await dialog.getByText("Coherent harmonic response · bounded beam FEA",{exact:true}).click();
+  const harmonic=dialog.getByRole("region",{name:"Coherent harmonic response"});
+  const getReceipt=async()=>{const ev=page.waitForEvent("download");await harmonic.getByRole("button",{name:"Export coherent harmonic receipt"}).click();return JSON.parse(await readFile(await (await ev).path(),"utf8"));};
+  await harmonic.getByRole("button",{name:"Stage CA-EI05 example forces"}).click();
+  await harmonic.getByRole("checkbox",{name:/I reviewed the coherent excitation/}).check();
+  await harmonic.getByRole("button",{name:"Solve coherent harmonic candidate"}).click();
+  await harmonic.getByRole("region",{name:"Harmonic result receipt"}).waitFor();
+  const mech=await getReceipt(),omega=2*Math.PI*2,E=200e9,A=Math.PI*(ro*ro-ri*ri),mass=massPerM,k=(omega*omega*mass/(E*I))**.25,z=k*L;
+  const bend=(Math.cosh(z)*Math.sin(z)-Math.sinh(z)*Math.cos(z))/(E*I*k**3*(1+Math.cosh(z)*Math.cos(z))),ka=omega*Math.sqrt(7850/E),axial=Math.tan(ka*L)/(E*A*ka);
+  assert(Math.abs(mech.result.tipRealM[0]-1000*axial)/Math.abs(1000*axial)<.01);assert(Math.abs(mech.result.tipRealM[1]-200*bend)/Math.abs(200*bend)<.01);assert(Math.abs(mech.result.tipImagM[2]-100*bend)/Math.abs(100*bend)<.01);
+  await shot("CA-EI05-mechanical-harmonic");
+  await harmonic.getByLabel("Harmonic excitation",{exact:true}).selectOption("closed_cap");
+  assert.equal(await harmonic.getByRole("region",{name:"Harmonic result receipt"}).count(),0);
+  for(const [label,value] of [["Frequency (Hz)","42.5"],["Beam elements","16"],["Loss factor","0"],["Sound speed (m/s)","1400"],["Mean acoustic pressure (Pa absolute)","4000000"],["Kinematic viscosity (m²/s)","0"],["Acoustic attenuation factor","0.005"],["Real volume flow (m³/s peak)","0.001"],["Imag volume flow (m³/s peak)","0"]])await harmonic.getByLabel(label,{exact:true}).fill(value);
+  await harmonic.getByLabel("Source evidence",{exact:true}).fill("Authored synthetic terminal blind-cap control; mean pressure omitted from structural incremental response");
+  await harmonic.getByRole("checkbox",{name:/I reviewed the coherent excitation/}).check();await harmonic.getByRole("button",{name:"Solve coherent harmonic candidate"}).click();await harmonic.getByRole("region",{name:"Harmonic result receipt"}).waitFor();
+  const cap=await getReceipt(),b=2*Math.PI*42.5*L/1400,a=.005*b,pr=Math.sinh(a)*Math.cos(b),pi=Math.cosh(a)*Math.sin(b),den=pr*pr+pi*pi,refR=.001*1000*1400*pr/den,refI=-.001*1000*1400*pi/den,ka2=2*Math.PI*42.5*Math.sqrt(7850/E),axial2=Math.tan(ka2*L)/(E*A*ka2);
+  assert(Math.abs(cap.load.peakForceRealN[0]-refR)/Math.abs(refR)<1e-9);assert(Math.abs(cap.load.peakForceImagN[0]-refI)/Math.abs(refI)<1e-9);
+  assert(Math.abs(cap.result.tipRealM[0]-refR*axial2)/Math.abs(refR*axial2)<.01);assert(Math.abs(cap.result.tipImagM[0]-refI*axial2)/Math.abs(refI*axial2)<.01);
+  await shot("CA-EI03-coherent-cap-harmonic");
+  await harmonic.getByLabel("Sound speed (m/s)",{exact:true}).fill("1390");assert.equal(await harmonic.getByRole("region",{name:"Harmonic result receipt"}).count(),0);
+  evidence.harmonicReceipts={mech:{actual:mech.result,reference:[1000*axial,200*bend,100*bend]},cap:{actual:cap.result,referenceForce:[refR,refI],referenceTip:[refR*axial2,refI*axial2]},staleInvalidated:true};
+  await writeFile(resolve(out,"ca-ei-coherent-harmonic-receipts.json"),JSON.stringify({mech,cap},null,2));
+ }
  await dialog.getByRole("button",{name:"Close",exact:true}).click();
 }
 try{
@@ -98,6 +123,15 @@ try{
  const loaded=await resultCsv();assert(Math.abs(loaded.stressMpa-cases[1].expected)<1e-7&&loaded.ratio>1);
  evidence.catalogReplay={id:"CA-B04",actualMpa:loaded.stressMpa,ratio:loaded.ratio,explicitAcceptance:true};
  await shot("CA-B04-loadable-benchmark-verified");
+ await dialog.getByRole("button",{name:"Close",exact:true}).click();
+ if(!await page.getByRole("region",{name:"Engineering benchmark library"}).isVisible())await page.getByRole("button",{name:"Engineering benchmarks",exact:true}).click();
+ await page.getByRole("region",{name:"Engineering benchmark library"}).getByRole("button",{name:/CA-EI01-WET/}).click();
+ const wetRecord=panel.getByRole("region",{name:"Benchmark validation record"});await wetRecord.getByText(/2.483548 Hz/).waitFor();
+ await wetRecord.getByRole("button",{name:"Stage exact benchmark review inputs"}).click();await panel.getByRole("status").getByText(/INPUT READY/).waitFor();assert(await panel.getByRole("button",{name:"Transfer reviewed model to solver"}).isDisabled());
+ await panel.getByRole("checkbox",{name:/I reviewed all entered properties/}).check();await panel.getByRole("button",{name:"Transfer reviewed model to solver"}).click();
+ await dialog.getByRole("button",{name:/Verify Full Nonlinear System in Rust WASM/}).click();await dialog.getByText(/· Rust WASM/).waitFor();
+ const wetHz=Number(await dialog.getByTestId("cold-mode-1-hz").textContent());assert(Math.abs(wetHz-cases[2].refMode1)/cases[2].refMode1<.05);
+ evidence.wetCatalogReplay={id:"CA-EI01-WET",actualHz:wetHz,referenceHz:cases[2].refMode1,explicitAcceptance:true};await shot("CA-EI01-wet-loadable-benchmark");
  assert.equal(errors.length,0,errors);
 }catch(err){evidence.error=String(err);evidence.visibleText=(await page.locator("body").innerText()).slice(-30000);await shot("ca-beam-ui-held");throw err;}
 finally{await writeFile(resolve(out,"ca-beam-ui-benchmarks.json"),JSON.stringify(evidence,null,2));await browser.close();}

@@ -64,7 +64,7 @@ export function PipingBrowserPanel(props: PipingBrowserPanelProps) {
         </div>
 
         {showBenchmarks&&<section aria-label="Engineering benchmark library" className="space-y-1 border border-sky-800 p-2">
-          {BEAM_BENCHMARKS.map(b=><button key={b.id} type="button" onClick={()=>{props.onLoadBenchmark?.(buildBeamBenchmarkNetwork(b.id as BeamBenchmarkId));setReviewOpen(true);}} className="block w-full rounded bg-slate-800 p-1 text-left"><strong>{b.id} · {b.title}</strong><br/>Beam FEA · hand reference {b.referenceMpa.toFixed(4)} MPa</button>)}
+          {BEAM_BENCHMARKS.map(b=><button key={b.id} type="button" onClick={()=>{props.onLoadBenchmark?.(buildBeamBenchmarkNetwork(b.id as BeamBenchmarkId));setReviewOpen(true);}} className="block w-full rounded bg-slate-800 p-1 text-left"><strong>{b.id} · {b.title}</strong><br/>Beam FEA · hand reference {b.referenceMpa.toFixed(4)} MPa{b.referenceHz!==null?` · ${b.referenceHz.toFixed(3)} Hz`:""}</button>)}
           <p className="text-slate-400">Validated source controls. Loading never approves or solves a changed model.</p>
         </section>}
         <select

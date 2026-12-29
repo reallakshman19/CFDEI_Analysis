@@ -63,3 +63,4 @@ export * from "./pipePhysicalMemberCandidate";
 
 export {preparePriorColdProjection,type PriorColdMechanicalProjection} from "@g3d/core-contracts";
 export {solveAcousticPhasorAtFrequencyTs,deriveReviewedClosedCapHarmonicForces,type AcousticPressurePhasorReceipt,type ReviewedClosedCapBinding} from "./acousticCapCandidate";
+export {solveStraightPipeHarmonicCandidate,type StraightPipeHarmonicLoad,type StraightPipeHarmonicSettings} from "./straightPipeHarmonicCandidate";
