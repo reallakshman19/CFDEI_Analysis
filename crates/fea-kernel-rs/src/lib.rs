@@ -10,6 +10,7 @@ pub mod fluid_1d;
 pub mod modal;
 pub mod modal_transient;
 pub mod pipe_stress_nl;
+pub mod pipe_physical_member;
 pub mod plasticity;
 pub mod post;
 pub mod psd;
@@ -666,6 +667,14 @@ mod wasm_api {
         let cfg: SurgeNetworkConfig = serde_wasm_bindgen::from_value(config_js)
             .map_err(|e| JsValue::from_str(&format!("Invalid SurgeNetworkConfig: {e}")))?;
         let out = solve_branched_surge_network(&cfg).map_err(|e| JsValue::from_str(&e))?;
+        serde_wasm_bindgen::to_value(&out).map_err(|e| JsValue::from_str(&e.to_string()))
+    }
+
+    #[wasm_bindgen]
+    pub fn run_physical_pipe_member_candidate_wasm(config_js: JsValue) -> Result<JsValue, JsValue> {
+        let cfg: crate::pipe_physical_member::PhysicalMemberConfig = serde_wasm_bindgen::from_value(config_js)
+            .map_err(|e| JsValue::from_str(&format!("Invalid physical member candidate: {e}")))?;
+        let out = crate::pipe_physical_member::physical_member_candidate(&cfg).map_err(|e| JsValue::from_str(&e))?;
         serde_wasm_bindgen::to_value(&out).map_err(|e| JsValue::from_str(&e.to_string()))
     }
 

@@ -35,3 +35,4 @@ export * from "./pipeStressReview";
 export * from "./pipeStressTopologyReview";
 export * from "./pipeStressSourceEvidence";
 export * from "./pipeStressGeometryReview";
+export * from "./pipePhysicalMemberContracts";

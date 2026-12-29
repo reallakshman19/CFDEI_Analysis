@@ -26,6 +26,7 @@ export const run_modal_harmonic_wasm: (a: number, b: number, c: number, d: numbe
 export const run_modal_transient_wasm: (a: any) => [number, number, number];
 export const run_modal_wasm: (a: number, b: number, c: number, d: number, e: any) => [number, number, number];
 export const run_nonlinear_pipe_stress_wasm: (a: any) => [number, number, number];
+export const run_physical_pipe_member_candidate_wasm: (a: any) => [number, number, number];
 export const run_pipe_beam_modal_wasm: (a: any) => [number, number, number];
 export const run_pipe_shoe_liftoff_wasm: (a: any) => [number, number, number];
 export const run_psd_fatigue_wasm: (a: any) => [number, number, number];

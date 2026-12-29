@@ -1,0 +1,12 @@
+# BS05 — physical static circular/tapered member kernel candidate
+Parent source evidence candidate 62522be2e54f5693c9fde369d2f1a91f5a318355, hosted 52415193336 passed 2/2.
+## Actual engine
+Separate explicit PhysicalPipeMemberSpec + TS and native Rust/WASM implementation. Variable annulus and physical circular centerline; 16-point Gauss-Legendre integration of axial, in-plane/out-of-plane bending and torsional complementary flexibility with explicit directional factors; scaled Cholesky inversion; exact relative-DOF 12×12 global stiffness; uniform physical distributed force and axial eigenstrain equivalent loads. No mass/COG/mode/stress-code claims. This is a reusable static member kernel, not yet a fully assembled physical arc network. Arc geometry only accepts explicit center/end/normal/sweep (≤π), exact endpoint match, no chord substitution.
+## Independent and reference verification
+- Native 90° quarter arc analytical compliance Cxx = πR/4EA + R³(3π/4−2)/EI, tip rotation coupling, rigid-body nullspace; tapered straight axial flexibility L ln(A1/A0)/(E(A1−A0)); free thermal arc expansion exact chord motion; uniform load force/moment equilibrium.
+- Actual frozen PipingTools_Analysis source 8a2b1f09f361dbcddb9a7a5eac005155f8809cf0, src/iso3d/solvers/engine/frame/nativeArcElement.js. Three synthetic physical arcs: nominal 1m XY quarter, directional R250 XZ quarter, reverse-sweep skew 60°. SI-converted 3×144 global stiffness entries and 3×12 consistent nodal load components per engine (936 total). Both TS and the actual newly compiled Rust WASM match at 1e-9 gate; largest normalized difference <1e-13. Reference fixture SHA256 0e811d8d16a02255bb12b4c5c4a47098b2b4dba71db96e3442e7c0542ade26be. No private BM data in fixture. Actual WASM SHA256 db2a326cd528fd3af310385ea0b763ad4780d6103c925dd332432a0e13075563.
+- Explicit taper oracle in both engines: variable area integrated rather than a guessed equivalent thick wall.
+## Open
+Integrate physical elements into accepted case assembly and independently verify pressure, mass/COG and gravity/thermal section recovery (including continuous arc stresses and reducer varying distributed weight), rigid exact kinematics and tee/OLET branch law. Modal not qualified on physical elements. Graphical source evidence must map to actual physical elbow/tee/reducer/rigid model; no BM solve yet. Separate candidate Rust WASM only; old general FEA binary unchanged; no merge/deploy/default changes.
+
+Exact local full suites: 152/152 JS, 57/57 native Rust, source/test typecheck pass.

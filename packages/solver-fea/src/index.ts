@@ -58,3 +58,4 @@ export { computeB313FactorsTs } from "./pipeStressMath";
 export { PipeStressClient, solveNonlinearPipeStressTs } from "./pipeStressClient";
 export { solveApi618SpeedSweepTs } from "./api618SpeedSweep";
 export { evalSuter4QuadrantTs } from "./surgeHydraulicHelpers";
+export * from "./pipePhysicalMemberCandidate";
