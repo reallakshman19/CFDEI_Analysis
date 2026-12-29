@@ -58,3 +58,46 @@ export function rigidBodyLoad(link:RigidProjectionLink,nodes:Vec3[],acceleration
   const forceN=acceleration.map(x=>x*link.massKg) as Vec3;
   return {forceN,momentNm:cross(link.cogM.map((x,i)=>x-nodes[link.startNode][i]) as Vec3,forceN)};
 }
+
+/** A signed force/moment exerted ON the rigid body by the adjoining structure. */
+export interface RigidPortWrench {forceN:Vec3;momentNm:Vec3;}
+export interface RigidBodyWrenchReceipt {
+  bodyId:string;startNode:number;endNode:number;massKg:number;cogM:Vec3;
+  start:RigidPortWrench;end:RigidPortWrench;gravity:RigidPortWrench;forceRelative:number;momentRelative:number;
+}
+/**
+ * Recover unique edge wrenches of a rigid forest from the full unprojected
+ * nodal balance after subtracting all applied loads/support reactions.
+ * Body gravity was applied at the start port equivalently; remove that
+ * exact equivalent from its structural port action, and report it once.
+ */
+export function recoverRigidBodyPortWrenches(nodes:Vec3[],links:RigidProjectionLink[],raw:ArrayLike<number>):RigidBodyWrenchReceipt[]{
+ if(raw.length!==nodes.length*6||!Array.from(raw).every(Number.isFinite))throw Error("Rigid port load HOLD: nonfinite or incomplete full nodal balance");
+ const adj=nodes.map(()=>[] as {node:number;edge:number}[]);
+ links.forEach((b,i)=>{adj[b.startNode].push({node:b.endNode,edge:i});adj[b.endNode].push({node:b.startNode,edge:i});});
+ const visited=new Set<number>(),receipts=new Array<RigidBodyWrenchReceipt>(links.length);
+ const add=(a:Vec3,b:Vec3)=>a.map((x,i)=>x+b[i]) as Vec3,sub=(a:Vec3,b:Vec3)=>a.map((x,i)=>x-b[i]) as Vec3,neg=(v:Vec3)=>v.map(x=>-x) as Vec3;
+ for(let root=0;root<nodes.length;root++){
+  if(visited.has(root)||!adj[root].length)continue;
+  const order=[root],parent=new Map<number,{node:number;edge:number}>();visited.add(root);
+  for(let j=0;j<order.length;j++)for(const next of adj[order[j]])if(!visited.has(next.node)){visited.add(next.node);order.push(next.node);parent.set(next.node,{node:order[j],edge:next.edge});}
+  const origins=new Map(order.map(i=>[i,sub(nodes[i],nodes[root])]));
+  const sums=new Map(order.map(i=>{const f=Array.from({length:3},(_,j)=>raw[6*i+j]) as Vec3,m=Array.from({length:3},(_,j)=>raw[6*i+3+j]) as Vec3;return [i,{forceN:f,momentNm:add(m,cross(origins.get(i)!,f))}];}));
+  const childByEdge=new Map<number,number>();
+  for(let j=order.length-1;j>0;j--){const child=order[j],p=parent.get(child)!,c=sums.get(child)!,a=sums.get(p.node)!;a.forceN=add(a.forceN,c.forceN);a.momentNm=add(a.momentNm,c.momentNm);childByEdge.set(p.edge,child);}
+  const total=sums.get(root)!;
+  for(const [edge,child] of childByEdge){
+   const b=links[edge],part=sums.get(child)!,other={forceN:sub(total.forceN,part.forceN),momentNm:sub(total.momentNm,part.momentNm)};
+   const [a,z]=child===b.endNode?[other,part]:[part,other];
+   const w=rigidBodyLoad(b,nodes,[0,-9.80665,0]);
+   const start={forceN:sub(neg(a.forceN),w.forceN),momentNm:sub(neg(sub(a.momentNm,cross(origins.get(b.startNode)!,a.forceN))),w.momentNm)};
+   const end={forceN:neg(z.forceN),momentNm:neg(sub(z.momentNm,cross(origins.get(b.endNode)!,z.forceN)))};
+   const arm=sub(nodes[b.endNode],nodes[b.startNode]),endMoment=add(end.momentNm,cross(arm,end.forceN));
+   const forceRelative=Math.hypot(...add(add(start.forceN,end.forceN),w.forceN))/Math.max(1,Math.hypot(...start.forceN)+Math.hypot(...end.forceN)+Math.hypot(...w.forceN));
+   const momentRelative=Math.hypot(...add(add(start.momentNm,endMoment),w.momentNm))/Math.max(1,Math.hypot(...start.momentNm)+Math.hypot(...end.momentNm)+Math.hypot(...arm)*Math.hypot(...end.forceN)+Math.hypot(...w.momentNm));
+   if(!Number.isFinite(forceRelative)||!Number.isFinite(momentRelative)||forceRelative>1e-6||momentRelative>1e-6)throw Error("Rigid port load HOLD: independent body equilibrium failed for "+b.id);
+   receipts[edge]={bodyId:b.id,startNode:b.startNode,endNode:b.endNode,massKg:b.massKg,cogM:b.cogM,start,end,gravity:w,forceRelative,momentRelative};
+  }
+ }
+ return receipts;
+}

@@ -121,7 +121,10 @@ export interface PipeStressHistoryStep {
   caseId: string; fraction: number; accepted: boolean; residual: number | null; iterations: number; reason?: string;
 }
 
+export interface PipeStressRigidPortWrench {forceN:Vec3;momentNm:Vec3;}
+export interface PipeStressRigidBodyWrenchReceipt {bodyId:string;startNode:number;endNode:number;massKg:number;cogM:Vec3;start:PipeStressRigidPortWrench;end:PipeStressRigidPortWrench;gravity:PipeStressRigidPortWrench;forceRelative:number;momentRelative:number;}
 export interface PipeStressCaseResult {
+  rigidBodyPortLoads?:PipeStressRigidBodyWrenchReceipt[];
   caseId: string;
   nodeDofs: number[][]; // translations in m; rotations in rad
   supportReactions: Array<{ supportIndex: number; nodeIndex: number; status: string; forceN: Vec3; momentNm: Vec3 }>;

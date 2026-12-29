@@ -4,7 +4,7 @@ use faer::sparse::{SparseColMat, Triplet};
 use faer::{Col, Mat, Side};
 use serde::{Deserialize, Serialize};
 use std::f64::consts::PI;
-use crate::pipe_rigid_projection::{RigidProjection,PipeStressRigidBodySpec,rigid_body_load};
+use crate::pipe_rigid_projection::{RigidProjection,PipeStressRigidBodySpec,rigid_body_load,RigidBodyWrenchReceipt,recover_rigid_body_port_wrenches};
 use crate::pipe_physical_member::{physical_member_candidate, PhysicalMemberConfig, PhysicalPathSpec};
 
 const G_ACCEL: f64 = 9.80665;
@@ -208,7 +208,7 @@ pub struct PipeCaseMember {pub element_id:String,pub local_end_forces:[f64;12]}
 #[derive(Debug, Clone, Serialize)]
 pub struct PipeCaseEquilibrium {pub force_n:[f64;3],pub moment_nm:[f64;3],pub force_relative:f64,pub moment_relative:f64}
 #[derive(Debug, Clone, Serialize)]
-pub struct PipeCaseResult {pub case_id:String,pub node_dofs:Vec<[f64;6]>,pub support_reactions:Vec<PipeCaseSupport>,pub member_end_forces:Vec<PipeCaseMember>,pub equilibrium:PipeCaseEquilibrium}
+pub struct PipeCaseResult {pub case_id:String,pub rigid_body_port_loads:Vec<RigidBodyWrenchReceipt>,pub node_dofs:Vec<[f64;6]>,pub support_reactions:Vec<PipeCaseSupport>,pub member_end_forces:Vec<PipeCaseMember>,pub equilibrium:PipeCaseEquilibrium}
 #[derive(Debug, Clone, Serialize)]
 pub struct NonlinearPipeStressResult {
     pub modal_status: Option<String>,
@@ -1113,7 +1113,7 @@ pub fn solve_nonlinear_pipe_stress(
             force_scale+=norm3(v);moment_scale+=norm3(m)+norm3(r)*norm3(v);
         };
         for i in 0..n_nodes{add(i,[f[6*i],f[6*i+1],f[6*i+2]],[f[6*i+3],f[6*i+4],f[6*i+5]]);}
-        let support_reactions=state.sups.iter().enumerate().map(|(i,r)|{
+        let support_reactions:Vec<PipeCaseSupport>=state.sups.iter().enumerate().map(|(i,r)|{
             let node_index=match &cfg.supports[i]{NonlinearPipeSupport::Anchor{node_index}|NonlinearPipeSupport::RestY{node_index,..}|NonlinearPipeSupport::GuideGap{node_index,..}|NonlinearPipeSupport::LimitStop{node_index,..}|NonlinearPipeSupport::SpringHanger{node_index,..}=>*node_index};
             add(node_index,r.reaction_n,r.moment_nm);PipeCaseSupport{support_index:i,node_index,status:r.status.clone(),force_n:r.reaction_n,moment_nm:r.moment_nm}
         }).collect();
@@ -1122,7 +1122,13 @@ pub fn solve_nonlinear_pipe_stress(
         if force_relative>1e-6||moment_relative>1e-6{return Err(format!("Pipe stress HOLD: {case_id} global equilibrium failed."));}
         let node_dofs=(0..n_nodes).map(|i|{let mut d=[0.0;6];d.copy_from_slice(&state.u[6*i..6*i+6]);d}).collect();
         let member_end_forces=elems.iter().enumerate().map(|(i,pe)|{let mut v=elem_local_forces(pe,&state.u,false,true);for k in 0..12{v[k]-=thermal_scale*pe.f_therm_loc[k];}PipeCaseMember{element_id:cfg.elements[i].id.clone(),local_end_forces:v}}).collect();
-        Ok(PipeCaseResult{case_id:case_id.into(),node_dofs,support_reactions,member_end_forces,equilibrium:PipeCaseEquilibrium{force_n:force,moment_nm:moment,force_relative,moment_relative}})
+        let rigid_body_port_loads=if rigid.is_some(){
+          let u_col=Col::<f64>::from_fn(dof_count,|i|state.u[i]);let internal=&k_full*&u_col;
+          let mut raw=(0..dof_count).map(|d|internal[d]-f[d]).collect::<Vec<_>>();
+          for q in &support_reactions{let d=6*q.node_index;for j in 0..3{raw[d+j]-=q.force_n[j];raw[d+j+3]-=q.moment_nm[j];}}
+          recover_rigid_body_port_wrenches(&cfg.nodes_m,&cfg.rigid_bodies,&raw)?
+        }else{vec![]};
+        Ok(PipeCaseResult{case_id:case_id.into(),rigid_body_port_loads,node_dofs,support_reactions,member_end_forces,equilibrium:PipeCaseEquilibrium{force_n:force,moment_nm:moment,force_relative,moment_relative}})
     };
     let mut case_results=vec![case_result("SUS",&sus,&f_sus,0.0)?,case_result("OPE",&ope,&f_ope,1.0)?,case_result("OCC",&occ,&f_occ,0.0)?];
     for (sc,ex,f) in &extra_ope_sols{case_results.push(case_result(&format!("THERMAL_{sc}"),ex,f,*sc)?);}

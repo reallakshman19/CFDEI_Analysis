@@ -53,3 +53,37 @@ mod tests{
   assert!(RigidProjection::build(&nodes,&[l,l2],&[0,2]).is_err());
  }
 }
+
+#[derive(Debug,Clone,Serialize)]
+pub struct RigidPortWrench{pub force_n:[f64;3],pub moment_nm:[f64;3]}
+#[derive(Debug,Clone,Serialize)]
+pub struct RigidBodyWrenchReceipt{pub body_id:String,pub start_node:usize,pub end_node:usize,pub mass_kg:f64,pub cog_m:[f64;3],pub start:RigidPortWrench,pub end:RigidPortWrench,pub gravity:RigidPortWrench,pub force_relative:f64,pub moment_relative:f64}
+fn plus(a:[f64;3],b:[f64;3])->[f64;3]{[a[0]+b[0],a[1]+b[1],a[2]+b[2]]}
+fn minus(a:[f64;3],b:[f64;3])->[f64;3]{[a[0]-b[0],a[1]-b[1],a[2]-b[2]]}
+fn neg(a:[f64;3])->[f64;3]{a.map(|x|-x)}
+pub fn recover_rigid_body_port_wrenches(nodes:&[[f64;3]],links:&[PipeStressRigidBodySpec],raw:&[f64])->Result<Vec<RigidBodyWrenchReceipt>,String>{
+ if raw.len()!=nodes.len()*6||!raw.iter().all(|v|v.is_finite()){return Err("Rigid port load HOLD: nonfinite or incomplete full nodal balance".into());}
+ use crate::frames::{cross3,norm3};
+ let n=nodes.len();let mut adj=vec![Vec::<(usize,usize)>::new();n];let mut receipts=vec![None;links.len()];
+ for(i,b)in links.iter().enumerate(){adj[b.start_node].push((b.end_node,i));adj[b.end_node].push((b.start_node,i));}
+ let mut visited=vec![false;n];let mut parent=vec![None;n];let mut sums=vec![RigidPortWrench{force_n:[0.;3],moment_nm:[0.;3]};n];
+ for root in 0..n{
+  if visited[root]||adj[root].is_empty(){continue;}let mut order=vec![root];visited[root]=true;let mut j=0;
+  while j<order.len(){let i=order[j];for &(v,e)in &adj[i]{if !visited[v]{visited[v]=true;order.push(v);parent[v]=Some((i,e));}}j+=1;}
+  for &i in &order{let f=[raw[6*i],raw[6*i+1],raw[6*i+2]];let m=[raw[6*i+3],raw[6*i+4],raw[6*i+5]];sums[i]=RigidPortWrench{force_n:f,moment_nm:plus(m,cross3(minus(nodes[i],nodes[root]),f))};}
+  for &child in order.iter().skip(1).rev(){let(p,_)=parent[child].unwrap();sums[p].force_n=plus(sums[p].force_n,sums[child].force_n);sums[p].moment_nm=plus(sums[p].moment_nm,sums[child].moment_nm);}
+  let total=sums[root].clone();
+  for &child in order.iter().skip(1){let(_,edge)=parent[child].unwrap();let b=&links[edge];let part=sums[child].clone();let other=RigidPortWrench{force_n:minus(total.force_n,part.force_n),moment_nm:minus(total.moment_nm,part.moment_nm)};
+   let (a,z)=if child==b.end_node{(other,part)}else{(part,other)};
+   let (wf,wm)=rigid_body_load(b,nodes,[0.,-9.80665,0.]);let gravity=RigidPortWrench{force_n:wf,moment_nm:wm};
+   let start=RigidPortWrench{force_n:minus(neg(a.force_n),wf),moment_nm:minus(neg(minus(a.moment_nm,cross3(minus(nodes[b.start_node],nodes[root]),a.force_n))),wm)};
+   let end=RigidPortWrench{force_n:neg(z.force_n),moment_nm:neg(minus(z.moment_nm,cross3(minus(nodes[b.end_node],nodes[root]),z.force_n)))};
+   let arm=minus(nodes[b.end_node],nodes[b.start_node]);let em=plus(end.moment_nm,cross3(arm,end.force_n));
+   let fr=norm3(plus(plus(start.force_n,end.force_n),wf))/(norm3(start.force_n)+norm3(end.force_n)+norm3(wf)).max(1.);
+   let mr=norm3(plus(plus(start.moment_nm,em),wm))/(norm3(start.moment_nm)+norm3(end.moment_nm)+norm3(arm)*norm3(end.force_n)+norm3(wm)).max(1.);
+   if !fr.is_finite()||!mr.is_finite()||fr>1e-6||mr>1e-6{return Err(format!("Rigid port load HOLD: independent body equilibrium failed for {}",b.id));}
+   receipts[edge]=Some(RigidBodyWrenchReceipt{body_id:b.id.clone(),start_node:b.start_node,end_node:b.end_node,mass_kg:b.mass_kg,cog_m:b.cog_m,start,end,gravity,force_relative:fr,moment_relative:mr});
+  }
+ }
+ receipts.into_iter().map(|r|r.ok_or_else(||"Missing rigid-body port load receipt".into())).collect()
+}

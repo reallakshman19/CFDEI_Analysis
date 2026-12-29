@@ -2382,5 +2382,10 @@ fn nonlinear_pipe_rigid_body_exact_kinematics_and_gravity() {
     let a=s.node_dofs[1];let b=s.node_dofs[2];let expected=[a[0]+a[4],a[1]+a[5]-a[3],a[2]-a[4],a[3],a[4],a[5]];
     for i in 0..6{assert!((b[i]-expected[i]).abs()<1e-12);}
     assert!((o.node_dofs[2][0]-s.node_dofs[2][0]-0.0024).abs()<1e-10);
+    let receipt=&s.rigid_body_port_loads[0];
+    assert!((receipt.start.force_n[1]-weight).abs()<1e-6);
+    assert!((receipt.start.moment_nm[0]+0.6*weight).abs()<1e-6);
+    assert!((receipt.start.moment_nm[2]-0.4*weight).abs()<1e-6);
+    assert!(receipt.end.force_n.iter().all(|v|v.abs()<1e-8)&&receipt.force_relative<1e-8&&receipt.moment_relative<1e-8);
     assert!(out.modal_status.is_some()&&out.cold_modes_hz.is_empty());
 }

@@ -8,7 +8,7 @@ import type {
   PipeSupportReactionResult,
   Vec3,
 } from "@g3d/core-contracts";
-import { createRigidProjection,rigidExpand,rigidProjectForce,rigidProjectDense,rigidBodyLoad } from "./pipeStressRigidProjection";
+import { createRigidProjection,rigidExpand,rigidProjectForce,rigidProjectDense,rigidBodyLoad,recoverRigidBodyPortWrenches } from "./pipeStressRigidProjection";
 import { preparePhysicalTaper,physicalTaperSections } from "./pipeStressPhysicalTaper";
 import { preparePhysicalArc, physicalArcSectionWrenches } from "./pipeStressPhysicalArc";
 import { advancePipePath, frictionReturn, type Slip2 } from "./pipeStressContactHistory";
@@ -319,7 +319,12 @@ export function solveNonlinearPipeStressTs(spec: NonlinearPipeStressSpec): Nonli
     const supportReactions=state.sups.map((r,i)=>{const nodeIndex=spec.supports[i].nodeIndex;add(nodeIndex,r.rx,r.mom);return {supportIndex:i,nodeIndex,status:r.status,forceN:r.rx,momentNm:r.mom};});
     const forceRelative=Math.hypot(...forceN)/Math.max(1,forceScale),momentRelative=Math.hypot(...momentNm)/Math.max(1,momentScale);
     if(forceRelative>1e-6||momentRelative>1e-6)throw new Error(`Pipe stress HOLD: ${caseId} global equilibrium failed.`);
-    return {caseId,nodeDofs:spec.nodesM.map((_,i)=>Array.from(state.u.slice(i*6,i*6+6))),supportReactions,
+    const rigidBodyPortLoads=rigid?(()=>{
+      const raw=Float64Array.from(f,(v,d)=>-v+state.u.reduce((a,x,j)=>a+KBase[d*dofCount+j]*x,0));
+      supportReactions.forEach(q=>{for(let j=0;j<3;j++){raw[6*q.nodeIndex+j]-=q.forceN[j];raw[6*q.nodeIndex+j+3]-=q.momentNm[j];}});
+      return recoverRigidBodyPortWrenches(spec.nodesM,spec.rigidBodies!,raw);
+    })():[];
+    return {caseId,rigidBodyPortLoads,nodeDofs:spec.nodesM.map((_,i)=>Array.from(state.u.slice(i*6,i*6+6))),supportReactions,
       memberEndForces:prepared.map(pe=>{const v=elemLocalF(pe,state.u,false,true);for(let k=0;k<12;k++)v[k]-=thermalScale*pe.fThermLoc[k];return {elementId:pe.el.id,localEndForces:Array.from(v)};}),
       equilibrium:{forceN,momentNm,forceRelative,momentRelative}};
   };

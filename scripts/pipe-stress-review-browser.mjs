@@ -114,6 +114,9 @@ try {
   await dialog.getByLabel("Table",{exact:true}).selectOption("supports");
   const bdl=page.waitForEvent("download");await dialog.getByRole("button",{name:"Export CSV"}).click();
   const bfile=await bdl;const bcsv=await readFile(await bfile.path(),"utf8");assert(bcsv.includes("1128.728"));assert(bcsv.includes("1540.607"));assert(bcsv.includes("-176.519"));
+  await dialog.getByLabel("Table",{exact:true}).selectOption("rigid");
+  const rdl=page.waitForEvent("download");await dialog.getByRole("button",{name:"Export CSV"}).click();
+  const rfile=await rdl;const rcsv=await readFile(await rfile.path(),"utf8");assert(rcsv.includes("valve-source-stable"));assert(rcsv.includes("Gravity about start"));assert(rcsv.includes("294.199"));assert(rcsv.includes("-176.519"));
   if(process.env.SCREENSHOT_DIR)await page.screenshot({path:resolve(process.env.SCREENSHOT_DIR,"reviewed-body-rust.png")});
   assert.deepEqual(errors,[]);
   console.log("PASS actual browser WT01 HOLD; reviewed authored beam transfers exact zero operating properties; real Rust worker candidate accepted; zero page errors.");

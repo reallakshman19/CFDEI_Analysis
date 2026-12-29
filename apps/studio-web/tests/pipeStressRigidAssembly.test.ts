@@ -23,6 +23,11 @@ describe("exact rigid-body link in global pipe assembly",()=>{
     expect(ca.equilibrium.forceRelative).toBeLessThan(1e-8);expect(ca.equilibrium.momentRelative).toBeLessThan(1e-8);
    }
    expect(o.nodeDofs[2][0]-s.nodeDofs[2][0]).toBeCloseTo(.0024,10);
+   const sr=s.rigidBodyPortLoads![0],cr=c.rigidBodyPortLoads![0];
+   expect(sr.bodyId).toBe("V1");expect(sr.start.forceN[1]).toBeCloseTo(W,7);expect(sr.start.momentNm[0]).toBeCloseTo(-.6*W,7);expect(sr.start.momentNm[2]).toBeCloseTo(.4*W,7);
+   expect(Math.hypot(...sr.end.forceN)).toBeLessThan(1e-8);expect(cr.end.forceN[1]).toBeCloseTo(-100,7);
+   expect(cr.start.forceN[1]).toBeCloseTo(W+100,7);expect(cr.start.momentNm[0]).toBeCloseTo(-.6*W-100,7);expect(cr.start.momentNm[2]).toBeCloseTo(.4*W+100,7);
+   expect(cr.forceRelative).toBeLessThan(1e-8);expect(cr.momentRelative).toBeLessThan(1e-8);
    expect(r.elementStresses.map(x=>x.elementId)).toEqual(["E1"]);expect(r.modalStatus).toContain("HOLD");
   }
   ts.caseResults!.forEach((c,k)=>c.nodeDofs.flat().forEach((v,i)=>expect(rust.caseResults![k].nodeDofs.flat()[i]).toBeCloseTo(v,10)));
