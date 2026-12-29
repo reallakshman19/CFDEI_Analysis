@@ -415,6 +415,7 @@ export function App({
         </div>
       )}
 
+      <div role="status" aria-label="Studio status" className="shrink-0 truncate bg-slate-950 px-3 py-0.5 font-mono text-[10px] text-slate-300" title={status}>{status}</div>
       <input ref={fileInputRef} type="file" accept=".stl,.step,.stp,.brep,.pcf,.json,.eit,.uxml,.xml,.g3d,.g3d.json" className="hidden" onChange={(e) => { void handleImportFiles(e.target.files); e.target.value = ""; }} />
       <input ref={pcfInputRef} type="file" accept=".pcf" className="hidden" onChange={(e) => { void handleImportFiles(e.target.files); e.target.value = ""; }} />
       <input ref={eitInputRef} type="file" accept=".eit" className="hidden" onChange={(e) => { void handleImportFiles(e.target.files); e.target.value = ""; }} />

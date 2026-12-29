@@ -33,8 +33,15 @@ try{
  const a=net.nodes[0].positionM,b=net.nodes[1].positionM;
  assert(Math.abs(Math.hypot(...a.map((x,i)=>b[i]-x))-3.5)<1e-10);
  evidence.authoredLengthM=3.5;
+ await page.getByRole("button",{name:"Saved",exact:true}).waitFor();
+ // Prove re-open changes a different visible active model, not just that the input was clicked.
+ await page.getByRole("button",{name:"+ Blank",exact:true}).click();
+ await page.getByText("Nodes: 1 · Segs: 0",{exact:true}).waitFor();
+ const secondSave=page.waitForEvent("download");
+ await page.getByRole("button",{name:/^Save/}).click();await secondSave;
+ await page.getByRole("button",{name:"Saved",exact:true}).waitFor();
  await page.locator('input[type=file][accept*=".g3d"]').setInputFiles({name:"reopen.g3d.json",mimeType:"application/json",buffer:bytes});
- await page.getByText(/Opened .*results require rerun/).waitFor();
+ await page.getByRole("status",{name:"Studio status"}).filter({hasText:/Opened .*results require rerun/}).waitFor();
  await page.getByText("Nodes: 2 · Segs: 1",{exact:true}).waitFor();
  evidence.projectReopened=true;
  await shot("adopt-reopened");
@@ -55,6 +62,8 @@ try{
  assert(workers.some(w=>w.includes("multiPhysicsWorker")),workers);
  await shot("adopt-offthread-tee");evidence.offthreadTee=true;
  evidence.workers=workers;assert.equal(errors.length,0,errors);
+}catch(err){
+ evidence.error=String(err);evidence.visibleText=(await page.locator("body").innerText()).slice(-30000);await shot("adopt-held");throw err;
 }finally{
  evidence.pageErrors=errors;
  await writeFile(resolve(out,"adoption-browser.json"),JSON.stringify(evidence,null,2));
