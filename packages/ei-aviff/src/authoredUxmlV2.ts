@@ -1,3 +1,4 @@
+import {checkedStructuralSource} from "./uxmlStructuralSource";
 import type { PipingNodeSpec, PipingSegmentSpec, UxmlParseResult, Vec3 } from "@g3d/core-contracts";
 import { extractDiagnostics, numOrNull, rec, strVal, type ParsedUxmlDocument, type RawRecord } from "./uxmlModel";
 import { parsePointMm } from "./uxmlExtractors";
@@ -146,6 +147,7 @@ export function parseAuthoredNetworkV2(doc: ParsedUxmlDocument, fileName: string
       supportClass: enumValue(a["SUPPORT-CLASS"],supportClasses,"support class"),
       ...(a["CFDEI-COMPONENT-CLASS"]===undefined?{}:{componentClass:enumValue<NonNullable<PipingSegmentSpec["componentClass"]>>(a["CFDEI-COMPONENT-CLASS"],new Set(["PIPE","FLANGE","VALVE","REDUCER","OLET","TEE","ELBOW","RIGID"]),"component graphic class")}),
       ...(a["CFDEI-COMPONENT-GRAPHIC"]===undefined?{}:{componentGraphic:checkedGraphic(a["CFDEI-COMPONENT-GRAPHIC"])}),
+      ...(a["CFDEI-STRUCTURAL-SOURCE"]===undefined?{}:{structuralSource:checkedStructuralSource(a["CFDEI-STRUCTURAL-SOURCE"])}),
       ...(a["CFDEI-RIGID-OFFSET"]===undefined?{}:{sourceRigidOffset:(()=>{const o=rec(a["CFDEI-RIGID-OFFSET"]);const d={hostComponentId:requiredText(o.hostComponentId,"offset host component"),hostSegmentId:requiredText(o.hostSegmentId,"offset host span"),stationMm:number(o.stationMm,"offset station"),rootAnchorId:requiredText(o.rootAnchorId,"offset root"),offsetMm:number(o.offsetMm,"offset length")};if(Math.abs(d.offsetMm-lengthMm)>1e-6)throw Error("Rigid offset geometry mismatch.");return d;})()}),
 
       ...(a["FIT-INPUT-BASIS"] === undefined ? {} : { fitInputBasis: enumValue<"provisional" | "reviewed">(a["FIT-INPUT-BASIS"], new Set<"provisional" | "reviewed">(["provisional", "reviewed"]), "FIT input basis") }),
