@@ -11,11 +11,12 @@ pub fn support_rigid_groups(cfg:&NonlinearPipeStressConfig)->Vec<Vec<usize>>{
  for i in 0..adj.len(){if visited[i]{continue;}let mut q=vec![i];visited[i]=true;let mut j=0;while j<q.len(){for &k in &adj[q[j]]{if !visited[k]{visited[k]=true;q.push(k);}}j+=1;}if !q.iter().any(|v|anchored.contains(v)){groups.push(q);}}
  groups
 }
-pub fn assert_support_rigid_mode_rank(nodes:&[[f64;3]],groups:&[Vec<usize>],rows:&[ActiveSupportDirection],label:&str)->Result<(),String>{
+pub fn assert_support_rigid_mode_rank(nodes:&[[f64;3]],groups:&[Vec<usize>],rows:&[ActiveSupportDirection],label:&str)->Result<(),String>{assert_mixed_support_rigid_mode_rank(nodes,groups,rows,&[],label)}
+pub fn assert_mixed_support_rigid_mode_rank(nodes:&[[f64;3]],groups:&[Vec<usize>],rows:&[ActiveSupportDirection],rot_rows:&[ActiveSupportDirection],label:&str)->Result<(),String>{
  for g in groups{
   let origin=nodes[g[0]];let local=g.iter().map(|&i|(i,[nodes[i][0]-origin[0],nodes[i][1]-origin[1],nodes[i][2]-origin[2]])).collect::<std::collections::HashMap<_,_>>();
   let len=local.values().map(|v|norm3(*v)).fold(1e-6_f64,f64::max);let mut basis:Vec<[f64;6]>=Vec::new();
-  for &(node,d) in rows{let Some(r)=local.get(&node)else{continue;};if norm3(d)<=0.0{continue;}let rot=cross3(*r,d);let mut v=[d[0],d[1],d[2],rot[0]/len,rot[1]/len,rot[2]/len];
+  for (&(node,d),rotation) in rows.iter().map(|r|(r,false)).chain(rot_rows.iter().map(|r|(r,true))){let Some(r)=local.get(&node)else{continue;};if norm3(d)<=0.0{continue;}let rot=cross3(*r,d);let mut v=if rotation{[0.,0.,0.,d[0],d[1],d[2]]}else{[d[0],d[1],d[2],rot[0]/len,rot[1]/len,rot[2]/len]};
    let norm=v.iter().map(|x|x*x).sum::<f64>().sqrt();if !norm.is_finite()||norm<=0.0{continue;}v=v.map(|x|x/norm);
    for _ in 0..2{for b in &basis{let f=v.iter().zip(b).map(|(x,y)|x*y).sum::<f64>();for j in 0..6{v[j]-=f*b[j];}}}
    let norm=v.iter().map(|x|x*x).sum::<f64>().sqrt();if norm>1e-8{basis.push(v.map(|x|x/norm));}if basis.len()==6{break;}

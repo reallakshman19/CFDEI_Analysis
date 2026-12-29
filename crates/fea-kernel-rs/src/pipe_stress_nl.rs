@@ -4,7 +4,7 @@ use faer::sparse::{SparseColMat, Triplet};
 use faer::{Col, Mat, Side};
 use serde::{Deserialize, Serialize};
 use std::f64::consts::PI;
-use crate::pipe_stress_support_rank::{support_rigid_groups,assert_support_rigid_mode_rank,friction_tangent_directions,ActiveSupportDirection};
+use crate::pipe_stress_support_rank::{support_rigid_groups,assert_support_rigid_mode_rank,assert_mixed_support_rigid_mode_rank,friction_tangent_directions,ActiveSupportDirection};
 use crate::pipe_junction::{PipeStressJunctionSpec,PreparedPipeJunction,PipeJunctionResult};
 use crate::pipe_rigid_projection::{RigidProjection,PipeStressRigidBodySpec,rigid_body_load,RigidBodyWrenchReceipt,recover_rigid_body_port_wrenches};
 use crate::pipe_physical_member::{physical_member_candidate, PhysicalMemberConfig, PhysicalPathSpec};
@@ -74,6 +74,8 @@ fn default_fitting() -> PipeFittingKind {
 pub enum NonlinearPipeSupport {
     /// Rigid 6-DOF anchor (all translations and rotations fixed)
     Anchor { node_index: usize },
+    NormalConstraint { node_index:usize,direction:[f64;3],gap_m:f64,bilateral:bool,friction_mu:f64,stiffness_n_m:Option<f64> },
+    FixedDof { node_index:usize,dof:usize },
     /// Unilateral +Y resting rack shoe with optional initial gap g0 >= 0 (m) and Coulomb friction mu >= 0 in XZ
     RestY {
         node_index: usize,
@@ -709,6 +711,7 @@ fn eval_supports(
                 });
                 let _ = node_index;
             }
+            NonlinearPipeSupport::NormalConstraint{..}|NonlinearPipeSupport::FixedDof{..}=>unreachable!("Validated exact normal support cannot enter legacy penalty solver"),
             NonlinearPipeSupport::RestY { node_index, gap_m, friction_mu, stiffness_n_m } => {
                 let d0 = node_index * 6;
                 let ky = stiffness_n_m.unwrap_or(default_k);
@@ -887,9 +890,14 @@ fn validate_pipe_config(cfg: &NonlinearPipeStressConfig) -> Result<(), String> {
     }
     let mut anchors=std::collections::HashSet::new();
     let dir_ok=|d:&[f64;3]| d.iter().all(|&v| finite(v)) && norm3(*d)>1e-12;
+    let exact=cfg.support_stability_profile.as_deref()==Some("EXACT_NORMAL_REFERENCE");
+    if exact&&cfg.reference_case.is_none(){return invalid("exact normal constraint profile requires explicitly named cold reference");}
+    if exact&&cfg.supports.iter().any(|s|!matches!(s,NonlinearPipeSupport::Anchor{..}|NonlinearPipeSupport::SpringHanger{..}|NonlinearPipeSupport::NormalConstraint{..}|NonlinearPipeSupport::FixedDof{..})){return invalid("exact normal profile cannot mix legacy penalty or unqualified support laws");}
     for s in &cfg.supports {
         let (i,ok)=match s {
             NonlinearPipeSupport::Anchor{node_index} => (*node_index,anchors.insert(*node_index)),
+            NonlinearPipeSupport::NormalConstraint{node_index,direction,gap_m,bilateral,friction_mu,stiffness_n_m}=> (*node_index,exact&&dir_ok(direction)&&(norm3(*direction)-1.).abs()<1e-8&&nonneg(*gap_m)&&(!*bilateral||*gap_m==0.)&&*friction_mu==0.&&stiffness_n_m.is_none_or(pos)),
+            NonlinearPipeSupport::FixedDof{node_index,dof}=>(*node_index,exact&&*dof<6),
             NonlinearPipeSupport::RestY{node_index,gap_m,friction_mu,stiffness_n_m} => (*node_index,nonneg(*gap_m)&&nonneg(*friction_mu)&&stiffness_n_m.is_none_or(pos)),
             NonlinearPipeSupport::GuideGap{node_index,direction,gap_m,stiffness_n_m} => (*node_index,dir_ok(direction)&&nonneg(*gap_m)&&stiffness_n_m.is_none_or(pos)),
             NonlinearPipeSupport::LimitStop{node_index,direction,pos_gap_m,neg_gap_m,stiffness_n_m} => (*node_index,dir_ok(direction)&&nonneg(*pos_gap_m)&&neg_gap_m.is_none_or(nonneg)&&stiffness_n_m.is_none_or(pos)),
@@ -907,14 +915,14 @@ fn validate_pipe_config(cfg: &NonlinearPipeStressConfig) -> Result<(), String> {
       if cfg.elements.iter().any(|e|e.pressure_pa!=0.0){return invalid("junction pressure ownership not qualified");}
       for j in &cfg.junctions{PreparedPipeJunction::prepare(j,&cfg.nodes_m)?;if !ids.insert(&j.id){return invalid("duplicate junction ID");}adj[j.start_node].push(j.end_node);adj[j.end_node].push(j.start_node);}
     }
-    if cfg.support_stability_profile.as_ref().is_some_and(|s|s!="ACTIVE_RIGID_MODE_RANK"){return invalid("unrecognized support stability profile");}
+    if cfg.support_stability_profile.as_ref().is_some_and(|s|s!="ACTIVE_RIGID_MODE_RANK"&&s!="EXACT_NORMAL_REFERENCE"){return invalid("unrecognized support stability profile");}
     let mut visited=vec![false;n];
     for i in 0..n {
         if adj[i].is_empty(){return invalid("isolated node");}
         if visited[i]{continue;}
         let mut q=vec![i]; visited[i]=true; let mut k=0;
         while k<q.len(){for &j in &adj[q[k]]{if !visited[j]{visited[j]=true;q.push(j);}}k+=1;}
-        if !q.iter().any(|v| anchors.contains(v))&&cfg.support_stability_profile.as_deref()!=Some("ACTIVE_RIGID_MODE_RANK"){return invalid("unanchored component");}
+        if !q.iter().any(|v| anchors.contains(v))&&cfg.support_stability_profile.as_deref()!=Some("ACTIVE_RIGID_MODE_RANK")&&!exact{return invalid("unanchored component");}
     }
     if cfg.occasional_forces.iter().any(|f|f.node_index>=n||!f.force_n.iter().all(|&v|finite(v))) || cfg.seismic_accel_g.is_some_and(|d|!d.iter().all(|&v|finite(v))) || cfg.extra_thermal_scale_cases.as_ref().is_some_and(|v|v.iter().any(|&x|!finite(x))) {return invalid("invalid load");}
     Ok(())
@@ -922,6 +930,34 @@ fn validate_pipe_config(cfg: &NonlinearPipeStressConfig) -> Result<(), String> {
 
 /// Solves a full 3D nonlinear piping system across ASME B31.3 Sustained (SUS), Operating (OPE),
 /// Expansion Range (EXP = OPE - SUS), and Occasional (OCC) cases, plus Cold & Hot Operating Modes.
+fn solve_exact_normal_pipe_case(cfg:&NonlinearPipeStressConfig,full:&[Triplet<usize,usize,f64>],f_ext:&[f64],seed:Option<&PipeTrial>)->Result<PipeTrial,String>{
+ use crate::pipe_exact_constraints::ExactConstraintRow;
+ use crate::pipe_ideal_normal::{IdealNormalContact,solve_exact_normal_contacts};
+ let n=f_ext.len();let mut k=full.iter().filter(|t|t.row>=t.col).cloned().collect::<Vec<_>>();let mut f=f_ext.to_vec();let mut base=Vec::new();let mut contacts=Vec::new();let mut by_support=std::collections::HashMap::new();let mut contact_by_support=std::collections::HashMap::new();
+ for(i,s)in cfg.supports.iter().enumerate(){match s{
+  NonlinearPipeSupport::Anchor{node_index}|NonlinearPipeSupport::FixedDof{node_index,..}=>{let ds=match s{NonlinearPipeSupport::FixedDof{dof,..}=>vec![*dof],_=>vec![0,1,2,3,4,5]};let mut ids=Vec::new();for d in ds{ids.push((d,base.len()));base.push(ExactConstraintRow{id:format!("support:{i}:{d}"),terms:vec![(6*node_index+d,1.)],value:0.});}by_support.insert(i,ids);}
+  NonlinearPipeSupport::NormalConstraint{node_index,direction,gap_m,bilateral,stiffness_n_m,..}=>{contact_by_support.insert(i,contacts.len());contacts.push(IdealNormalContact{id:format!("support:{i}"),terms:direction.iter().enumerate().filter(|(_,v)|**v!=0.).map(|(j,v)|(6*node_index+j,*v)).collect(),gap_m:*gap_m,bilateral:*bilateral,stiffness_nm:*stiffness_n_m});}
+  NonlinearPipeSupport::SpringHanger{node_index,cold_load_n,spring_rate_n_m}=>{let d=6*node_index+1;k.push(Triplet::new(d,d,*spring_rate_n_m));f[d]+=cold_load_n;}
+  _=>return Err("Exact normal HOLD: legacy penalty support".into()),
+ }}
+ for b in &cfg.rigid_bodies{let(a,z)=(6*b.start_node,6*b.end_node);let r=[0,1,2].map(|j|cfg.nodes_m[b.end_node][j]-cfg.nodes_m[b.start_node][j]);let q=[[0.,r[2],-r[1]],[-r[2],0.,r[0]],[r[1],-r[0],0.]];for j in 0..3{let mut t=vec![(z+j,1.),(a+j,-1.)];for i in 0..3{if q[j][i]!=0.{t.push((a+i+3,-q[j][i]));}}base.push(ExactConstraintRow{id:format!("{}:u{}",b.id,j),terms:t,value:0.});base.push(ExactConstraintRow{id:format!("{}:r{}",b.id,j),terms:vec![(z+j+3,1.),(a+j+3,-1.)],value:0.});}}
+ let prior=seed.map(|s|contacts.iter().map(|c|c.bilateral||c.gap_m+c.terms.iter().map(|&(i,v)|v*s.u[i]).sum::<f64>()<=1e-10).collect::<Vec<_>>());
+ let result=solve_exact_normal_contacts(n,&k,&f,&base,&contacts,prior.as_deref())?;let u=result.linear.displacements.clone();
+ let mut rank=Vec::new();let mut rot_rank=Vec::new();for(i,s) in cfg.supports.iter().enumerate(){match s{
+ NonlinearPipeSupport::NormalConstraint{node_index,direction,bilateral,..}=>{let c=&result.contacts[contact_by_support[&i]];if c.active&&(*bilateral||c.normal_force_n>0.){rank.push((*node_index,*direction));}}
+ NonlinearPipeSupport::FixedDof{node_index,dof}=>{let d=[0,1,2].map(|j|if j==dof%3{1.}else{0.});if *dof>=3{rot_rank.push((*node_index,d));}else{rank.push((*node_index,d));}}
+ NonlinearPipeSupport::SpringHanger{node_index,spring_rate_n_m,..} if *spring_rate_n_m>0.=>rank.push((*node_index,[0.,1.,0.])),
+ _=>{}
+ }}assert_mixed_support_rigid_mode_rank(&cfg.nodes_m,&support_rigid_groups(cfg),&rank,&rot_rank,"accepted exact normal")?;
+ let mut sups=Vec::new();
+ for(i,s) in cfg.supports.iter().enumerate(){let mut rx=[0.;3];let mut mom=[0.;3];let mut lifted=false;let status=if let Some(ids)=by_support.get(&i){for &(d,j)in ids{if d<3{rx[d]=result.linear.constraint_reactions[j];}else{mom[d-3]=result.linear.constraint_reactions[j];}}if matches!(s,NonlinearPipeSupport::Anchor{..}){"ANCHORED"}else{"FIXED_DOF"}}else{match s{
+ NonlinearPipeSupport::NormalConstraint{direction,bilateral,..}=>{let c=&result.contacts[contact_by_support[&i]];rx=direction.map(|v|v*c.normal_force_n);lifted=!c.active;if c.active{if *bilateral{"BILATERAL_CLOSED"}else{"CONTACT_CLOSED"}}else{"CONTACT_OPEN"}}
+ NonlinearPipeSupport::SpringHanger{node_index,cold_load_n,spring_rate_n_m}=>{rx[1]=cold_load_n-spring_rate_n_m*u[6*node_index+1];"SPRING"}
+ _=>return Err("Exact normal HOLD: unknown support result".into()),
+ }};sups.push(SupportEval{status:status.into(),reaction_n:rx,moment_nm:mom,friction_n:0.,lifted});}
+ Ok(PipeTrial{u,converged:true,sups,k:vec![],slip:vec![[0.,0.];cfg.supports.len()],residual:result.free_residual,iterations:result.iterations})
+}
+
 pub fn solve_nonlinear_pipe_stress(
     cfg: &NonlinearPipeStressConfig,
 ) -> Result<NonlinearPipeStressResult, String> {
@@ -1018,6 +1054,7 @@ pub fn solve_nonlinear_pipe_stress(
 
     // Nonlinear Newton-Raphson solver for a given load vector
     let solve_case = |f_ext: &[f64], seed: Option<&PipeTrial>| -> Result<PipeTrial, String> {
+        if cfg.support_stability_profile.as_deref()==Some("EXACT_NORMAL_REFERENCE"){return solve_exact_normal_pipe_case(cfg,&k_full_trips,f_ext,seed);}
         let mut u = seed.map(|s| s.u.clone()).unwrap_or_else(|| vec![0.0; dof_count]);
         let committed_slip=seed.map(|s|s.slip.clone()).unwrap_or_else(||vec![[0.0;2];cfg.supports.len()]);
         let mut last_slip=committed_slip.clone();
@@ -1078,7 +1115,7 @@ pub fn solve_nonlinear_pipe_stress(
         // Fill anchor reactions from K*u - F_ext
         let u_col = Col::<f64>::from_fn(dof_count, |i| u[i]);
         let fi_col = &k_full * &u_col;
-        let support_node=|s:&NonlinearPipeSupport|match s{NonlinearPipeSupport::Anchor{node_index}|NonlinearPipeSupport::RestY{node_index,..}|NonlinearPipeSupport::GuideGap{node_index,..}|NonlinearPipeSupport::LimitStop{node_index,..}|NonlinearPipeSupport::SpringHanger{node_index,..}=>*node_index};
+        let support_node=|s:&NonlinearPipeSupport|match s{NonlinearPipeSupport::Anchor{node_index}|NonlinearPipeSupport::RestY{node_index,..}|NonlinearPipeSupport::GuideGap{node_index,..}|NonlinearPipeSupport::LimitStop{node_index,..}|NonlinearPipeSupport::SpringHanger{node_index,..}|NonlinearPipeSupport::NormalConstraint{node_index,..}|NonlinearPipeSupport::FixedDof{node_index,..}=>*node_index};
         let mut raw_reaction=(0..dof_count).map(|d|fi_col[d]-f_ext[d]).collect::<Vec<_>>();
         for (i,s) in cfg.supports.iter().enumerate(){if !matches!(s,NonlinearPipeSupport::Anchor{..}){let d=6*support_node(s);for j in 0..3{raw_reaction[d+j]-=last_evals[i].reaction_n[j];raw_reaction[d+j+3]-=last_evals[i].moment_nm[j];}}}
         let anchor_reaction=rigid.as_ref().map(|p|p.project_force(&raw_reaction)).unwrap_or(raw_reaction);
@@ -1146,7 +1183,7 @@ pub fn solve_nonlinear_pipe_stress(
         };
         for i in 0..n_nodes{add(i,[f[6*i],f[6*i+1],f[6*i+2]],[f[6*i+3],f[6*i+4],f[6*i+5]]);}
         let support_reactions:Vec<PipeCaseSupport>=state.sups.iter().enumerate().map(|(i,r)|{
-            let node_index=match &cfg.supports[i]{NonlinearPipeSupport::Anchor{node_index}|NonlinearPipeSupport::RestY{node_index,..}|NonlinearPipeSupport::GuideGap{node_index,..}|NonlinearPipeSupport::LimitStop{node_index,..}|NonlinearPipeSupport::SpringHanger{node_index,..}=>*node_index};
+            let node_index=match &cfg.supports[i]{NonlinearPipeSupport::Anchor{node_index}|NonlinearPipeSupport::RestY{node_index,..}|NonlinearPipeSupport::GuideGap{node_index,..}|NonlinearPipeSupport::LimitStop{node_index,..}|NonlinearPipeSupport::SpringHanger{node_index,..}|NonlinearPipeSupport::NormalConstraint{node_index,..}|NonlinearPipeSupport::FixedDof{node_index,..}=>*node_index};
             add(node_index,r.reaction_n,r.moment_nm);PipeCaseSupport{support_index:i,node_index,status:r.status.clone(),force_n:r.reaction_n,moment_nm:r.moment_nm}
         }).collect();
         drop(add);
@@ -1267,6 +1304,8 @@ pub fn solve_nonlinear_pipe_stress(
             NonlinearPipeSupport::GuideGap { node_index, .. } => (*node_index, "GuideGap"),
             NonlinearPipeSupport::LimitStop { node_index, .. } => (*node_index, "LimitStop"),
             NonlinearPipeSupport::SpringHanger { node_index, .. } => (*node_index, "SpringHanger"),
+            NonlinearPipeSupport::NormalConstraint { node_index,.. } => (*node_index,"ExactNormal"),
+            NonlinearPipeSupport::FixedDof{node_index,..}=>(*node_index,"FixedDof"),
         };
         if ope_sups[si].lifted { lifted_cnt += 1; }
         let d0 = nid * 6;

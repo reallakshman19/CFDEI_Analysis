@@ -19,6 +19,7 @@ export function PipeStressReviewPanel({ network, onTransfer, onSelect }: Props) 
   const [perMemberMaterial,setPerMemberMaterial]=useState(false);
   const [materialReceipts,setMaterialReceipts]=useState<Record<string,ReviewedMaterialReceipt>>({});
   const [rankProfile,setRankProfile]=useState(false);
+  const [exactNormalProfile,setExactNormalProfile]=useState(false);
   const [identitySelected,setIdentitySelected]=useState<string[]>([]),[identityPreview,setIdentityPreview]=useState<string[]|null>(null),[identityApplied,setIdentityApplied]=useState<string[]>([]);
   const [selectedCiiSupports,setSelectedCiiSupports]=useState<string[]>([]),[reviewZeroCiiGap,setReviewZeroCiiGap]=useState(false);
   const [refFormula,setRefFormula]=useState(""),[refAuthority,setRefAuthority]=useState(""),[refId,setRefId]=useState(""),[refEvidence,setRefEvidence]=useState(""),[refVerified,setRefVerified]=useState(false);
@@ -28,7 +29,7 @@ export function PipeStressReviewPanel({ network, onTransfer, onSelect }: Props) 
   const [outletSelected,setOutletSelected]=useState<string[]>([]),[outletPreview,setOutletPreview]=useState<string[]|null>(null),[outletApplied,setOutletApplied]=useState<string[]>([]),[offsetReviewed,setOffsetReviewed]=useState<string[]>([]),[neckReviewed,setNeckReviewed]=useState<string[]>([]);
   const [teeSelected,setTeeSelected]=useState<string[]>([]),[teePreview,setTeePreview]=useState<string[]|null>(null),[teeApplied,setTeeApplied]=useState<string[]>([]);
   const [selected,setSelected]=useState<string[]>([]),[preview,setPreview]=useState<string[]|null>(null),[applied,setApplied]=useState<string[]>([]);
-  useEffect(()=>{setFields({});setLiberal("");setAccepted(false);setPerMemberMaterial(false);setMaterialReceipts({});setRankProfile(false);setSelectedCiiSupports([]);setReviewZeroCiiGap(false);setIdentitySelected([]);setIdentityPreview(null);setIdentityApplied([]);setRefFormula("");setRefAuthority("");setRefId("");setRefEvidence("");setRefVerified(false);setSelectedTwoPorts([]);setZeroStrainReviewed([]);setSelected([]);setPreview(null);setApplied([]);setArcSelected([]);setArcPreview(null);setArcApplied([]);setTeeSelected([]);setTeePreview(null);setTeeApplied([]);setOutletSelected([]);setOutletPreview(null);setOutletApplied([]);setOffsetReviewed([]);setNeckReviewed([]);},[network]);
+  useEffect(()=>{setFields({});setLiberal("");setAccepted(false);setPerMemberMaterial(false);setMaterialReceipts({});setRankProfile(false);setExactNormalProfile(false);setSelectedCiiSupports([]);setReviewZeroCiiGap(false);setIdentitySelected([]);setIdentityPreview(null);setIdentityApplied([]);setRefFormula("");setRefAuthority("");setRefId("");setRefEvidence("");setRefVerified(false);setSelectedTwoPorts([]);setZeroStrainReviewed([]);setSelected([]);setPreview(null);setApplied([]);setArcSelected([]);setArcPreview(null);setArcApplied([]);setTeeSelected([]);setTeePreview(null);setTeeApplied([]);setOutletSelected([]);setOutletPreview(null);setOutletApplied([]);setOffsetReviewed([]);setNeckReviewed([]);},[network]);
   const identityOptions=useMemo(()=>projectCiiIdentities(network),[network]);
   const identityWorking=useMemo(()=>projectCiiIdentities(network,identityApplied),[network,identityApplied]);
   const identityPreviewed=identityPreview?projectCiiIdentities(network,identityPreview):null;
@@ -59,9 +60,11 @@ export function PipeStressReviewPanel({ network, onTransfer, onSelect }: Props) 
   for (const { s, nodeIndex } of records) {
     const f = s.family.toUpperCase().replace(/[_ -]/g, ""), k = s.id;
     const gapM = val(k + ":gap") / 1000, stiffnessNm = val(k + ":stiff"), direction = ["x", "y", "z"].map(a => val(k + ":" + a)) as Vec3;
-    const cii=ciiById.get(k),kind=cii?.kind??(f==="ANCHOR"?"anchor":f==="REST"?"rest_y":f==="GUIDE"?"guide_gap":f==="LINESTOP"||f==="LIMITSTOP"?"limit_stop":["SPRING","SPRINGCAN","SPRINGHANGER"].includes(f)?"spring_hanger":null);
+    const cii=ciiById.get(k),kind=cii?.kind??(f==="ANCHOR"?"anchor":f==="NORMALCONSTRAINT"?"normal_constraint":f==="FIXEDDOF"?"fixed_dof":f==="REST"?"rest_y":f==="GUIDE"?"guide_gap":f==="LINESTOP"||f==="LIMITSTOP"?"limit_stop":["SPRING","SPRINGCAN","SPRINGHANGER"].includes(f)?"spring_hanger":null);
     if(cii?.reason)continue;
     if (kind === "anchor") supportsByRecord[k] = { kind:"anchor",nodeIndex };
+    else if(kind==="normal_constraint"&&exactNormalProfile){const raw=s.sourceAttrs??{};supportsByRecord[k]={kind:"normal_constraint",nodeIndex,direction,gapM,bilateral:raw.bilateral===true,frictionMu:val(k+":mu"),stiffnessNm:fields[k+":stiff"]?.trim()?stiffnessNm:undefined};}
+    else if(kind==="fixed_dof"&&exactNormalProfile)supportsByRecord[k]={kind:"fixed_dof",nodeIndex,dof:val(k+":dof")};
     else if (kind === "rest_y") supportsByRecord[k] = {kind:"rest_y",nodeIndex,gapM,stiffnessNm,frictionMu:val(k+":mu")};
     else if (kind === "guide_gap") supportsByRecord[k] = {kind:"guide_gap",nodeIndex,gapM,direction,stiffnessNm};
     else if (kind === "limit_stop") supportsByRecord[k] = {kind:"limit_stop",nodeIndex,posGapM:gapM,negGapM:fields[k+":negative"]?.trim()?val(k+":negative")/1000:undefined,direction,stiffnessNm};
@@ -80,12 +83,13 @@ export function PipeStressReviewPanel({ network, onTransfer, onSelect }: Props) 
   const materialBySegment=perMemberMaterial?Object.fromEntries(outletWorking.network.segments.filter(seg=>!rigidIds.has(seg.id)).map(seg=>[seg.id,Object.fromEntries(materialKeys.map(([k])=>[k,val("mat:"+seg.id+":"+k)]))])) as unknown as PipeStressReviewInput["materialBySegment"]:undefined;
   const teeByProjection=Object.fromEntries(teeWorking.applied.map(p=>[p.id,{evidenceRef:fields[p.id+":evidence"]??"",stiffness:Array.from({length:6},(_,i)=>Array.from({length:6},(_,j)=>val(p.id+":K"+Math.min(i,j)+":"+Math.max(i,j))))}]));
   const outletByProjection=Object.fromEntries(outletWorking.applied.map(p=>[p.id,{evidenceRef:fields[p.id+":evidence"]??"",stiffness:Array.from({length:6},(_,i)=>Array.from({length:6},(_,j)=>val(p.id+":K"+Math.min(i,j)+":"+Math.max(i,j)))),masslessOffsetReviewed:offsetReviewed.includes(p.id),neckAnnulusReviewed:neckReviewed.includes(p.id)}])) as PipeStressReviewInput["outletByProjection"];
-  const review = { referenceCase,supportStabilityProfile:rankProfile?"ACTIVE_RIGID_MODE_RANK" as const:undefined, material, materialBySegment,reviewedMaterialBySegment:materialReceipts,rigidBySegment,taperBySegment, operatingBySegment, supportsByRecord, excludedVisualMarkerProposalIds:applied,selectedCiiIdentityProjectionIds:identityApplied,selectedArcProjectionIds:arcApplied,arcFactorsByComponent,selectedTeeProjectionIds:teeApplied,teeByProjection,selectedOutletProjectionIds:outletApplied,outletByProjection };
+  const review = { referenceCase,supportStabilityProfile:exactNormalProfile?"EXACT_NORMAL_REFERENCE" as const:rankProfile?"ACTIVE_RIGID_MODE_RANK" as const:undefined, material, materialBySegment,reviewedMaterialBySegment:materialReceipts,rigidBySegment,taperBySegment, operatingBySegment, supportsByRecord, excludedVisualMarkerProposalIds:applied,selectedCiiIdentityProjectionIds:identityApplied,selectedArcProjectionIds:arcApplied,arcFactorsByComponent,selectedTeeProjectionIds:teeApplied,teeByProjection,selectedOutletProjectionIds:outletApplied,outletByProjection };
   const result = reviewNetworkForPipeStress(network, review);
   return <section aria-label="Pipe stress source review" className="space-y-2 rounded border border-amber-700 p-2">
     <h3 className="font-semibold text-amber-200">B31.3 candidate · Review source model</h3>
     <PipeStressPriorEvidencePanel/>
-    <label className="block"><input type="checkbox" checked={rankProfile} onChange={e=>{setRankProfile(e.target.checked);setAccepted(false);}}/> Explicit active-restraint stability review (permit components without anchors only if all six rigid modes are constrained; no artificial anchor; equilibrated stiffness solve)</label>
+    <label className="block"><input type="checkbox" checked={rankProfile} onChange={e=>{setRankProfile(e.target.checked);setExactNormalProfile(false);setAccepted(false);}}/> Explicit active-restraint stability review (permit components without anchors only if all six rigid modes are constrained; no artificial anchor; equilibrated stiffness solve)</label>
+    <label className="block"><input type="checkbox" checked={exactNormalProfile} onChange={e=>{setExactNormalProfile(e.target.checked);setRankProfile(false);setAccepted(false);}}/> Exact normal cold reference profile (explicit ideal/finite normal and zero-DOF laws; friction not yet qualified)</label>
     <details><summary>Named mechanical reference case (optional)</summary>
       <p>Default remains existing SUS/OPE/OCC workflow. A reviewed W or W+H reference deliberately omits pressure, thermal, occasional and seismic actions, retains original entered source P/ΔT, and is not a code check. W excludes H preload; W+H includes reviewed hanger preload.</p>
       <label>Reference formula <select aria-label="Reference formula" value={refFormula} onChange={e=>{setRefFormula(e.target.value);setRefVerified(false);setAccepted(false);}}><option value="">Existing cases (unchanged)</option><option value="W">W</option><option value="W+H">W+H</option></select></label>
@@ -229,7 +233,7 @@ export function PipeStressReviewPanel({ network, onTransfer, onSelect }: Props) 
     <details><summary>Review explicit restraint records ({records.length})</summary>{records.map(({ s, n }, i) => {const p=ciiById.get(s.id),kind=p?.kind;return <details key={i}><summary>{s.id} · {s.family} · {n.label}</summary>
       <p>Source: {s.axis ?? "direction not supplied"} · {s.gapMm === undefined ? "gap not supplied" : s.gapMm + " mm"}</p>
       {s.family.toUpperCase() !== "ANCHOR" && <>
-        {/SPRING/i.test(s.family) ? <>{input(s.id + ":cold", "Cold load (N)")}{input(s.id + ":rate", "Spring rate (N/m)")}</> :
+        {/^FIXEDDOF$/i.test(s.family) ? <>{input(s.id+":dof","Exact source zero DOF (0=x, 1=y, 2=z, 3=rx, 4=ry, 5=rz)",String(s.sourceAttrs?.dof??""))}</> : /^NORMALCONSTRAINT$/i.test(s.family) ? <><p>Explicit source {s.sourceAttrs?.bilateral===true?"bilateral":"unilateral"} normal; blank stiffness only if source declares ideal.</p>{input(s.id+":gap","Gap (mm)")}{input(s.id+":stiff","Source finite stiffness (N/m; blank ideal)")}{input(s.id+":mu","Friction μ (zero only)")}{["x","y","z"].map(a=>input(s.id+":"+a,"Direction "+a))}</> : /SPRING/i.test(s.family) ? <>{input(s.id + ":cold", "Cold load (N)")}{input(s.id + ":rate", "Spring rate (N/m)")}</> :
           <>{input(s.id + ":gap", "Gap (mm)")}{input(s.id + ":stiff", "Stiffness (N/m)")}{(kind==="rest_y"||!kind&&/REST/i.test(s.family)) ? input(s.id + ":mu", "Friction μ") : <>{["x", "y", "z"].map(a => input(s.id + ":" + a, "Direction " + a))}{(kind==="limit_stop"||!kind&&/STOP/i.test(s.family)) && input(s.id + ":negative", "Opposite gap (mm, blank for one-way)")}</>}</>}
       </>}
     </details>;})}</details>

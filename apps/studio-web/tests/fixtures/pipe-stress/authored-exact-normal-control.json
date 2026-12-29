@@ -1,0 +1,75 @@
+{
+  "id": "exact-normal-control",
+  "name": "Exact ideal normal authored cold control",
+  "nodes": [
+    {
+      "id": "A",
+      "label": "A",
+      "positionM": [
+        0,
+        0,
+        0
+      ],
+      "kind": "anchor",
+      "supports": [
+        {
+          "id": "A1",
+          "family": "ANCHOR"
+        }
+      ]
+    },
+    {
+      "id": "B",
+      "label": "B",
+      "positionM": [
+        2,
+        0,
+        0
+      ],
+      "kind": "free",
+      "supports": [
+        {
+          "id": "N1",
+          "family": "NORMALCONSTRAINT",
+          "gapMm": 0,
+          "sourceAttrs": {
+            "normal": [
+              0,
+              1,
+              0
+            ],
+            "bilateral": false,
+            "normalStiffnessNm": null,
+            "frictionCoefficient": 0
+          }
+        },
+        {
+          "id": "Z1",
+          "family": "FIXEDDOF",
+          "sourceAttrs": {
+            "dof": 2,
+            "value": 0
+          }
+        }
+      ]
+    }
+  ],
+  "segments": [
+    {
+      "id": "P",
+      "label": "2 m ideal prop pipe",
+      "startNodeId": "A",
+      "endNodeId": "B",
+      "npsLabel": "8",
+      "schedule": "40",
+      "outerDiameterMm": 219.1,
+      "wallThicknessMm": 8.18,
+      "fluidPhase": "gas",
+      "fluidDensityKgM3": 0,
+      "fluidVelocityMs": 0,
+      "speedOfSoundMs": 420,
+      "operatingPressurePa": 0,
+      "supportClass": "medium"
+    }
+  ]
+}

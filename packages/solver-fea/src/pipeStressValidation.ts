@@ -18,7 +18,7 @@ export function validatePipeStressSpec(s: NonlinearPipeStressSpec): void {
     const ids=new Set(s.elements.map(e=>e.id));if(Object.keys(s.materialByElement).some(id=>!ids.has(id)))fail("material references unknown member.");
     for(const el of s.elements){const m=s.materialByElement[el.id];if(!m||!pos(m.youngsModulusPa)||!nonneg(m.poissonsRatio)||m.poissonsRatio>=.5||!pos(m.metalDensityKgM3)||!n(m.thermalAlphaPerK)||!pos(m.allowableScPa)||!pos(m.allowableShPa))fail("missing/invalid per-member material: "+el.id);}
   }
-  if(s.supportStabilityProfile!==undefined&&s.supportStabilityProfile!=="ACTIVE_RIGID_MODE_RANK")fail("unrecognized support stability profile");
+  if(s.supportStabilityProfile!==undefined&&s.supportStabilityProfile!=="ACTIVE_RIGID_MODE_RANK"&&s.supportStabilityProfile!=="EXACT_NORMAL_REFERENCE")fail("unrecognized support stability profile");
   if(s.referenceCase){
     if(!validPipeStressReferenceCase(s.referenceCase))fail("incomplete named reference case authority.");
     if(s.elements.some(e=>e.pressurePa!==0||e.deltaTempC!==0)||s.occasionalForces?.length||s.extraThermalScaleCases?.length||s.seismicAccelG?.some(x=>x!==0)||s.referenceCase.formula==="W"&&s.supports.some(q=>q.kind==="spring_hanger"&&q.coldLoadN!==0))fail("named W/W+H reference inputs must match verified formula: pressure, thermal, occasional and seismic omitted; W excludes H preload.");
@@ -43,10 +43,14 @@ export function validatePipeStressSpec(s: NonlinearPipeStressSpec): void {
       !nonneg(e.corrosionAllowanceMm ?? 0) || (e.corrosionAllowanceMm ?? 0) >= e.wallThicknessMm ||
       !nonneg(e.pressurePa) || !n(e.deltaTempC) || !nonneg(e.fluidDensityKgM3) || !nonneg(e.insulationMassKgM ?? 0)) fail("invalid member properties: " + e.id);
   }
-  const anchors = new Set<number>();
+  const anchors = new Set<number>(),exact=s.supportStabilityProfile==="EXACT_NORMAL_REFERENCE";
+  if(exact&&!s.referenceCase)fail("exact normal constraint profile requires explicitly named cold reference");
+  if(exact&&s.supports.some(q=>!["anchor","spring_hanger","normal_constraint","fixed_dof"].includes(q.kind)))fail("exact normal profile cannot mix legacy penalty or unqualified support laws");
   for (const q of s.supports) {
     if (!idx(q.nodeIndex)) fail("invalid support node index.");
     if (q.kind === "anchor") { if (anchors.has(q.nodeIndex)) fail("duplicate anchor."); anchors.add(q.nodeIndex); continue; }
+    if(q.kind==="fixed_dof"){if(!exact||!Number.isInteger(q.dof)||q.dof<0||q.dof>5)fail("invalid exact zero DOF constraint");continue;}
+    if(q.kind==="normal_constraint"){if(!exact||!v3(q.direction)||Math.abs(Math.hypot(...q.direction)-1)>1e-8||!nonneg(q.gapM)||typeof q.bilateral!=="boolean"||q.bilateral&&q.gapM!==0||q.frictionMu!==0||q.stiffnessNm!==undefined&&!pos(q.stiffnessNm))fail("invalid or unqualified exact normal support (friction currently withheld)");continue;}
     if (q.kind === "spring_hanger") { if (!nonneg(q.coldLoadN) || !nonneg(q.springRateNm)) fail("invalid spring preload/rate."); continue; }
     if (q.stiffnessNm !== undefined && !pos(q.stiffnessNm)) fail("invalid restraint stiffness.");
     if (q.kind === "rest_y") { if (!nonneg(q.gapM) || !nonneg(q.frictionMu)) fail("invalid rest gap/friction."); continue; }
@@ -75,7 +79,7 @@ export function validatePipeStressSpec(s: NonlinearPipeStressSpec): void {
     if (seen.has(i)) continue;
     const group = [i]; seen.add(i);
     for (let j = 0; j < group.length; j++) for (const k of adjacency[group[j]]) if (!seen.has(k)) { seen.add(k); group.push(k); }
-    if (!group.some(k => anchors.has(k))&&s.supportStabilityProfile!=="ACTIVE_RIGID_MODE_RANK") fail("unanchored connected component " + i);
+    if (!group.some(k => anchors.has(k))&&s.supportStabilityProfile!=="ACTIVE_RIGID_MODE_RANK"&&!exact) fail("unanchored connected component " + i);
   }
   for (const f of s.occasionalForces ?? []) if (!idx(f.nodeIndex) || !v3(f.forceN)) fail("invalid occasional load.");
   if (s.seismicAccelG && !v3(s.seismicAccelG)) fail("invalid seismic acceleration.");

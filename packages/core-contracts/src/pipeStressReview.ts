@@ -20,7 +20,7 @@ export type ReviewedPipeOperating = Pick<PipeStressElementSpec, "pressurePa" | "
 export interface PipeStressReviewInput {
   material: ReviewedPipeMaterial;
   referenceCase?:PipeStressReferenceCase;
-  supportStabilityProfile?:"ACTIVE_RIGID_MODE_RANK";
+  supportStabilityProfile?:"ACTIVE_RIGID_MODE_RANK"|"EXACT_NORMAL_REFERENCE";
   operatingBySegment: Record<string, ReviewedPipeOperating>;
   /** Exact source restraint ID. A record's law is reviewed individually, never by node type. */
   supportsByRecord: Record<string, NonlinearPipeSupportSpec>;
@@ -60,7 +60,8 @@ export function reviewNetworkForPipeStress(network: PipingNetworkSpec, review?: 
   const teeProjection=projectReviewedTees(arcProjection.network,review?.selectedTeeProjectionIds);
   const outletProjection=projectReviewedOutlets(teeProjection.network,review?.selectedOutletProjectionIds);
   network=outletProjection.network;
-  const allowRank=review?.supportStabilityProfile==="ACTIVE_RIGID_MODE_RANK";
+  const exactNormal=review?.supportStabilityProfile==="EXACT_NORMAL_REFERENCE";
+  const allowRank=review?.supportStabilityProfile==="ACTIVE_RIGID_MODE_RANK"||exactNormal;
   const hasGraphicAnchor=network.uxmlMeta?.diagnostics?.some(d=>d.code==="STRUCTURAL_GRAPHIC_ANCHOR");
   // The importer’s documented graphical fallback is not an engineering restraint.
   // Explicitly selected rank-based support review removes only that source-labelled
@@ -225,7 +226,9 @@ export function reviewNetworkForPipeStress(network: PipingNetworkSpec, review?: 
     const seg=network.segments.find(s=>s.id===id),ev=network.structuralSource?.operatingEvidence[seg?.sourceBinding?.componentId??""],m=materialMap?.[id];
     if(!referenceCase||!seg||rigidSegs.has(id)||!ev||!materialIdentityMatches(ev,v)||v.code!=="3"||v.sourceRevision!==MATERIAL_SOURCE_REVISION||!number(v.temperatureC)||!v.evidenceRef?.trim()||!m||!v.properties||!Object.keys(m).every(k=>m[k as keyof PipeStressMaterialSpec]===v.properties[k as keyof PipeStressMaterialSpec]))add("MEMBER_MATERIAL_RECEIPT","segment",id,"Source library receipt is stale, mismatched, or outside an explicitly named cold reference.");
   }
-  const spec = issues.length === 0 && m ? { name: network.name, reviewedSource: { networkId: network.id, nodeIds: network.nodes.map(n => n.id), supportRecordIds, excludedVisualMarkerIds: projection.excludedIds, reviewedArcProjectionIds:arcProjection.applied.map(p=>p.id),reviewedTeeProjectionIds:teeProjection.applied.map(p=>p.id),reviewedOutletProjectionIds:outletProjection.applied.map(p=>p.id),reviewedCiiIdentityProjectionIds:identityProjection.applied.map(p=>p.id),reviewedCiiSectionProjectionIds:identityProjection.appliedSections.map(p=>p.id),reviewedMaterialBySegment:review?.reviewedMaterialBySegment,excludedGraphicAnchorId:graphicFallbackId,...(referenceCase?{originalOperatingBySegment,originalSpringPreloadByRecord}:{}) }, referenceCase,supportStabilityProfile:allowRank?"ACTIVE_RIGID_MODE_RANK" as const:undefined,nodesM, elements, rigidBodies,junctions, supports, occasionalForces: [], materialByElement:materialMap, ...m, numModes: 4 } : null;
+  if(exactNormal&&(!referenceCase||supports.some(q=>!["anchor","spring_hanger","normal_constraint","fixed_dof"].includes(q.kind))))add("EXACT_NORMAL_REFERENCE","model",network.id,"Exact normal reference requires named cold case and only explicit exact normal/zero-DOF, anchor or spring laws.");
+  if(!exactNormal&&supports.some(q=>q.kind==="normal_constraint"||q.kind==="fixed_dof"))add("EXACT_NORMAL_REFERENCE","model",network.id,"Explicit exact normal reference profile required.");
+  const spec = issues.length === 0 && m ? { name: network.name, reviewedSource: { networkId: network.id, nodeIds: network.nodes.map(n => n.id), supportRecordIds, excludedVisualMarkerIds: projection.excludedIds, reviewedArcProjectionIds:arcProjection.applied.map(p=>p.id),reviewedTeeProjectionIds:teeProjection.applied.map(p=>p.id),reviewedOutletProjectionIds:outletProjection.applied.map(p=>p.id),reviewedCiiIdentityProjectionIds:identityProjection.applied.map(p=>p.id),reviewedCiiSectionProjectionIds:identityProjection.appliedSections.map(p=>p.id),reviewedMaterialBySegment:review?.reviewedMaterialBySegment,excludedGraphicAnchorId:graphicFallbackId,...(referenceCase?{originalOperatingBySegment,originalSpringPreloadByRecord}:{}) }, referenceCase,supportStabilityProfile:allowRank?review?.supportStabilityProfile:undefined,nodesM, elements, rigidBodies,junctions, supports, occasionalForces: [], materialByElement:materialMap, ...m, numModes: 4 } : null;
   return { issues, spec, nodeIds: network.nodes.map(n => n.id), supportRecordIds };
 }
 
@@ -273,6 +276,9 @@ function validReviewedLaw(record: PipingSupportRecordSpec, law: NonlinearPipeSup
     return false;
   };
   if (law.kind === "anchor") return f === "ANCHOR";
+  if (law.kind==="fixed_dof")return f==="FIXEDDOF"&&number(raw.dof)&&raw.dof===law.dof&&Number.isInteger(law.dof)&&law.dof>=0&&law.dof<=5&&raw.value===0;
+  if (law.kind==="normal_constraint")return f==="NORMALCONSTRAINT"&&vec(raw.normal)&&vec(law.direction)&&Math.hypot(...raw.normal.map((x,i)=>x-law.direction[i]))<1e-8&&Math.abs(Math.hypot(...law.direction)-1)<1e-8&&typeof raw.bilateral==="boolean"&&raw.bilateral===law.bilateral&&nonnegative(law.gapM)&&record.gapMm!==undefined&&sameGap(law.gapM)&&(!law.bilateral||law.gapM===0)&&raw.frictionCoefficient===0&&law.frictionMu===0&&(raw.normalStiffnessNm===null?law.stiffnessNm===undefined:positive(raw.normalStiffnessNm)&&positive(law.stiffnessNm)&&approx(law.stiffnessNm,raw.normalStiffnessNm));
+
   if (law.kind === "rest_y") return f === "REST" && (!axis || axis === "Y") && sign !== "-" && sameGap(law.gapM) && raw.unilateral !== false && sameMu(law.frictionMu) && nonnegative(law.gapM) && nonnegative(law.frictionMu) && sameK(law.stiffnessNm);
   if (law.kind === "guide_gap") return (f==="GUIDE"||cii&&raw.unilateral===false&&["REST","RESTRAINT"].includes(f)) && (!sign||raw.unilateral===false) && sameGap(law.gapM) && vec(law.direction) && aligned(law.direction) && localDirectionOk(law.direction) && sourceDirectionOk(law.direction,false) && raw.unilateral!==true && sameMu(0) && Math.hypot(...law.direction)>0 && nonnegative(law.gapM) && sameK(law.stiffnessNm);
   if (law.kind === "limit_stop") return (["LINESTOP","LIMITSTOP"].includes(f)||cii&&f==="RESTRAINT") && (!sign||cii) && sameGap(law.posGapM) && vec(law.direction) && aligned(law.direction) && localDirectionOk(law.direction) && sourceDirectionOk(law.direction,raw.unilateral===true) && sameMu(0) && (raw.unilateral===false?law.negGapM!==undefined&&sameGap(law.negGapM):raw.unilateral===true?law.negGapM===undefined:true) && Math.hypot(...law.direction)>0 && nonnegative(law.posGapM) && (law.negGapM===undefined||nonnegative(law.negGapM)) && sameK(law.stiffnessNm);

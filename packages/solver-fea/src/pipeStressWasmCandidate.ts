@@ -26,6 +26,8 @@ export async function solvePipeStressWasmCandidate(spec: NonlinearPipeStressSpec
       })),
       supports: spec.supports.map((s) =>
         s.kind === "anchor" ? { kind: "anchor", node_index: s.nodeIndex }
+        : s.kind === "normal_constraint"?{kind:"normal_constraint",node_index:s.nodeIndex,direction:s.direction,gap_m:s.gapM,bilateral:s.bilateral,friction_mu:s.frictionMu,stiffness_n_m:s.stiffnessNm??null}
+        : s.kind === "fixed_dof"?{kind:"fixed_dof",node_index:s.nodeIndex,dof:s.dof}
         : s.kind === "rest_y" ? { kind: "rest_y", node_index: s.nodeIndex, gap_m: s.gapM, friction_mu: s.frictionMu, stiffness_n_m: s.stiffnessNm ?? null }
         : s.kind === "guide_gap" ? { kind: "guide_gap", node_index: s.nodeIndex, direction: s.direction, gap_m: s.gapM, stiffness_n_m: s.stiffnessNm ?? null }
         : s.kind === "limit_stop" ? { kind: "limit_stop", node_index: s.nodeIndex, direction: s.direction, pos_gap_m: s.posGapM, neg_gap_m: s.negGapM ?? null, stiffness_n_m: s.stiffnessNm ?? null }

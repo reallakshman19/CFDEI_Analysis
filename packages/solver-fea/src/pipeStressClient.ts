@@ -26,6 +26,7 @@ import {
   toGlobal12Ts,
   toLocal12Ts,
 } from "./pipeStressMath";
+import { solvePipeExactNormalCase } from "./pipeStressExactNormalCase";
 import { solvePipeStressWasmCandidate } from "./pipeStressWasmCandidate";
 
 const G_ACCEL = 9.80665;
@@ -164,6 +165,7 @@ export function solveNonlinearPipeStressTs(spec: NonlinearPipeStressSpec): Nonli
   const defaultK = Math.max(1e8, Math.min(1e11, (diagSum / Math.max(1, dofCount)) * 20));
 
   const solveCase = (fExt: Float64Array, seed?: { u: Float64Array; slip: Slip2[] }) => {
+    if(spec.supportStabilityProfile==="EXACT_NORMAL_REFERENCE")return solvePipeExactNormalCase(spec,KBase,fExt,seed);
     const u = seed ? new Float64Array(seed.u) : new Float64Array(dofCount);
     const committedSlip: Slip2[] = seed?.slip.map(s=>[...s]) ?? spec.supports.map(()=>[0,0]);
     let lastSlip=committedSlip.map(s=>[...s] as Slip2), residual=Infinity, iterations=0;
@@ -243,6 +245,7 @@ export function solveNonlinearPipeStressTs(spec: NonlinearPipeStressSpec): Nonli
           }
           return { status: "STOP_OPEN", rx: [0, 0, 0] as Vec3, mom: [0, 0, 0] as Vec3, fric: 0, lifted: false };
         }
+        if(sup.kind!=="spring_hanger")throw Error("Exact support requires exact normal reference path");
         const d0 = sup.nodeIndex * 6;
         if(sup.springRateNm>0)supportRank(sup.nodeIndex,[0,1,0],true);
         const fy = sup.coldLoadN - sup.springRateNm * u[d0 + 1];

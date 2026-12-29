@@ -39,6 +39,8 @@ export interface PipeStressElementSpec {
 
 export type NonlinearPipeSupportSpec =
   | { kind: "anchor"; nodeIndex: number }
+  | { kind:"normal_constraint"; nodeIndex:number; direction:Vec3;gapM:number;bilateral:boolean;frictionMu:number;stiffnessNm?:number }
+  | { kind:"fixed_dof"; nodeIndex:number;dof:number }
   | { kind: "rest_y"; nodeIndex: number; gapM: number; frictionMu: number; stiffnessNm?: number }
   | { kind: "guide_gap"; nodeIndex: number; direction: Vec3; gapM: number; stiffnessNm?: number }
   | { kind: "limit_stop"; nodeIndex: number; direction: Vec3; posGapM: number; negGapM?: number; stiffnessNm?: number }
@@ -60,7 +62,7 @@ export interface PipeStressJunctionSpec {id:string;startNode:number;endNode:numb
 export interface PipeStressJunctionResult {id:string;relativeLocalDof:number[];localWrench:number[];energyNm:number;evidenceRef:string;}
 export interface NonlinearPipeStressSpec {
   referenceCase?:PipeStressReferenceCase;
-  supportStabilityProfile?:"ACTIVE_RIGID_MODE_RANK";
+  supportStabilityProfile?:"ACTIVE_RIGID_MODE_RANK"|"EXACT_NORMAL_REFERENCE";
   junctions?:PipeStressJunctionSpec[];
   rigidBodies?:PipeStressRigidBodySpec[];
   name?: string;
