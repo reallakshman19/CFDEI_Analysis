@@ -132,8 +132,30 @@ export interface PipeSpanModalResult {
 }
 
 export interface FluidDynamicsPort {
+  solveElbowPlugMomentum?(spec:ElbowPlugMomentumSpec):ElbowPlugMomentumResult;
   solveAcousticTmm(spec: AcousticTmmSpec): AcousticTmmResult;
   solveWaterHammerMoc(spec: WaterHammerMocSpec): WaterHammerMocResult;
   solveModalTransient(spec: ModalTransientSpec): ModalTransientResult;
   evaluatePipeSpanModal(spec: PipeSpanModalSpec): PipeSpanModalResult;
+}
+
+export type HorizontalTangent="+X"|"-X"|"+Z"|"-Z";
+export interface ElbowPlugMomentumSpec {
+  sourceId:string;
+  innerDiameterMm:number;
+  centerlineRadiusM:number;
+  liquidDensityKgM3:number;
+  gasDensityKgM3:number;
+  plugVelocityMs:number;
+  plugLengthM:number;
+  inletTangent:HorizontalTangent;
+  outletTangent:HorizontalTangent;
+  sampleCount:number;
+}
+export interface ElbowPlugMomentumResult {
+  method:"PRESCRIBED_NO_SLIP_PLUG_MOMENTUM";
+  source:ElbowPlugMomentumSpec;
+  status:"HOLD_TOTAL_FORCE_AND_STRUCTURAL_TRANSFER";
+  bendLengthM:number;
+  samples:{timeS:number;liquidArcLengthM:number;momentumForceN:[number,number,number];excessOverGasN:[number,number,number]}[];
 }

@@ -1,3 +1,4 @@
+import {ElbowPlugMomentumPanel} from "./ElbowPlugMomentumPanel";
 import type {
   AcousticElementSpec,
   FluidDynamicsPort,
@@ -14,7 +15,7 @@ export interface FluidDynamicsModalProps {
 }
 
 export function FluidDynamicsModal({ open, fluidEngine, onClose }: FluidDynamicsModalProps) {
-  const [tab, setTab] = useState<"tmm" | "moc" | "beam">("tmm");
+  const [tab, setTab] = useState<"tmm" | "moc" | "beam" | "plug">("tmm");
 
   // Tab 1: 1D Acoustic Pulsation TMM (API 618 / BPF / Dead-Leg)
   const [tmmLenM, setTmmLenM] = useState(12.0);
@@ -114,12 +115,14 @@ export function FluidDynamicsModal({ open, fluidEngine, onClose }: FluidDynamics
               <button type="button" onClick={() => setTab("beam")} className={`rounded px-2.5 py-0.5 ${tab === "beam" ? "bg-emerald-600 text-white" : "text-slate-400"}`}>
                 Pipe Beam Modal
               </button>
+              <button type="button" onClick={()=>setTab("plug")} className="rounded px-2.5 py-0.5">Slug / phase source</button>
             </div>
           </div>
           <button type="button" onClick={onClose} className="rounded bg-slate-800 px-2.5 py-1 text-slate-300 hover:bg-slate-700">Close</button>
         </div>
 
         <div className="grid grid-cols-1 gap-4 overflow-y-auto p-4 text-xs md:grid-cols-12">
+          {tab === "plug" && <ElbowPlugMomentumPanel engine={fluidEngine}/>}
           {tab === "tmm" && (
             <>
               <div className="space-y-2 md:col-span-5">
@@ -229,8 +232,8 @@ export function FluidDynamicsModal({ open, fluidEngine, onClose }: FluidDynamics
                       <div>Critical 2L/a: <span className="text-amber-300">{mocCoupled.moc.criticalTime2LaS.toFixed(3)} s</span></div>
                       <div>Peak Surge P: <span className="text-rose-300">{(mocCoupled.moc.peakPressurePa / 1e5).toFixed(2)} bar</span></div>
                       <div>Peak Axial Thrust: <span className="text-amber-300">{(mocCoupled.moc.peakThrustN / 1e3).toFixed(1)} kN</span></div>
-                      <div>Newmark DAF: <span className="text-emerald-300">{mocCoupled.transient.dynamicAmplificationFactor.toFixed(2)}×</span></div>
-                      <div>Peak Pipe Disp: <span className="text-sky-300">{(mocCoupled.transient.peakDisplacementM * 1000).toFixed(2)} mm</span></div>
+                      <div className="col-span-2 text-amber-300">Legacy demonstration uses assumed modal mass/stress scale; not a reviewed structural model.</div><div>Illustrative modal DAF: <span className="text-emerald-300">{mocCoupled.transient.dynamicAmplificationFactor.toFixed(2)}×</span></div>
+                      <div>Illustrative pipe disp: <span className="text-sky-300">{(mocCoupled.transient.peakDisplacementM * 1000).toFixed(2)} mm</span></div>
                     </div>
                   </>
                 )}

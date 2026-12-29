@@ -1,3 +1,4 @@
+import {ReviewableFatiguePanel} from "./ReviewableFatiguePanel";
 import {LocalAppendageFePanel} from "./LocalAppendageFePanel";
 import type {
   Bs7608WeldClass,
@@ -71,7 +72,7 @@ function FrfSvgPlot({
 }
 
 export function SbcThermowellModal({ open, dynamicsEngine, onClose, onBuild3dModel }: SbcThermowellModalProps) {
-  const [tab, setTab] = useState<"sbc" | "thermowell">("sbc");
+  const [tab, setTab] = useState<"sbc" | "thermowell" | "fatigue">("sbc");
 
   const [sbcIn, setSbcIn] = useState<SbcHarmonicInput>({
     branchOdMm: 60.3,
@@ -120,13 +121,15 @@ export function SbcThermowellModal({ open, dynamicsEngine, onClose, onBuild3dMod
               <button type="button" onClick={() => setTab("thermowell")} className={`rounded px-2.5 py-0.5 ${tab === "thermowell" ? "bg-emerald-600 text-white" : "text-slate-400"}`}>
                 Thermowell (ASME PTC 19.3 TW)
               </button>
+              <button type="button" onClick={()=>setTab("fatigue")} className={`rounded px-2.5 py-0.5 ${tab==="fatigue"?"bg-sky-600 text-white":"text-slate-400"}`}>Signed fatigue history</button>
             </div>
           </div>
           <button type="button" onClick={onClose} className="rounded bg-slate-800 px-2.5 py-1 text-slate-300 hover:bg-slate-700">Close</button>
         </div>
 
         <div className="grid grid-cols-1 gap-4 overflow-y-auto p-4 text-xs md:grid-cols-12">
-          <LocalAppendageFePanel engine={dynamicsEngine}/>
+          {tab!=="fatigue"&&<LocalAppendageFePanel engine={dynamicsEngine}/>}
+          {tab==="fatigue"&&<ReviewableFatiguePanel engine={dynamicsEngine}/>}
           {tab === "sbc" ? (
             <>
               <div className="space-y-2 md:col-span-5">
@@ -195,7 +198,7 @@ export function SbcThermowellModal({ open, dynamicsEngine, onClose, onBuild3dMod
                 )}
               </div>
             </>
-          ) : (
+          ) : tab==="thermowell" ? (
             <>
               <div className="space-y-2 md:col-span-5">
                 <div className="text-[11px] font-semibold uppercase tracking-wider text-emerald-400">ASME PTC 19.3 TW Geometry &amp; Flow</div>
@@ -252,7 +255,7 @@ export function SbcThermowellModal({ open, dynamicsEngine, onClose, onBuild3dMod
                 )}
               </div>
             </>
-          )}
+          ) : null}
         </div>
       </div>
     </div>

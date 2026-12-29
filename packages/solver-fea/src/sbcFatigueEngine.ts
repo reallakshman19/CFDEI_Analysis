@@ -1,3 +1,5 @@
+import {evaluateReviewableFatigue} from "./reviewableFatigue";
+import type {ReviewableFatigueSpec} from "@g3d/core-contracts";
 import {solveLocalAppendageFe} from "./localAppendageFe";
 import type {LocalAppendageFeSpec} from "@g3d/core-contracts";
 import type {
@@ -211,6 +213,7 @@ export function evaluateSbcHarmonicTs(input: SbcHarmonicInput): SbcHarmonicOutpu
 }
 
 export class DynamicsCheckEngine implements DynamicsCheckPort {
+  evaluateReviewableFatigue(spec:ReviewableFatigueSpec){return evaluateReviewableFatigue(spec);}
   solveLocalAppendageFe(spec:LocalAppendageFeSpec) {return solveLocalAppendageFe(spec);}
   evaluateSbcHarmonic(input: SbcHarmonicInput): SbcHarmonicOutput {
     return evaluateSbcHarmonicTs(input);

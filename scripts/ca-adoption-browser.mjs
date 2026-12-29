@@ -141,7 +141,33 @@ try{
  evidence.appendageFe=appReceipt;await shot("local-appendage-wet-fe");
  await appendage.getByRole("button",{name:"Load synthetic uniform benchmark"}).click();await appendage.getByRole("button",{name:"Solve reviewed appendage FE"}).click();await appendage.getByText("COMPUTED_NOT_QUALIFIED",{exact:true}).waitFor();
  await appendage.getByLabel("Signed uniform force (N/m)",{exact:true}).fill("-100");await appendage.getByText(/Result stale/).waitFor();
+
+ await appModal.getByRole("button",{name:"Signed fatigue history",exact:true}).click();
+ const fatigue=appModal.getByRole("region",{name:"Reviewed signed fatigue history"});
+ await fatigue.getByRole("button",{name:"Load hand-check fatigue benchmark"}).click();
+ await fatigue.getByRole("button",{name:"Count cycles and calculate damage"}).click();await fatigue.getByRole("alert").waitFor();
+ await fatigue.getByRole("checkbox",{name:/Reviewed: same hotspot/}).check();
+ await fatigue.getByRole("button",{name:"Count cycles and calculate damage"}).click();await fatigue.getByText("COMPUTED_NOT_QUALIFIED",{exact:true}).waitFor();
+ const fatigueEv=page.waitForEvent("download");await fatigue.getByRole("link",{name:"Download fatigue receipt"}).click();const fatigueDownload=await fatigueEv;
+ const fatigueReceipt=JSON.parse(await readFile(await fatigueDownload.path(),"utf8"));
+ assert(Math.abs(fatigueReceipt.totalDamage-0.0002064)<1e-12);assert.equal(fatigueReceipt.blockResults[0].cycles,20);assert.equal(fatigueReceipt.blockResults[1].cycles,10);
+ evidence.reviewableFatigue=fatigueReceipt;await shot("reviewed-signed-fatigue-history");
+ await fatigue.getByLabel("Repetitions 1",{exact:true}).fill("11");await fatigue.getByText(/Result stale/).waitFor();
  await appModal.getByRole("button",{name:"Close",exact:true}).click();
+
+ await page.getByRole("button",{name:"Surge / TMM",exact:true}).click();
+ const fluid=page.getByRole("dialog",{name:/M3 Pulsation/});await fluid.waitFor();
+ await fluid.getByRole("button",{name:"Slug / phase source",exact:true}).click();
+ const plug=fluid.getByRole("region",{name:"Prescribed elbow plug momentum"});
+ await plug.getByRole("button",{name:"Load synthetic plug benchmark"}).click();
+ await plug.getByRole("button",{name:"Compute plug momentum history"}).click();
+ await plug.getByText("HOLD_TOTAL_FORCE_AND_STRUCTURAL_TRANSFER",{exact:true}).waitFor();
+ const plugEv=page.waitForEvent("download");await plug.getByRole("link",{name:"Download plug source receipt"}).click();const plugDownload=await plugEv;
+ const plugReceipt=JSON.parse(await readFile(await plugDownload.path(),"utf8"));
+ assert(Math.abs(Math.max(...plugReceipt.samples.map(s=>s.momentumForceN[0]))-1000*Math.PI*.05**2*4)<1e-8);
+ evidence.elbowPlugMomentum=plugReceipt;await shot("prescribed-plug-momentum-source");
+ await plug.getByLabel("Plug length (m)",{exact:true}).fill("0.5");await plug.getByText(/Result stale/).waitFor();
+ await fluid.getByRole("button",{name:"Close",exact:true}).click();
  evidence.workers=workers;assert.equal(errors.length,0,errors);
 }catch(err){
  evidence.error=String(err);evidence.visibleText=(await page.locator("body").innerText()).slice(-30000);await shot("adopt-held");throw err;
