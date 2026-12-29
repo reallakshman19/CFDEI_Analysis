@@ -4,6 +4,7 @@ use faer::sparse::{SparseColMat, Triplet};
 use faer::{Col, Mat, Side};
 use serde::{Deserialize, Serialize};
 use std::f64::consts::PI;
+use crate::pipe_junction::{PipeStressJunctionSpec,PreparedPipeJunction,PipeJunctionResult};
 use crate::pipe_rigid_projection::{RigidProjection,PipeStressRigidBodySpec,rigid_body_load,RigidBodyWrenchReceipt,recover_rigid_body_port_wrenches};
 use crate::pipe_physical_member::{physical_member_candidate, PhysicalMemberConfig, PhysicalPathSpec};
 
@@ -113,6 +114,7 @@ pub struct OccasionalNodalForce {
 pub struct PipeStressMaterialSpec {pub youngs_modulus_pa:f64,pub poissons_ratio:f64,pub metal_density_kg_m3:f64,pub thermal_alpha_per_k:f64,pub allowable_sc_pa:f64,pub allowable_sh_pa:f64}
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct NonlinearPipeStressConfig {
+    #[serde(default)]pub junctions:Vec<PipeStressJunctionSpec>,
     #[serde(default)]pub rigid_bodies:Vec<PipeStressRigidBodySpec>,
     #[serde(default)]pub material_by_element:Option<std::collections::HashMap<String,PipeStressMaterialSpec>>,
     /// 3D coordinates [[x, y, z], ...] (m), with +Y vertical up
@@ -208,7 +210,7 @@ pub struct PipeCaseMember {pub element_id:String,pub local_end_forces:[f64;12]}
 #[derive(Debug, Clone, Serialize)]
 pub struct PipeCaseEquilibrium {pub force_n:[f64;3],pub moment_nm:[f64;3],pub force_relative:f64,pub moment_relative:f64}
 #[derive(Debug, Clone, Serialize)]
-pub struct PipeCaseResult {pub case_id:String,pub rigid_body_port_loads:Vec<RigidBodyWrenchReceipt>,pub node_dofs:Vec<[f64;6]>,pub support_reactions:Vec<PipeCaseSupport>,pub member_end_forces:Vec<PipeCaseMember>,pub equilibrium:PipeCaseEquilibrium}
+pub struct PipeCaseResult {pub case_id:String,pub junction_results:Vec<PipeJunctionResult>,pub rigid_body_port_loads:Vec<RigidBodyWrenchReceipt>,pub node_dofs:Vec<[f64;6]>,pub support_reactions:Vec<PipeCaseSupport>,pub member_end_forces:Vec<PipeCaseMember>,pub equilibrium:PipeCaseEquilibrium}
 #[derive(Debug, Clone, Serialize)]
 pub struct NonlinearPipeStressResult {
     pub modal_status: Option<String>,
@@ -886,6 +888,10 @@ fn validate_pipe_config(cfg: &NonlinearPipeStressConfig) -> Result<(), String> {
       RigidProjection::build(&cfg.nodes_m,&cfg.rigid_bodies,&anchors.iter().copied().collect::<Vec<_>>())?;
       for b in &cfg.rigid_bodies{if !ids.insert(&b.id){return invalid("duplicate rigid body ID");}adj[b.start_node].push(b.end_node);adj[b.end_node].push(b.start_node);}
     }
+    if !cfg.junctions.is_empty(){
+      if cfg.elements.iter().any(|e|e.pressure_pa!=0.0){return invalid("junction pressure ownership not qualified");}
+      for j in &cfg.junctions{PreparedPipeJunction::prepare(j,&cfg.nodes_m)?;if !ids.insert(&j.id){return invalid("duplicate junction ID");}adj[j.start_node].push(j.end_node);adj[j.end_node].push(j.start_node);}
+    }
     let mut visited=vec![false;n];
     for i in 0..n {
         if adj[i].is_empty(){return invalid("isolated node");}
@@ -961,6 +967,8 @@ pub fn solve_nonlinear_pipe_stress(
         }
     }
 
+    let joints=cfg.junctions.iter().map(|j|PreparedPipeJunction::prepare(j,&cfg.nodes_m)).collect::<Result<Vec<_>,_>>()?;
+    for j in &joints{for p in 0..12{for q in 0..12{let ri=j.dofs[p];let cj=j.dofs[q];let kv=j.kg[p][q];if kv.abs()>1e-24{k_full_trips.push(Triplet::new(ri,cj,kv));if ri==cj{diag_sum+=kv;}if !fixed_mask[ri]&&!fixed_mask[cj]&&ri>=cj{k_lower_base.push(Triplet::new(ri,cj,kv));}}}}}
     for b in &cfg.rigid_bodies{
       let (f,m)=rigid_body_load(b,&cfg.nodes_m,[0.0,-G_ACCEL,0.0]);let d=6*b.start_node;
       for j in 0..3{f_sus[d+j]+=f[j];f_ope[d+j]+=f[j];f_sus[d+j+3]+=m[j];f_ope[d+j+3]+=m[j];}
@@ -1081,7 +1089,7 @@ pub fn solve_nonlinear_pipe_stress(
 
     // Extract Cold (SUS) and Hot Operating (OPE) active-support natural frequencies!
     let n_modes = cfg.num_modes.unwrap_or(4);
-    let modal_held=rigid.is_some()||elems.iter().any(|p|p.physical_arc.is_some()||p.taper.is_some());
+    let modal_held=rigid.is_some()||!joints.is_empty()||elems.iter().any(|p|p.physical_arc.is_some()||p.taper.is_some());
     let cold_modes_hz=if modal_held{vec![]}else{extract_linearized_modes(dof_count,&fixed_mask,&k_lower_base,&k_sup_cold,&m_lower_base,n_modes)};
     let hot_operating_modes_hz=if modal_held{vec![]}else{extract_linearized_modes(dof_count,&fixed_mask,&k_lower_base,&k_sup_hot,&m_lower_base,n_modes)};
 
@@ -1128,7 +1136,7 @@ pub fn solve_nonlinear_pipe_stress(
           for q in &support_reactions{let d=6*q.node_index;for j in 0..3{raw[d+j]-=q.force_n[j];raw[d+j+3]-=q.moment_nm[j];}}
           recover_rigid_body_port_wrenches(&cfg.nodes_m,&cfg.rigid_bodies,&raw)?
         }else{vec![]};
-        Ok(PipeCaseResult{case_id:case_id.into(),rigid_body_port_loads,node_dofs,support_reactions,member_end_forces,equilibrium:PipeCaseEquilibrium{force_n:force,moment_nm:moment,force_relative,moment_relative}})
+        Ok(PipeCaseResult{case_id:case_id.into(),junction_results:joints.iter().map(|j|j.recover(&state.u)).collect(),rigid_body_port_loads,node_dofs,support_reactions,member_end_forces,equilibrium:PipeCaseEquilibrium{force_n:force,moment_nm:moment,force_relative,moment_relative}})
     };
     let mut case_results=vec![case_result("SUS",&sus,&f_sus,0.0)?,case_result("OPE",&ope,&f_ope,1.0)?,case_result("OCC",&occ,&f_occ,0.0)?];
     for (sc,ex,f) in &extra_ope_sols{case_results.push(case_result(&format!("THERMAL_{sc}"),ex,f,*sc)?);}

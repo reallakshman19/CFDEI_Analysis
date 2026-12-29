@@ -1,3 +1,4 @@
+import { preparePipeJunction } from "./pipeStressJunction";
 import { createRigidProjection } from "./pipeStressRigidProjection";
 import type { NonlinearPipeStressSpec } from "@g3d/core-contracts";
 const n = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
@@ -54,6 +55,13 @@ export function validatePipeStressSpec(s: NonlinearPipeStressSpec): void {
       ids.add(b.id);adjacency[b.startNode].push(b.endNode);adjacency[b.endNode].push(b.startNode);
     }
     createRigidProjection(s.nodesM,s.rigidBodies,[...anchors]);
+  }
+  if(s.junctions?.length){
+    if(s.elements.some(e=>e.pressurePa!==0))fail("junction pressure ownership not qualified.");
+    for(const j of s.junctions){
+      if(!j.id||ids.has(j.id)||!idx(j.startNode)||!idx(j.endNode)||j.startNode===j.endNode||!v3(j.axis)||!v3(j.planeNormal)||!j.evidenceRef?.trim())fail("invalid/unreviewed junction.");
+      ids.add(j.id);preparePipeJunction(j,s.nodesM);adjacency[j.startNode].push(j.endNode);adjacency[j.endNode].push(j.startNode);
+    }
   }
   const seen = new Set<number>();
   for (let i = 0; i < adjacency.length; i++) {

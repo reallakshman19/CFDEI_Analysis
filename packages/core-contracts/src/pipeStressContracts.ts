@@ -53,11 +53,15 @@ export interface PipeStressMaterialSpec {
 }
 /** Reviewed two-port rigid link; zero thermal strain is an explicit physical assumption, not inferred from its class. */
 export interface PipeStressRigidBodySpec {id:string;startNode:number;endNode:number;massKg:number;cogM:Vec3;zeroThermalStrainReviewed:true;evidenceRef?:string;}
+/** Explicit dimensioned local stiffness for coincident physical connection ports, in N/m and Nm/rad. */
+export interface PipeStressJunctionSpec {id:string;startNode:number;endNode:number;axis:Vec3;planeNormal:Vec3;stiffness:number[][];evidenceRef:string;}
+export interface PipeStressJunctionResult {id:string;relativeLocalDof:number[];localWrench:number[];energyNm:number;evidenceRef:string;}
 export interface NonlinearPipeStressSpec {
+  junctions?:PipeStressJunctionSpec[];
   rigidBodies?:PipeStressRigidBodySpec[];
   name?: string;
   materialByElement?: Record<string,PipeStressMaterialSpec>;
-  reviewedSource?: { networkId: string; nodeIds: string[]; supportRecordIds: string[]; excludedVisualMarkerIds?: string[]; reviewedArcProjectionIds?:string[] };
+  reviewedSource?: { networkId: string; nodeIds: string[]; supportRecordIds: string[]; excludedVisualMarkerIds?: string[]; reviewedArcProjectionIds?:string[]; reviewedTeeProjectionIds?:string[] };
   nodesM: Vec3[];
   elements: PipeStressElementSpec[];
   supports: NonlinearPipeSupportSpec[];
@@ -125,6 +129,7 @@ export interface PipeStressRigidPortWrench {forceN:Vec3;momentNm:Vec3;}
 export interface PipeStressRigidBodyWrenchReceipt {bodyId:string;startNode:number;endNode:number;massKg:number;cogM:Vec3;start:PipeStressRigidPortWrench;end:PipeStressRigidPortWrench;gravity:PipeStressRigidPortWrench;forceRelative:number;momentRelative:number;}
 export interface PipeStressCaseResult {
   rigidBodyPortLoads?:PipeStressRigidBodyWrenchReceipt[];
+  junctionResults?:PipeStressJunctionResult[];
   caseId: string;
   nodeDofs: number[][]; // translations in m; rotations in rad
   supportReactions: Array<{ supportIndex: number; nodeIndex: number; status: string; forceN: Vec3; momentNm: Vec3 }>;

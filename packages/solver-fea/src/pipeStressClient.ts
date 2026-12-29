@@ -8,6 +8,7 @@ import type {
   PipeSupportReactionResult,
   Vec3,
 } from "@g3d/core-contracts";
+import { preparePipeJunction } from "./pipeStressJunction";
 import { createRigidProjection,rigidExpand,rigidProjectForce,rigidProjectDense,rigidBodyLoad,recoverRigidBodyPortWrenches } from "./pipeStressRigidProjection";
 import { preparePhysicalTaper,physicalTaperSections } from "./pipeStressPhysicalTaper";
 import { preparePhysicalArc, physicalArcSectionWrenches } from "./pipeStressPhysicalArc";
@@ -133,6 +134,8 @@ export function solveNonlinearPipeStressTs(spec: NonlinearPipeStressSpec): Nonli
       }
     }
   }
+  const joints=(spec.junctions??[]).map(j=>preparePipeJunction(j,spec.nodesM));
+  for(const j of joints)for(let p=0;p<12;p++)for(let q=0;q<12;q++)KBase[j.dofs[p]*dofCount+j.dofs[q]]+=j.kg[p*12+q];
   for(const b of spec.rigidBodies??[]){
     const w=rigidBodyLoad(b,spec.nodesM,[0,-G_ACCEL,0]);
     for(let j=0;j<3;j++){fSus[6*b.startNode+j]+=w.forceN[j];fOpe[6*b.startNode+j]+=w.forceN[j];fSus[6*b.startNode+j+3]+=w.momentNm[j];fOpe[6*b.startNode+j+3]+=w.momentNm[j];}
@@ -288,7 +291,7 @@ export function solveNonlinearPipeStressTs(spec: NonlinearPipeStressSpec): Nonli
     return { sc, u: sol.u, sol, f };
   });
   const nModes = spec.numModes ?? 4;
-  const modalHeld=!!rigid||prepared.some(p=>p.physical!==null);
+  const modalHeld=!!rigid||joints.length>0||prepared.some(p=>p.physical!==null);
   const coldModesHz = modalHeld?[]:extractLowestPipeModesTs(dofCount, fixedMask, sus.Kt, MBase, nModes);
   const hotOperatingModesHz = modalHeld?[]:extractLowestPipeModesTs(dofCount, fixedMask, ope.Kt, MBase, nModes);
 
@@ -324,7 +327,7 @@ export function solveNonlinearPipeStressTs(spec: NonlinearPipeStressSpec): Nonli
       supportReactions.forEach(q=>{for(let j=0;j<3;j++){raw[6*q.nodeIndex+j]-=q.forceN[j];raw[6*q.nodeIndex+j+3]-=q.momentNm[j];}});
       return recoverRigidBodyPortWrenches(spec.nodesM,spec.rigidBodies!,raw);
     })():[];
-    return {caseId,rigidBodyPortLoads,nodeDofs:spec.nodesM.map((_,i)=>Array.from(state.u.slice(i*6,i*6+6))),supportReactions,
+    return {caseId,rigidBodyPortLoads,junctionResults:joints.map(j=>j.recover(state.u)),nodeDofs:spec.nodesM.map((_,i)=>Array.from(state.u.slice(i*6,i*6+6))),supportReactions,
       memberEndForces:prepared.map(pe=>{const v=elemLocalF(pe,state.u,false,true);for(let k=0;k<12;k++)v[k]-=thermalScale*pe.fThermLoc[k];return {elementId:pe.el.id,localEndForces:Array.from(v)};}),
       equilibrium:{forceN,momentNm,forceRelative,momentRelative}};
   };

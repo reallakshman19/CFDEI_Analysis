@@ -1,5 +1,6 @@
-import type { NonlinearPipeStressSpec, NonlinearPipeSupportSpec, PipeStressElementSpec, PipeStressPhysicalArc, PipeStressMaterialSpec,PipeStressRigidBodySpec,PipeStressPhysicalTaper } from "./pipeStressContracts";
+import type { NonlinearPipeStressSpec, NonlinearPipeSupportSpec, PipeStressElementSpec, PipeStressPhysicalArc, PipeStressMaterialSpec,PipeStressRigidBodySpec,PipeStressPhysicalTaper,PipeStressJunctionSpec } from "./pipeStressContracts";
 import type { Vec3 } from "./math3d";
+import { projectReviewedTees } from "./pipeStressTeeProjection";
 import { reviewTwoPortFittings } from "./pipeStressTwoPortReview";
 import { projectReviewedArcs } from "./pipeStressArcProjection";
 import { projectReviewedVisualMarkers } from "./pipeStressTopologyReview";
@@ -18,6 +19,8 @@ export interface PipeStressReviewInput {
   supportsByRecord: Record<string, NonlinearPipeSupportSpec>;
   excludedVisualMarkerProposalIds?: string[];
   selectedArcProjectionIds?:string[];
+  selectedTeeProjectionIds?:string[];
+  teeByProjection?:Record<string,Pick<PipeStressJunctionSpec,"stiffness"|"evidenceRef">>;
   materialBySegment?:Record<string,PipeStressMaterialSpec>;
   rigidBySegment?:Record<string,Pick<PipeStressRigidBodySpec,"massKg"|"cogM"|"zeroThermalStrainReviewed"> & {evidenceRef:string}>;
   taperBySegment?:Record<string,{sifInPlane:number;sifOutOfPlane:number;reviewed:true}>;
@@ -42,11 +45,13 @@ export function reviewNetworkForPipeStress(network: PipingNetworkSpec, review?: 
   const original=network;
   const projection=projectReviewedVisualMarkers(original,review?.excludedVisualMarkerProposalIds);
   const arcProjection=projectReviewedArcs(projection.network,review?.selectedArcProjectionIds);
-  network=arcProjection.network;
+  const teeProjection=projectReviewedTees(arcProjection.network,review?.selectedTeeProjectionIds);
+  network=teeProjection.network;
   const originalIndex=new Map(original.nodes.map((n,i)=>[n.id,i]));
   const issues: PipeStressReviewIssue[] = [];
   const add = (code: string, entity: PipeStressReviewIssue["entity"], id: string, message: string) => issues.push({ code, entity, id, message });
   for(const id of projection.rejectedIds) add("STALE_PROJECTION","model",id,"Selected topology proposal is no longer eligible; no exclusions applied.");
+  for(const id of teeProjection.rejectedIds)add("STALE_TEE_PROJECTION","model",id,"Selected tee is no longer exact source geometry.");
   for(const id of arcProjection.rejectedIds) add("STALE_ARC_PROJECTION","model",id,"Selected arc is no longer eligible; no arc projection applied.");
   for (const d of network.uxmlMeta?.diagnostics ?? []) if ((d.code.startsWith("STRUCTURAL_") || ["DANGLING_PORT", "UNRESOLVED_SUPPORT", "VISUAL_CORNER_ONLY"].includes(d.code))&&!(d.code==="VISUAL_CORNER_ONLY"&&arcProjection.applied.some(a=>a.geometry.componentId===d.recordId)))
     add("SOURCE_TOPOLOGY", "model", d.recordId ?? network.id, d.message);
@@ -103,6 +108,16 @@ export function reviewNetworkForPipeStress(network: PipingNetworkSpec, review?: 
       elements.push({ id: seg.id, startNode, endNode, fittingKind: physicalArc?"welding_elbow":physicalTaper?"reducer":"straight", physicalArc,physicalTaper, outerDiameterMm: memberOd, wallThicknessMm: memberWall, ...op });
     }
   }
+  const junctions:PipeStressJunctionSpec[]=[];
+  for(const p of teeProjection.applied){
+    const a=idx.get(p.centerNodeId),b=idx.get(p.branchCenterNodeId),reviewed=review?.teeByProjection?.[p.id];
+    if(a===undefined||b===undefined||!reviewed||!reviewed.evidenceRef?.trim()||!validJunctionMatrix(reviewed.stiffness))add("TEE_JUNCTION_REVIEW","model",p.id,"Review exact source six-DOF local stiffness matrix and evidence; no inferred joint law.");
+    else if(p.sourcePressurePa!==undefined&&p.sourcePressurePa!==0)add("TEE_PRESSURE","model",p.id,"Original source pressure is nonzero; junction pressure ownership remains HOLD.");
+    else if(elements.some(e=>e.pressurePa!==0))add("TEE_PRESSURE","model",p.id,"Junction pressure ownership not qualified in a nonzero pressure case.");
+    else junctions.push({id:p.id,startNode:a,endNode:b,axis:p.axis,planeNormal:p.planeNormal,...reviewed});
+    if(a!==undefined&&b!==undefined){adjacency[a].push(b);adjacency[b].push(a);}
+  }
+  for(const id of Object.keys(review?.teeByProjection??{}))if(!teeProjection.applied.some(p=>p.id===id))add("TEE_JUNCTION_REVIEW","model",id,"Junction input is not bound to a selected exact source tee.");
   const supportRecordIds: string[] = [], supports: NonlinearPipeSupportSpec[] = [];
   const recordIds = new Set<string>(), anchorIndices = new Set<number>();
   network.nodes.forEach((n, nodeIndex) => {
@@ -151,10 +166,17 @@ export function reviewNetworkForPipeStress(network: PipingNetworkSpec, review?: 
   if (!m || !positive(m.youngsModulusPa) || !number(m.poissonsRatio) || m.poissonsRatio < 0 || m.poissonsRatio >= 0.5 ||
       !positive(m.metalDensityKgM3) || !number(m.thermalAlphaPerK) || !positive(m.allowableScPa) || !positive(m.allowableShPa) ||
       !positive(m.cyclicFactorF) || typeof m.useLiberalAllowable !== "boolean") add("MATERIAL_REVIEW", "model", network.id, "Review uniform material, allowables, cyclic factor and liberal allowable basis explicitly.");
-  const spec = issues.length === 0 && m ? { name: network.name, reviewedSource: { networkId: network.id, nodeIds: network.nodes.map(n => n.id), supportRecordIds, excludedVisualMarkerIds: projection.excludedIds, reviewedArcProjectionIds:arcProjection.applied.map(p=>p.id) }, nodesM, elements, rigidBodies, supports, occasionalForces: [], materialByElement:materialMap, ...m, numModes: 4 } : null;
+  const spec = issues.length === 0 && m ? { name: network.name, reviewedSource: { networkId: network.id, nodeIds: network.nodes.map(n => n.id), supportRecordIds, excludedVisualMarkerIds: projection.excludedIds, reviewedArcProjectionIds:arcProjection.applied.map(p=>p.id),reviewedTeeProjectionIds:teeProjection.applied.map(p=>p.id) }, nodesM, elements, rigidBodies,junctions, supports, occasionalForces: [], materialByElement:materialMap, ...m, numModes: 4 } : null;
   return { issues, spec, nodeIds: network.nodes.map(n => n.id), supportRecordIds };
 }
 
+function validJunctionMatrix(k:number[][]|undefined):boolean{
+ if(!Array.isArray(k)||k.length!==6||!k.every(r=>Array.isArray(r)&&r.length===6&&r.every(number))||k.some((r,i)=>r[i]<0))return false;
+ const d=k.map((r,i)=>Math.sqrt(r[i])||1),a=k.map((r,i)=>r.map((v,j)=>v/d[i]/d[j]));
+ for(let i=0;i<6;i++)for(let j=0;j<6;j++)if(Math.abs(a[i][j]-a[j][i])>1e-10)return false;
+ for(let i=0;i<6;i++){const p=a[i][i];if(p< -1e-10)return false;if(p<=1e-12){if(a[i].slice(i+1).some(v=>Math.abs(v)>1e-10))return false;continue;}for(let j=i+1;j<6;j++)for(let l=i+1;l<6;l++)a[j][l]-=a[j][i]*a[l][i]/p;}
+ return true;
+}
 function validReviewedLaw(record: PipingSupportRecordSpec, law: NonlinearPipeSupportSpec, network:PipingNetworkSpec, nodeId:string): boolean {
   const f = record.family.toUpperCase().replace(/[_ -]/g, "");
   const axis = record.axis?.replace(/^[+-]/, "").toUpperCase();
