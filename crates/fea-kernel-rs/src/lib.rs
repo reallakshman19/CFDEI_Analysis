@@ -23,6 +23,7 @@ pub mod plasticity;
 pub mod post;
 pub mod psd;
 pub mod shell_mitc4;
+pub mod shell_inertia;
 pub mod tee_shell_mesh;
 pub mod solver;
 pub mod stress;
