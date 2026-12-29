@@ -1,3 +1,5 @@
+import {solveReviewedPointForcePsd} from "./reviewedPointForcePsd";
+import type {ReviewedPointForcePsdInput} from "@g3d/core-contracts";
 import type {CoherentHarmonicInput,CoherentHarmonicReceipt,NonlinearPipeStressSpec,CoherentSurgeInput,CoherentSurgeReceipt} from "@g3d/core-contracts";
 import {PipeStressClient} from "./pipeStressClient";
 import {deriveReviewedClosedCapHarmonicForces,solveAcousticPhasorAtFrequencyTs} from "./acousticCapCandidate";
@@ -7,6 +9,7 @@ import {solveSurgeAxialTransientCandidate} from "./surgeAxialTransientCandidate"
 import {SurgeNetworkClient} from "./surgeNetworkClient";
 /** Composition adapter: preserve existing solver, expose separate bounded dynamic candidate. */
 export class CoherentPipeStressClient extends PipeStressClient {
+ solveReviewedPointForcePsd(spec:NonlinearPipeStressSpec,input:ReviewedPointForcePsdInput){return solveReviewedPointForcePsd(spec,input);}
  solveCoherentHarmonicCandidate(spec:NonlinearPipeStressSpec,input:CoherentHarmonicInput):CoherentHarmonicReceipt {
   const {settings}=input;
   if(input.kind==="mechanical")return {load:input.load,settings,result:solveStraightPipeHarmonicCandidate(spec,input.load,settings)};

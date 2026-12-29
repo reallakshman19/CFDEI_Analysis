@@ -67,3 +67,4 @@ export {solveStraightPipeHarmonicCandidate,type StraightPipeHarmonicLoad,type St
 export {createSurgePressureHistoryReceipt,solveSurgePressureHistoryTs,deriveClosedCapSurgeHistory,type SurgePressureHistoryReceipt,type SurgeClosedCapReview} from "./surgeClosedCapCandidate";
 export {CoherentPipeStressClient} from "./coherentPipeStressClient";
 export {solveSurgeAxialTransientCandidate,type SurgeAxialTransientSettings} from "./surgeAxialTransientCandidate";
+export {solveReviewedPointForcePsd} from "./reviewedPointForcePsd";

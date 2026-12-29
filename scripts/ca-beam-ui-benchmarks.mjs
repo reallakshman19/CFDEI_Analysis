@@ -87,6 +87,9 @@ async function runCase(fixed,fluidDensity=0){
   const mech=await getReceipt(),omega=2*Math.PI*2,E=200e9,A=Math.PI*(ro*ro-ri*ri),mass=massPerM,k=(omega*omega*mass/(E*I))**.25,z=k*L;
   const bend=(Math.cosh(z)*Math.sin(z)-Math.sinh(z)*Math.cos(z))/(E*I*k**3*(1+Math.cosh(z)*Math.cos(z))),ka=omega*Math.sqrt(7850/E),axial=Math.tan(ka*L)/(E*A*ka);
   assert(Math.abs(mech.result.tipRealM[0]-1000*axial)/Math.abs(1000*axial)<.01);assert(Math.abs(mech.result.tipRealM[1]-200*bend)/Math.abs(200*bend)<.01);assert(Math.abs(mech.result.tipImagM[2]-100*bend)/Math.abs(100*bend)<.01);
+  const C=Math.cosh(z),S=Math.sinh(z),co=Math.cos(z),si=Math.sin(z),rootGain=2*ro/(I*k*((S-si)-(C+co)**2/(S+si)));
+  assert(Math.abs(mech.result.rootBendingSurfaceStressRealPa[1]/(200*rootGain)-1)<.005);
+  assert(Math.abs(mech.result.rootAxialStressPa.re/(1000/(A*Math.cos(ka*L)))-1)<.005);
   await shot("CA-EI05-mechanical-harmonic");
   await harmonic.getByLabel("Harmonic excitation",{exact:true}).selectOption("closed_cap");
   assert.equal(await harmonic.getByRole("region",{name:"Harmonic result receipt"}).count(),0);
@@ -100,6 +103,16 @@ async function runCase(fixed,fluidDensity=0){
   await harmonic.getByLabel("Sound speed (m/s)",{exact:true}).fill("1390");assert.equal(await harmonic.getByRole("region",{name:"Harmonic result receipt"}).count(),0);
   evidence.harmonicReceipts={mech:{actual:mech.result,reference:[1000*axial,200*bend,100*bend]},cap:{actual:cap.result,referenceForce:[refR,refI],referenceTip:[refR*axial2,refI*axial2]},staleInvalidated:true};
   await writeFile(resolve(out,"ca-ei-coherent-harmonic-receipts.json"),JSON.stringify({mech,cap},null,2));
+  await dialog.getByText("Coherent force PSD → nominal root stress · bounded beam FEA",{exact:true}).click();
+  const stressPsd=dialog.getByRole("region",{name:"Reviewed point-force stress spectrum"});
+  await stressPsd.getByRole("button",{name:"Stage synthetic reviewed point-force PSD"}).click();
+  await stressPsd.getByRole("checkbox",{name:/Reviewed exact source point/}).check();
+  await stressPsd.getByRole("button",{name:"Solve coherent point-force stress PSD"}).click();
+  await stressPsd.getByRole("region",{name:"Point-force root stress receipt"}).waitFor();
+  const psdEv=page.waitForEvent("download");await stressPsd.getByRole("link",{name:"Download point-force stress receipt"}).click();const psd=JSON.parse(await readFile(await (await psdEv).path(),"utf8"));
+  assert(Math.abs(psd.result.rootStressRmsMpa/4.888747336309816-1)<.005);assert(psd.result.maximumEquationResidual<1e-9);
+  evidence.pointForceRootPsd={actualStressRmsMpa:psd.result.rootStressRmsMpa,referenceStressRmsMpa:4.888747336309816};await writeFile(resolve(out,"ca-ei-point-force-root-psd.json"),JSON.stringify(psd,null,2));await shot("CA-EI02-coherent-force-stress-psd");
+  await stressPsd.getByLabel("PSD beam elements",{exact:true}).fill("8");assert.equal(await stressPsd.getByRole("region",{name:"Point-force root stress receipt"}).count(),0);
   await dialog.getByText("Coherent surge response · bounded axial transient FEA",{exact:true}).click();
   const surge=dialog.getByRole("region",{name:"Coherent surge response"});
   await surge.getByRole("button",{name:"Stage CA-EI06 example inputs"}).click();await surge.getByRole("checkbox",{name:/I reviewed the physical closed cap/}).check();

@@ -14,6 +14,11 @@ describe("CA-EI05 bounded coherent 3D straight beam harmonic response",()=>{
   for(const fluid of [0,1000])for(const f of [1,2,5,15]){
    const result=solveStraightPipeHarmonicCandidate(spec([1,0,0],fluid),{nodeId:"free",frequencyHz:f,peakForceRealN:[1000,200,0],peakForceImagN:[0,0,100],evidenceRef:"analytic independent coherent loads"},settings);
    const a=1000*exactAxial(f),b=200*exactBending(f,fluid),c=100*exactBending(f,fluid);
+   const k=((2*Math.PI*f)**2*(metal*A+fluid*Af)/(E*I))**.25,z=k*L,C=Math.cosh(z),S=Math.sinh(z),co=Math.cos(z),si=Math.sin(z);
+   const stressGain=2*ro/(I*k*((S-si)-(C+co)**2/(S+si)));
+   expect(err(result.rootAxialStressPa.re,1000/(A*Math.cos(2*Math.PI*f*Math.sqrt(metal/E)*L)))).toBeLessThan(.005);
+   expect(err(result.rootBendingSurfaceStressRealPa[1],200*stressGain)).toBeLessThan(.005);
+   expect(err(result.rootBendingSurfaceStressImagPa[2],100*stressGain)).toBeLessThan(.005);
    expect(err(result.tipRealM[0],a)).toBeLessThan(.01);expect(err(result.tipRealM[1],b)).toBeLessThan(.01);expect(err(result.tipImagM[2],c)).toBeLessThan(.01);expect(Math.abs(result.tipRealM[2])).toBeLessThan(1e-12);expect(result.equationResidual).toBeLessThan(1e-9);
    const max=Math.max(Math.hypot(a,b),Math.abs(c));expect(err(result.tipPeakMagnitudeM,max)).toBeLessThan(.01);
    receipts.push({fluid,f,ref:[a,b,c],actualReal:result.tipRealM,actualImag:result.tipImagM,residual:result.equationResidual});
