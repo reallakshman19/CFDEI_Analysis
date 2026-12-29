@@ -1,0 +1,365 @@
+{
+  "id": "OUT-CONTROL",
+  "name": "fabricated exact radial outlet",
+  "nodes": [
+    {
+      "id": "A",
+      "label": "A",
+      "positionM": [
+        0,
+        0,
+        0
+      ],
+      "kind": "anchor",
+      "sourceAnchorIds": [
+        "H:a"
+      ],
+      "supports": [
+        {
+          "id": "anchor-A",
+          "family": "ANCHOR"
+        }
+      ]
+    },
+    {
+      "id": "H",
+      "label": "H",
+      "positionM": [
+        1,
+        0,
+        0
+      ],
+      "kind": "tee",
+      "sourceAnchorIds": [],
+      "weldType": "weldolet"
+    },
+    {
+      "id": "B",
+      "label": "B",
+      "positionM": [
+        2,
+        0,
+        0
+      ],
+      "kind": "free",
+      "sourceAnchorIds": [
+        "H:b"
+      ]
+    },
+    {
+      "id": "R",
+      "label": "R",
+      "positionM": [
+        1,
+        0.1,
+        0
+      ],
+      "kind": "tee",
+      "sourceAnchorIds": [
+        "O:a"
+      ]
+    },
+    {
+      "id": "F",
+      "label": "F",
+      "positionM": [
+        1,
+        0.15,
+        0
+      ],
+      "kind": "tee",
+      "sourceAnchorIds": [
+        "O:b",
+        "P:a"
+      ]
+    },
+    {
+      "id": "T",
+      "label": "T",
+      "positionM": [
+        1,
+        1.15,
+        0
+      ],
+      "kind": "free",
+      "sourceAnchorIds": [
+        "P:b"
+      ]
+    }
+  ],
+  "segments": [
+    {
+      "npsLabel": "8",
+      "schedule": "40",
+      "outerDiameterMm": 200,
+      "wallThicknessMm": 10,
+      "fluidPhase": "gas",
+      "fluidDensityKgM3": 0,
+      "fluidVelocityMs": 0,
+      "speedOfSoundMs": 420,
+      "operatingPressurePa": 0,
+      "supportClass": "medium",
+      "id": "H1",
+      "label": "H1",
+      "startNodeId": "A",
+      "endNodeId": "H",
+      "sourceBinding": {
+        "componentId": "H",
+        "segmentId": "H:SEG",
+        "startAnchorId": "H:a",
+        "endAnchorId": "H:b",
+        "startStationMm": 0,
+        "endStationMm": 1000
+      },
+      "componentClass": "PIPE"
+    },
+    {
+      "npsLabel": "8",
+      "schedule": "40",
+      "outerDiameterMm": 200,
+      "wallThicknessMm": 10,
+      "fluidPhase": "gas",
+      "fluidDensityKgM3": 0,
+      "fluidVelocityMs": 0,
+      "speedOfSoundMs": 420,
+      "operatingPressurePa": 0,
+      "supportClass": "medium",
+      "id": "H2",
+      "label": "H2",
+      "startNodeId": "H",
+      "endNodeId": "B",
+      "sourceBinding": {
+        "componentId": "H",
+        "segmentId": "H:SEG",
+        "startAnchorId": "H:a",
+        "endAnchorId": "H:b",
+        "startStationMm": 1000,
+        "endStationMm": 2000
+      },
+      "componentClass": "PIPE"
+    },
+    {
+      "npsLabel": "8",
+      "schedule": "40",
+      "outerDiameterMm": 80,
+      "wallThicknessMm": 8,
+      "fluidPhase": "gas",
+      "fluidDensityKgM3": 0,
+      "fluidVelocityMs": 0,
+      "speedOfSoundMs": 420,
+      "operatingPressurePa": 0,
+      "supportClass": "medium",
+      "id": "O1",
+      "label": "O1",
+      "startNodeId": "R",
+      "endNodeId": "F",
+      "sourceBinding": {
+        "componentId": "O",
+        "segmentId": "O:SEG",
+        "startAnchorId": "O:a",
+        "endAnchorId": "O:b",
+        "startStationMm": 0,
+        "endStationMm": 50
+      },
+      "componentClass": "OLET"
+    },
+    {
+      "npsLabel": "8",
+      "schedule": "40",
+      "outerDiameterMm": 80,
+      "wallThicknessMm": 8,
+      "fluidPhase": "gas",
+      "fluidDensityKgM3": 0,
+      "fluidVelocityMs": 0,
+      "speedOfSoundMs": 420,
+      "operatingPressurePa": 0,
+      "supportClass": "medium",
+      "id": "P1",
+      "label": "P1",
+      "startNodeId": "F",
+      "endNodeId": "T",
+      "sourceBinding": {
+        "componentId": "P",
+        "segmentId": "P:SEG",
+        "startAnchorId": "P:a",
+        "endAnchorId": "P:b",
+        "startStationMm": 0,
+        "endStationMm": 1000
+      },
+      "componentClass": "PIPE"
+    }
+  ],
+  "structuralSource": {
+    "version": "uxml-structural-source/1",
+    "units": {
+      "coordinates": "MM"
+    },
+    "axes": {
+      "version": "1",
+      "storedUp": "+Y",
+      "storedUnit": "mm"
+    },
+    "components": [
+      {
+        "id": "H",
+        "type": "PIPE",
+        "anchorIds": [
+          "H:a",
+          "H:b"
+        ],
+        "derived": {
+          "engineeringGeometry": {
+            "odMm": 200,
+            "wallThicknessMm": 10
+          }
+        }
+      },
+      {
+        "id": "O",
+        "type": "OLET",
+        "anchorIds": [
+          "O:a",
+          "O:b"
+        ],
+        "derived": {
+          "engineeringGeometry": {
+            "odMm": 80,
+            "wallThicknessMm": 8,
+            "equipmentJoint": {
+              "shellRadiusMm": 100
+            }
+          },
+          "engineeringOutletHost": {
+            "version": 1,
+            "kind": "MIDSPAN_RADIAL_OUTLET",
+            "confidence": "EXPLICIT_ENGINEERING",
+            "hostComponentId": "H",
+            "hostSegmentId": "H:SEG",
+            "hostStartAnchorId": "H:a",
+            "hostEndAnchorId": "H:b",
+            "stationMm": 1000,
+            "fraction": 0.5,
+            "centerlinePointMm": {
+              "x": 1000,
+              "y": 0,
+              "z": 0
+            },
+            "outletComponentId": "O",
+            "rootAnchorId": "O:a",
+            "outletFaceAnchorId": "O:b"
+          }
+        }
+      },
+      {
+        "id": "P",
+        "type": "PIPE",
+        "anchorIds": [
+          "P:a",
+          "P:b"
+        ],
+        "derived": {
+          "engineeringGeometry": {
+            "odMm": 80,
+            "wallThicknessMm": 8
+          }
+        }
+      }
+    ],
+    "anchors": [
+      {
+        "id": "H:a",
+        "componentId": "H",
+        "role": "EP1",
+        "point": {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        }
+      },
+      {
+        "id": "H:b",
+        "componentId": "H",
+        "role": "EP2",
+        "point": {
+          "x": 2000,
+          "y": 0,
+          "z": 0
+        }
+      },
+      {
+        "id": "O:a",
+        "componentId": "O",
+        "role": "EP1",
+        "point": {
+          "x": 1000,
+          "y": 100,
+          "z": 0
+        }
+      },
+      {
+        "id": "O:b",
+        "componentId": "O",
+        "role": "EP2",
+        "point": {
+          "x": 1000,
+          "y": 150,
+          "z": 0
+        }
+      },
+      {
+        "id": "P:a",
+        "componentId": "P",
+        "role": "EP1",
+        "point": {
+          "x": 1000,
+          "y": 150,
+          "z": 0
+        }
+      },
+      {
+        "id": "P:b",
+        "componentId": "P",
+        "role": "EP2",
+        "point": {
+          "x": 1000,
+          "y": 1150,
+          "z": 0
+        }
+      }
+    ],
+    "ports": [
+      {
+        "id": "Oa",
+        "componentId": "O",
+        "anchorId": "O:a",
+        "role": "OLET_HEADER_TAP",
+        "connectsTo": "ENDPOINT"
+      },
+      {
+        "id": "Ob",
+        "componentId": "O",
+        "anchorId": "O:b",
+        "role": "OLET_BRANCH_OUT",
+        "connectsTo": "Pa"
+      },
+      {
+        "id": "Pa",
+        "componentId": "P",
+        "anchorId": "P:a",
+        "role": "PIPE_END_1",
+        "connectsTo": "Ob"
+      }
+    ],
+    "segments": [],
+    "supports": [],
+    "topologyHints": [],
+    "lossContract": [],
+    "operatingEvidence": {
+      "O": {
+        "componentId": "O",
+        "componentKind": "OLET",
+        "pressure1Pa": 0
+      }
+    }
+  }
+}
