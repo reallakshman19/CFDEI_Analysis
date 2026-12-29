@@ -164,7 +164,7 @@ export function solveNonlinearPipeStressTs(spec: NonlinearPipeStressSpec): Nonli
   for (let i = 0; i < dofCount; i += 1) diagSum += KBase[i * dofCount + i];
   const defaultK = Math.max(1e8, Math.min(1e11, (diagSum / Math.max(1, dofCount)) * 20));
 
-  const solveCase = (fExt: Float64Array, seed?: { u: Float64Array; slip: Slip2[] }) => {
+  const solveCase = (fExt: Float64Array, seed?: { u: Float64Array; slip: Slip2[];sups?:Array<{status:string;rx:Vec3;mom:Vec3;fric:number;lifted:boolean}> }) => {
     if(spec.supportStabilityProfile==="EXACT_NORMAL_REFERENCE")return solvePipeExactNormalCase(spec,KBase,fExt,seed);
     const u = seed ? new Float64Array(seed.u) : new Float64Array(dofCount);
     const committedSlip: Slip2[] = seed?.slip.map(s=>[...s]) ?? spec.supports.map(()=>[0,0]);
@@ -283,7 +283,7 @@ export function solveNonlinearPipeStressTs(spec: NonlinearPipeStressSpec): Nonli
   };
 
   const caseHistory: PipeStressHistoryStep[]=[];
-  const history=spec.supports.some(s=>s.kind==="rest_y" && s.frictionMu>0);
+  const history=spec.supports.some(s=>(s.kind==="rest_y"||s.kind==="normal_constraint")&&s.frictionMu>0);
   const sus = advancePipePath(spec.referenceCase?.id??"SUS",new Float64Array(dofCount),fSus,undefined,history,solveCase,caseHistory);
   const ope = spec.referenceCase?sus:advancePipePath("OPE",fSus,fOpe,sus,history,solveCase,caseHistory);
   const occ = spec.referenceCase?sus:advancePipePath("OCC",fSus,fOcc,sus,history,solveCase,caseHistory);

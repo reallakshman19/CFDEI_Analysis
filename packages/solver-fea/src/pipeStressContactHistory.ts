@@ -1,4 +1,4 @@
-import type { PipeStressHistoryStep } from "@g3d/core-contracts";
+import type { PipeStressHistoryStep,ExactContactHistoryReceipt } from "@g3d/core-contracts";
 export type Slip2 = [number, number];
 /** Trial Coulomb return mapping; caller commits trial slip only upon equilibrium. */
 export function frictionReturn(u: Slip2, committed: Slip2, k: number, normalN: number, mu: number) {
@@ -8,7 +8,7 @@ export function frictionReturn(u: Slip2, committed: Slip2, k: number, normalN: n
   const sx=tx/norm, sz=tz/norm, rx=cap*sx, rz=cap*sz, ct=k*cap/norm;
   return {reaction:[rx,rz] as Slip2,slip:[u[0]+rx/k,u[1]+rz/k] as Slip2,sliding:true,tangent:[ct*(1-sx*sx),ct*(1-sz*sz),-ct*sx*sz] as [number,number,number]};
 }
-export interface TrialState { converged: boolean; residual: number; iterations: number }
+export interface TrialState { converged: boolean; residual: number; iterations: number;exactContacts?:ExactContactHistoryReceipt[] }
 export function advancePipePath<T extends TrialState>(caseId:string, from:Float64Array, to:Float64Array, initial:T|undefined, history:boolean, solve:(f:Float64Array,seed:T|undefined)=>T, receipts:PipeStressHistoryStep[]): T {
   let state=initial, fraction=0, step=history?1/8:1, attempts=0;
   while(fraction<1-1e-12 && attempts++<512){
@@ -16,7 +16,7 @@ export function advancePipePath<T extends TrialState>(caseId:string, from:Float6
     let trial:T|undefined, reason:string|undefined;
     try {trial=solve(f,state);} catch(e){reason=e instanceof Error?e.message:String(e);}
     const accepted=Boolean(trial?.converged);
-    receipts.push({caseId,fraction:target,accepted,residual:trial&&Number.isFinite(trial.residual)?trial.residual:null,iterations:trial?.iterations??0,reason:accepted?undefined:(reason??"Residual did not converge")});
+    receipts.push({caseId,fraction:target,accepted,residual:trial&&Number.isFinite(trial.residual)?trial.residual:null,iterations:trial?.iterations??0,reason:accepted?undefined:(reason??"Residual did not converge"),...(accepted&&trial?.exactContacts?{exactContacts:trial.exactContacts}:{})});
     if(accepted){state=trial; fraction=target;step=Math.min(history?1/8:1,step*2);}
     else {step/=2;if(step<1/1024)throw new Error(`Pipe stress HOLD: ${caseId} rejected near fraction ${target}; no accepted final state. Cause: ${reason??"Residual did not converge"}.`);}
   }

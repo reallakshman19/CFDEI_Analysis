@@ -44,22 +44,42 @@ impl ExactConstraintProjection{
 pub struct ExactLinearResult{pub displacements:Vec<f64>,pub constraint_reactions:Vec<f64>,pub unbalanced:Vec<f64>,pub redundant:Vec<String>,pub max_constraint_error:f64,pub relative_residual:f64}
 fn mul_k(n:usize,k:&[Triplet<usize,usize,f64>],u:&[f64])->Vec<f64>{let mut out=vec![0.;n];for t in k{out[t.row]+=t.val*u[t.col];if t.row!=t.col{out[t.col]+=t.val*u[t.row];}}out}
 fn norm(v:&[f64])->f64{v.iter().map(|x|x*x).sum::<f64>().sqrt()}
-pub fn solve_exact_linear_constraints(n:usize,k:&[Triplet<usize,usize,f64>],f:&[f64],rows:&[ExactConstraintRow])->Result<ExactLinearResult,String>{
- if f.len()!=n||!f.iter().all(|v|v.is_finite())||k.iter().any(|t|t.row>=n||t.col>t.row||!t.val.is_finite()){return Err("Exact constraint HOLD: invalid matrix/force".into());}
- let p=eliminate_exact_constraints(n,rows)?;let nf=p.free_dofs.len();let offset_load=mul_k(n,k,&p.offset);let effective=f.iter().zip(offset_load).map(|(a,b)|a-b).collect::<Vec<_>>();
- let q=if nf==0{vec![]}else{
-  let mut kr=p.project_lower(k);let mut diag=vec![0.;nf];for t in &kr{if t.row==t.col{diag[t.row]+=t.val;}}
-  if diag.iter().any(|x|!x.is_finite()||*x<=0.){return Err("Exact constraint HOLD: invalid reduced stiffness diagonal".into());}
-  let scale=diag.iter().map(|x|1./x.sqrt()).collect::<Vec<_>>();for t in &mut kr{t.val*=scale[t.row]*scale[t.col];}
-  let a=SparseColMat::<usize,f64>::try_new_from_triplets(nf,nf,&kr).map_err(|e|format!("Exact constraint stiffness build {e:?}"))?;
-  let llt=a.sp_cholesky(Side::Lower).map_err(|e|format!("Exact constraint HOLD: reduced stiffness singular {e:?}"))?;
-  let rhs=p.project_force(&effective)?;let b=Col::from_fn(nf,|i|rhs[i]*scale[i]);let z=llt.solve(&b);(0..nf).map(|i|z[i]*scale[i]).collect()
- };
- let u=p.expand(&q)?;let r=mul_k(n,k,&u).iter().zip(f).map(|(a,b)|a-b).collect::<Vec<_>>();let (constraint_reactions,unbalanced)=p.recover(&r)?;
- let relative_residual=norm(&unbalanced)/norm(f).max(norm(&r)).max(1.);let max_constraint_error=rows.iter().map(|c|(c.terms.iter().map(|&(i,a)|a*u[i]).sum::<f64>()-c.value).abs()).fold(0.,f64::max);
- if !relative_residual.is_finite()||relative_residual>1e-6||!max_constraint_error.is_finite()||max_constraint_error>1e-10{return Err("Exact constraint HOLD: independent full physical force or closure residual failed".into());}
- Ok(ExactLinearResult{displacements:u,constraint_reactions,unbalanced,redundant:p.redundant,max_constraint_error,relative_residual})
+// Reuse the same exact active-set factor for base load and all tangential response columns.
+pub struct PreparedExactSystem{
+ projection:ExactConstraintProjection,
+ k:Vec<Triplet<usize,usize,f64>>,
+ factor:Option<faer::sparse::linalg::solvers::Llt<usize,f64>>,
+ scale:Vec<f64>,
+ offset_load:Vec<f64>,
+ source_rows:Vec<ExactConstraintRow>,
 }
+impl PreparedExactSystem{
+ pub fn new(n:usize,k:&[Triplet<usize,usize,f64>],rows:&[ExactConstraintRow])->Result<Self,String>{
+  if k.iter().any(|t|t.row>=n||t.col>t.row||!t.val.is_finite()){return Err("Exact constraint HOLD: invalid matrix".into());}
+  let projection=eliminate_exact_constraints(n,rows)?;let nf=projection.free_dofs.len();
+  let (factor,scale)=if nf==0{(None,vec![])}else{
+   let mut kr=projection.project_lower(k);let mut diag=vec![0.;nf];for t in &kr{if t.row==t.col{diag[t.row]+=t.val;}}
+   if diag.iter().any(|x|!x.is_finite()||*x<=0.){return Err("Exact constraint HOLD: invalid reduced stiffness diagonal".into());}
+   let scale=diag.iter().map(|x|1./x.sqrt()).collect::<Vec<_>>();for t in &mut kr{t.val*=scale[t.row]*scale[t.col];}
+   let a=SparseColMat::<usize,f64>::try_new_from_triplets(nf,nf,&kr).map_err(|e|format!("Exact constraint stiffness build {e:?}"))?;
+   let llt=a.sp_cholesky(Side::Lower).map_err(|e|format!("Exact constraint HOLD: reduced stiffness singular {e:?}"))?;(Some(llt),scale)
+  };
+  let offset_load=mul_k(n,k,&projection.offset);Ok(Self{projection,k:k.to_vec(),factor,scale,offset_load,source_rows:rows.to_vec()})
+ }
+ pub fn solve(&self,f:&[f64],homogeneous:bool)->Result<ExactLinearResult,String>{
+  let p=&self.projection;let n=p.rows.len();if f.len()!=n||!f.iter().all(|v|v.is_finite()){return Err("Exact constraint HOLD: invalid RHS".into());}
+  let effective=if homogeneous{f.to_vec()}else{f.iter().zip(&self.offset_load).map(|(a,b)|a-b).collect()};
+  let rhs=p.project_force(&effective)?;
+  let q=if let Some(llt)=&self.factor{let b=Col::from_fn(rhs.len(),|i|rhs[i]*self.scale[i]);let z=llt.solve(&b);(0..rhs.len()).map(|i|z[i]*self.scale[i]).collect()}else{vec![]};
+  let u=if homogeneous{p.rows.iter().map(|r|r.iter().map(|&(j,v)|q[j]*v).sum::<f64>()).collect::<Vec<_>>()}else{p.expand(&q)?};
+  let r=mul_k(n,&self.k,&u).iter().zip(f).map(|(a,b)|a-b).collect::<Vec<_>>();let (constraint_reactions,unbalanced)=p.recover(&r)?;
+  let relative_residual=norm(&unbalanced)/norm(f).max(norm(&r)).max(1.);let max_constraint_error=self.source_rows.iter().map(|c|(c.terms.iter().map(|&(i,a)|a*u[i]).sum::<f64>()-if homogeneous{0.}else{c.value}).abs()).fold(0.,f64::max);
+  if !relative_residual.is_finite()||relative_residual>1e-6||!max_constraint_error.is_finite()||max_constraint_error>1e-10{return Err("Exact constraint HOLD: independent full physical force or closure residual failed".into());}
+  Ok(ExactLinearResult{displacements:u,constraint_reactions,unbalanced,redundant:p.redundant.clone(),max_constraint_error,relative_residual})
+ }
+}
+
+pub fn solve_exact_linear_constraints(n:usize,k:&[Triplet<usize,usize,f64>],f:&[f64],rows:&[ExactConstraintRow])->Result<ExactLinearResult,String>{PreparedExactSystem::new(n,k,rows)?.solve(f,false)}
 #[cfg(test)]
 mod tests{
  use super::*;

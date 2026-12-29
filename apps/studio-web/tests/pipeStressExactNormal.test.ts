@@ -23,8 +23,8 @@ describe("exact ideal normal active contact in full V1.3 reference path",()=>{
   for(const r of [solveNonlinearPipeStressTs(open),await new PipeStressClient().solvePipeStressWasm(open)]){const c=r.caseResults![0];expect(c.supportReactions[1].status).toBe("CONTACT_OPEN");expect(c.supportReactions[1].forceN[1]).toBe(0);expect(c.nodeDofs[1][1]).toBeGreaterThan(0);expect(c.equilibrium.forceRelative).toBeLessThan(1e-8);}
   for(const r of [solveNonlinearPipeStressTs(bilateral),await new PipeStressClient().solvePipeStressWasm(bilateral)]){expect(r.caseResults![0].supportReactions[1].forceN[1]).toBeCloseTo(-P,5);expect(r.caseResults![0].nodeDofs[1][1]).toBeCloseTo(0,12);}
  });
- it("does not silently replace friction or accept penalty support mixed into exact profile",()=>{
-  expect(()=>solveNonlinearPipeStressTs({...base,supports:base.supports.map(s=>s.kind==="normal_constraint"?{...s,frictionMu:.3}:s)})).toThrow(/friction currently withheld/);
+ it("does not silently apply ideal friction to finite stiffness or accept a missing exact profile",()=>{
+  expect(()=>solveNonlinearPipeStressTs({...base,supports:base.supports.map(s=>s.kind==="normal_constraint"?{...s,frictionMu:.3,stiffnessNm:1e6}:s)})).toThrow(/positive friction requires ideal normal/);
   expect(()=>solveNonlinearPipeStressTs({...base,supportStabilityProfile:undefined})).toThrow(/exact normal support|exact zero DOF/);
  });
  it("matrix-level exact active open/close plus finite spring reference",()=>{

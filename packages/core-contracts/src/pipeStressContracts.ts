@@ -127,8 +127,9 @@ export interface PipeElementStressResult {
   stressRecoveryBasis?: string;
 }
 
+export interface ExactContactHistoryReceipt {supportIndex:number;nodeIndex:number;status:string;normalForceN:number;frictionN:[number,number];clearanceM:number;relativeTangentM:[number,number];committedReferenceM:[number,number];frictionLimitN:number;normalClosureResidualM:number;coulombResidualN:number;slipOppositionResidualN:number;}
 export interface PipeStressHistoryStep {
-  caseId: string; fraction: number; accepted: boolean; residual: number | null; iterations: number; reason?: string;
+  caseId: string; fraction: number; accepted: boolean; residual: number | null; iterations: number; reason?: string; exactContacts?:ExactContactHistoryReceipt[];
 }
 
 export interface PipeStressRigidPortWrench {forceN:Vec3;momentNm:Vec3;}

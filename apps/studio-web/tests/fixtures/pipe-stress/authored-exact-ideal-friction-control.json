@@ -1,0 +1,67 @@
+{
+  "id": "exact-ideal-friction-control",
+  "name": "Fabricated inclined ideal friction cold control",
+  "nodes": [
+    {
+      "id": "A",
+      "label": "A",
+      "positionM": [
+        0,
+        0,
+        0
+      ],
+      "kind": "anchor",
+      "supports": [
+        {
+          "id": "A1",
+          "family": "ANCHOR"
+        }
+      ]
+    },
+    {
+      "id": "B",
+      "label": "B",
+      "positionM": [
+        2,
+        1,
+        0
+      ],
+      "kind": "free",
+      "supports": [
+        {
+          "id": "N1",
+          "family": "NORMALCONSTRAINT",
+          "gapMm": 0,
+          "sourceAttrs": {
+            "normal": [
+              0,
+              1,
+              0
+            ],
+            "bilateral": false,
+            "normalStiffnessNm": null,
+            "frictionCoefficient": 0.01
+          }
+        }
+      ]
+    }
+  ],
+  "segments": [
+    {
+      "id": "P",
+      "label": "Inclined ideal friction pipe",
+      "startNodeId": "A",
+      "endNodeId": "B",
+      "npsLabel": "8",
+      "schedule": "40",
+      "outerDiameterMm": 219.1,
+      "wallThicknessMm": 8.18,
+      "fluidPhase": "gas",
+      "fluidDensityKgM3": 0,
+      "fluidVelocityMs": 0,
+      "speedOfSoundMs": 420,
+      "operatingPressurePa": 0,
+      "supportClass": "medium"
+    }
+  ]
+}

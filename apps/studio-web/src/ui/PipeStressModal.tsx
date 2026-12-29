@@ -1,3 +1,4 @@
+import {PipeStressExactContactHistory} from "./PipeStressExactContactHistory";
 import {
   ASME_MATERIALS_DB,
   evaluateAsmeMaterialAtTemp,
@@ -302,6 +303,7 @@ export function PipeStressModal({ open, pipeStressPort, savedSpec, unitSystem = 
                 {shown.caseHistory && <details className="rounded border border-slate-700 p-2"><summary>Accepted load history · {shown.caseHistory.filter(x=>x.accepted).length} accepted / {shown.caseHistory.filter(x=>!x.accepted).length} rejected</summary>
                   <div className="max-h-40 overflow-auto"><table className="w-full text-left font-mono"><thead><tr><th>Case</th><th>Fraction</th><th>Status</th><th>Residual</th><th>Iterations</th></tr></thead><tbody>{shown.caseHistory.map((h,i)=><tr key={i}><td>{h.caseId}</td><td>{h.fraction.toFixed(4)}</td><td>{h.accepted?"Accepted":"Rejected"}</td><td>{h.residual==null?"—":h.residual.toExponential(2)}</td><td>{h.iterations}</td></tr>)}</tbody></table></div>
                 </details>}
+                {shown.caseHistory&&<PipeStressExactContactHistory spec={activeSpec} history={shown.caseHistory}/>}
                 {shown.caseResults?.length ? <PipeStressCaseTable spec={activeSpec} cases={shown.caseResults} stresses={shown.elementStresses}/> : null}
                 {!shown.referenceCase&&<B313UtilizationChart elements={shown.elementStresses} />}
                 {shown.modalStatus?<div role="status" className="text-amber-200">{shown.modalStatus}</div>:<ColdVsHotModesSvg coldHz={shown.coldModesHz} hotHz={shown.hotOperatingModesHz} />}

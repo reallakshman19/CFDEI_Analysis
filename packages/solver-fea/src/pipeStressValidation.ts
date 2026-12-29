@@ -50,7 +50,7 @@ export function validatePipeStressSpec(s: NonlinearPipeStressSpec): void {
     if (!idx(q.nodeIndex)) fail("invalid support node index.");
     if (q.kind === "anchor") { if (anchors.has(q.nodeIndex)) fail("duplicate anchor."); anchors.add(q.nodeIndex); continue; }
     if(q.kind==="fixed_dof"){if(!exact||!Number.isInteger(q.dof)||q.dof<0||q.dof>5)fail("invalid exact zero DOF constraint");continue;}
-    if(q.kind==="normal_constraint"){if(!exact||!v3(q.direction)||Math.abs(Math.hypot(...q.direction)-1)>1e-8||!nonneg(q.gapM)||typeof q.bilateral!=="boolean"||q.bilateral&&q.gapM!==0||q.frictionMu!==0||q.stiffnessNm!==undefined&&!pos(q.stiffnessNm))fail("invalid or unqualified exact normal support (friction currently withheld)");continue;}
+    if(q.kind==="normal_constraint"){if(!exact||!v3(q.direction)||Math.abs(Math.hypot(...q.direction)-1)>1e-8||!nonneg(q.gapM)||typeof q.bilateral!=="boolean"||q.bilateral&&q.gapM!==0||!nonneg(q.frictionMu)||q.frictionMu>0&&q.stiffnessNm!==undefined||q.stiffnessNm!==undefined&&!pos(q.stiffnessNm))fail("invalid or unqualified exact normal support (positive friction requires ideal normal)");continue;}
     if (q.kind === "spring_hanger") { if (!nonneg(q.coldLoadN) || !nonneg(q.springRateNm)) fail("invalid spring preload/rate."); continue; }
     if (q.stiffnessNm !== undefined && !pos(q.stiffnessNm)) fail("invalid restraint stiffness.");
     if (q.kind === "rest_y") { if (!nonneg(q.gapM) || !nonneg(q.frictionMu)) fail("invalid rest gap/friction."); continue; }
