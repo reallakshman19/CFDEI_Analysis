@@ -143,19 +143,15 @@ jobs:
             source /usr/lib/openfoam/openfoam2512/etc/bashrc
             set -e
             echo "$WM_PROJECT_VERSION" > solver-version.txt
+            failed=0
             for c in cad_elbow_*; do
               cd "/cases/$c"
-              surfaceCheck -checkSelfIntersection constant/triSurface/pipeInterior.stl > log.surfaceCheck 2>&1
-              grep -F "Surface is closed" log.surfaceCheck
-              grep -F "Surface is not self-intersecting" log.surfaceCheck
-              blockMesh > log.blockMesh 2>&1
-              snappyHexMesh -overwrite > log.snappyHexMesh 2>&1
-              checkMesh -allTopology -allGeometry > log.checkMesh 2>&1
-              grep -F "Mesh OK" log.checkMesh
-              simpleFoam > log.simpleFoam 2>&1
-              postProcess -func writeCellCentres -latestTime > log.cellCentres 2>&1
+              if surfaceCheck -checkSelfIntersection constant/triSurface/pipeInterior.stl > log.surfaceCheck 2>&1 && grep -F "Surface is closed" log.surfaceCheck && grep -F "Surface is not self-intersecting" log.surfaceCheck && blockMesh > log.blockMesh 2>&1 && snappyHexMesh -overwrite > log.snappyHexMesh 2>&1 && checkMesh -allTopology -allGeometry > log.checkMesh 2>&1 && grep -F "Mesh OK" log.checkMesh; then
+                if simpleFoam > log.simpleFoam 2>&1 && postProcess -func writeCellCentres -latestTime > log.cellCentres 2>&1; then echo FLOW_EXECUTED > qualification-status.txt; else echo HOLD_FLOW > qualification-status.txt; failed=1; fi
+              else echo HOLD_MESH > qualification-status.txt; failed=1; fi
               cd /cases
             done
+            exit "$failed"
           '
       - uses: actions/upload-artifact@v4
         if: always()

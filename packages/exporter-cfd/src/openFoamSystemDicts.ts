@@ -2,6 +2,7 @@ import type { OpenFoamCaseFile, OpenFoamCaseSpec, Vec3 } from "@g3d/core-contrac
 import type { InternalPipeGeometry } from "./internalPipeMeshGen";
 import { isLesOrDesModel } from "./openFoamMultiphaseDicts";
 import type { StlBounds } from "./stlWriter";
+import {openFoamPatchNames} from "./openFoamPatchNames";
 
 export function foamHeader(cls: string, loc: string, obj: string): string {
   return `FoamFile
@@ -53,6 +54,7 @@ export function buildOpenFoamSystemFiles(p: SystemDictParams): OpenFoamCaseFile[
     : [x0 + 0.05 * lx, 0.5 * (y0 + y1), 0.5 * (z0 + z1)];
 
   const files: OpenFoamCaseFile[] = [];
+  const physicalPatches=openFoamPatchNames(p.isInternal,p.stlName);
 
   files.push({
     path: "system/blockMeshDict",
@@ -263,6 +265,29 @@ ${(p.internalGeom
 ).map((pt) => `            (${pt[0].toFixed(4)} ${pt[1].toFixed(4)} ${pt[2].toFixed(4)})`).join("\n")}
         );
     }` : ""}
+${p.isInternal&&!isCompressible&&!isVof?[
+...[physicalPatches.inlet,physicalPatches.outlet].map((patch,i)=>`    ${i===0?"signedInletFlux":"signedOutletFlux"}
+    {
+        type surfaceFieldValue;
+        libs ("libfieldFunctionObjects.so");
+        writeControl writeTime;
+        regionType patch;
+        name ${patch};
+        operation sum;
+        fields (phi);
+        writeFields false;
+    }`),
+...[physicalPatches.inlet,physicalPatches.outlet].map((patch,i)=>`    ${i===0?"meanInletPressure":"meanOutletPressure"}
+    {
+        type surfaceFieldValue;
+        libs ("libfieldFunctionObjects.so");
+        writeControl writeTime;
+        regionType patch;
+        name ${patch};
+        operation areaAverage;
+        fields (p);
+        writeFields false;
+    }`)].join("\n"):""}
     midPlane
     {
         type            surfaces;
