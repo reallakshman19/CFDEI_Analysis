@@ -18,7 +18,7 @@ export function advancePipePath<T extends TrialState>(caseId:string, from:Float6
     const accepted=Boolean(trial?.converged);
     receipts.push({caseId,fraction:target,accepted,residual:trial&&Number.isFinite(trial.residual)?trial.residual:null,iterations:trial?.iterations??0,reason:accepted?undefined:(reason??"Residual did not converge")});
     if(accepted){state=trial; fraction=target;step=Math.min(history?1/8:1,step*2);}
-    else {step/=2;if(step<1/1024)throw new Error(`Pipe stress HOLD: ${caseId} rejected near fraction ${target}; no accepted final state.`);}
+    else {step/=2;if(step<1/1024)throw new Error(`Pipe stress HOLD: ${caseId} rejected near fraction ${target}; no accepted final state. Cause: ${reason??"Residual did not converge"}.`);}
   }
   if(fraction<1-1e-12||!state)throw new Error(`Pipe stress HOLD: ${caseId} step limit.`);
   return state;

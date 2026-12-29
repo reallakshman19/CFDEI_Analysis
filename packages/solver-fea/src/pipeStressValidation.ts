@@ -18,6 +18,7 @@ export function validatePipeStressSpec(s: NonlinearPipeStressSpec): void {
     const ids=new Set(s.elements.map(e=>e.id));if(Object.keys(s.materialByElement).some(id=>!ids.has(id)))fail("material references unknown member.");
     for(const el of s.elements){const m=s.materialByElement[el.id];if(!m||!pos(m.youngsModulusPa)||!nonneg(m.poissonsRatio)||m.poissonsRatio>=.5||!pos(m.metalDensityKgM3)||!n(m.thermalAlphaPerK)||!pos(m.allowableScPa)||!pos(m.allowableShPa))fail("missing/invalid per-member material: "+el.id);}
   }
+  if(s.supportStabilityProfile!==undefined&&s.supportStabilityProfile!=="ACTIVE_RIGID_MODE_RANK")fail("unrecognized support stability profile");
   if(s.referenceCase){
     if(!validPipeStressReferenceCase(s.referenceCase))fail("incomplete named reference case authority.");
     if(s.elements.some(e=>e.pressurePa!==0||e.deltaTempC!==0)||s.occasionalForces?.length||s.extraThermalScaleCases?.length||s.seismicAccelG?.some(x=>x!==0)||s.referenceCase.formula==="W"&&s.supports.some(q=>q.kind==="spring_hanger"&&q.coldLoadN!==0))fail("named W/W+H reference inputs must match verified formula: pressure, thermal, occasional and seismic omitted; W excludes H preload.");
@@ -74,7 +75,7 @@ export function validatePipeStressSpec(s: NonlinearPipeStressSpec): void {
     if (seen.has(i)) continue;
     const group = [i]; seen.add(i);
     for (let j = 0; j < group.length; j++) for (const k of adjacency[group[j]]) if (!seen.has(k)) { seen.add(k); group.push(k); }
-    if (!group.some(k => anchors.has(k))) fail("unanchored connected component " + i);
+    if (!group.some(k => anchors.has(k))&&s.supportStabilityProfile!=="ACTIVE_RIGID_MODE_RANK") fail("unanchored connected component " + i);
   }
   for (const f of s.occasionalForces ?? []) if (!idx(f.nodeIndex) || !v3(f.forceN)) fail("invalid occasional load.");
   if (s.seismicAccelG && !v3(s.seismicAccelG)) fail("invalid seismic acceleration.");

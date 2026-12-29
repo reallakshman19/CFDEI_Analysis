@@ -85,6 +85,13 @@ export function solveDenseSymmetricLinear(n: number, aFlat: Float64Array, b: Flo
   return x;
 }
 
+/** Exact diagonal congruence; solve scaled coordinates and return physical DOFs. */
+export function solveDenseEquilibrated(n:number,K:Float64Array,r:Float64Array):Float64Array{
+  const scale=Float64Array.from({length:n},(_,d)=>{const x=K[d*n+d];if(!Number.isFinite(x)||x<=0)throw Error("Pipe stress HOLD: invalid stiffness diagonal");return 1/Math.sqrt(x);});
+  const scaled=Float64Array.from(K,(v,i)=>v*scale[Math.floor(i/n)]*scale[i%n]);const rhs=Float64Array.from(r,(v,i)=>v*scale[i]);
+  const z=solveDenseSymmetricLinear(n,scaled,rhs);return Float64Array.from(z,(v,i)=>v*scale[i]);
+}
+
 export function beamFrameTs(p0: Vec3, p1: Vec3): { r3: [Vec3, Vec3, Vec3]; len: number } {
   const dx = p1[0] - p0[0], dy = p1[1] - p0[1], dz = p1[2] - p0[2];
   const len = Math.hypot(dx, dy, dz);

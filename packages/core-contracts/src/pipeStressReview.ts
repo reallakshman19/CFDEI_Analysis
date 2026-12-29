@@ -17,6 +17,7 @@ export type ReviewedPipeOperating = Pick<PipeStressElementSpec, "pressurePa" | "
 export interface PipeStressReviewInput {
   material: ReviewedPipeMaterial;
   referenceCase?:PipeStressReferenceCase;
+  supportStabilityProfile?:"ACTIVE_RIGID_MODE_RANK";
   operatingBySegment: Record<string, ReviewedPipeOperating>;
   /** Exact source restraint ID. A record's law is reviewed individually, never by node type. */
   supportsByRecord: Record<string, NonlinearPipeSupportSpec>;
@@ -53,6 +54,14 @@ export function reviewNetworkForPipeStress(network: PipingNetworkSpec, review?: 
   const teeProjection=projectReviewedTees(arcProjection.network,review?.selectedTeeProjectionIds);
   const outletProjection=projectReviewedOutlets(teeProjection.network,review?.selectedOutletProjectionIds);
   network=outletProjection.network;
+  const allowRank=review?.supportStabilityProfile==="ACTIVE_RIGID_MODE_RANK";
+  const hasGraphicAnchor=network.uxmlMeta?.diagnostics?.some(d=>d.code==="STRUCTURAL_GRAPHIC_ANCHOR");
+  // The importer’s documented graphical fallback is not an engineering restraint.
+  // Explicitly selected rank-based support review removes only that source-labelled
+  // hint in the structural copy, never an actual source anchor or support record.
+  const graphicFallbacks=allowRank&&hasGraphicAnchor?network.nodes.filter(n=>n.kind==="anchor"&&!n.supports?.some(s=>s.family.toUpperCase()==="ANCHOR")):[];
+  const graphicFallbackId=graphicFallbacks.length===1&&network.nodes.every(n=>!n.supports?.some(s=>s.family.toUpperCase()==="ANCHOR"))?graphicFallbacks[0].id:undefined;
+  if(graphicFallbackId)network={...network,nodes:network.nodes.map(n=>n.id===graphicFallbackId?{...n,kind:"free"}:n)};
   const originalIndex=new Map(original.nodes.map((n,i)=>[n.id,i]));
   const issues: PipeStressReviewIssue[] = [];
   const add = (code: string, entity: PipeStressReviewIssue["entity"], id: string, message: string) => issues.push({ code, entity, id, message });
@@ -60,7 +69,7 @@ export function reviewNetworkForPipeStress(network: PipingNetworkSpec, review?: 
   for(const id of outletProjection.rejectedIds)add("STALE_OUTLET_PROJECTION","model",id,"Selected outlet no longer reconciles exact source host and root.");
   for(const id of teeProjection.rejectedIds)add("STALE_TEE_PROJECTION","model",id,"Selected tee is no longer exact source geometry.");
   for(const id of arcProjection.rejectedIds) add("STALE_ARC_PROJECTION","model",id,"Selected arc is no longer eligible; no arc projection applied.");
-  for (const d of network.uxmlMeta?.diagnostics ?? []) if ((d.code.startsWith("STRUCTURAL_") || ["DANGLING_PORT", "UNRESOLVED_SUPPORT", "VISUAL_CORNER_ONLY"].includes(d.code))&&!(d.code==="VISUAL_CORNER_ONLY"&&arcProjection.applied.some(a=>a.geometry.componentId===d.recordId)))
+  for (const d of network.uxmlMeta?.diagnostics ?? []) if ((d.code.startsWith("STRUCTURAL_") || ["DANGLING_PORT", "UNRESOLVED_SUPPORT", "VISUAL_CORNER_ONLY"].includes(d.code))&&!(d.code==="VISUAL_CORNER_ONLY"&&arcProjection.applied.some(a=>a.geometry.componentId===d.recordId))&&!(graphicFallbackId&&d.code==="STRUCTURAL_GRAPHIC_ANCHOR"))
     add("SOURCE_TOPOLOGY", "model", d.recordId ?? network.id, d.message);
   if (network.uxmlMeta?.profile === "XML-ELBOW-TOPOLOGY") add("SOURCE_TOPOLOGY", "model", network.id, "Legacy graphical elbow topology is not a source-authoritative structural model.");
   const idx = new Map<string, number>();
@@ -180,7 +189,7 @@ export function reviewNetworkForPipeStress(network: PipingNetworkSpec, review?: 
     if (visited.has(i) || !degree[i]) continue;
     const group = [i]; visited.add(i);
     for (let j = 0; j < group.length; j++) for (const n of adjacency[group[j]]) if (!visited.has(n)) { visited.add(n); group.push(n); }
-    if (!group.some(n => anchorIndices.has(n))) add("UNRESTRAINED_GROUP", "node", network.nodes[i].id, "Connected component has no reviewed anchor for bounded beam solve.");
+    if (!allowRank&&!group.some(n => anchorIndices.has(n))) add("UNRESTRAINED_GROUP", "node", network.nodes[i].id, "Connected component has no reviewed anchor for bounded beam solve.");
   }
   if (network.nodes.length < 2 || network.segments.length < 1) add("EMPTY_MODEL", "model", network.id, "No physical model.");
   const distinctSourceMaterials = new Set(network.segments.map(s=>network.structuralSource?.operatingEvidence[s.sourceBinding?.componentId??""]?.materialId).filter(Boolean));
@@ -199,7 +208,7 @@ export function reviewNetworkForPipeStress(network: PipingNetworkSpec, review?: 
   if (!m || !positive(m.youngsModulusPa) || !number(m.poissonsRatio) || m.poissonsRatio < 0 || m.poissonsRatio >= 0.5 ||
       !positive(m.metalDensityKgM3) || !number(m.thermalAlphaPerK) || !positive(m.allowableScPa) || !positive(m.allowableShPa) ||
       !positive(m.cyclicFactorF) || typeof m.useLiberalAllowable !== "boolean") add("MATERIAL_REVIEW", "model", network.id, "Review uniform material, allowables, cyclic factor and liberal allowable basis explicitly.");
-  const spec = issues.length === 0 && m ? { name: network.name, reviewedSource: { networkId: network.id, nodeIds: network.nodes.map(n => n.id), supportRecordIds, excludedVisualMarkerIds: projection.excludedIds, reviewedArcProjectionIds:arcProjection.applied.map(p=>p.id),reviewedTeeProjectionIds:teeProjection.applied.map(p=>p.id),reviewedOutletProjectionIds:outletProjection.applied.map(p=>p.id),...(referenceCase?{originalOperatingBySegment,originalSpringPreloadByRecord}:{}) }, referenceCase,nodesM, elements, rigidBodies,junctions, supports, occasionalForces: [], materialByElement:materialMap, ...m, numModes: 4 } : null;
+  const spec = issues.length === 0 && m ? { name: network.name, reviewedSource: { networkId: network.id, nodeIds: network.nodes.map(n => n.id), supportRecordIds, excludedVisualMarkerIds: projection.excludedIds, reviewedArcProjectionIds:arcProjection.applied.map(p=>p.id),reviewedTeeProjectionIds:teeProjection.applied.map(p=>p.id),reviewedOutletProjectionIds:outletProjection.applied.map(p=>p.id),excludedGraphicAnchorId:graphicFallbackId,...(referenceCase?{originalOperatingBySegment,originalSpringPreloadByRecord}:{}) }, referenceCase,supportStabilityProfile:allowRank?"ACTIVE_RIGID_MODE_RANK" as const:undefined,nodesM, elements, rigidBodies,junctions, supports, occasionalForces: [], materialByElement:materialMap, ...m, numModes: 4 } : null;
   return { issues, spec, nodeIds: network.nodes.map(n => n.id), supportRecordIds };
 }
 

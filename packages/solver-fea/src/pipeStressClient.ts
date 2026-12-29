@@ -8,6 +8,8 @@ import type {
   PipeSupportReactionResult,
   Vec3,
 } from "@g3d/core-contracts";
+import { recoverCaseEquilibrium,recoverAnchorReactions } from "./pipeStressCaseEquilibrium";
+import {supportRigidGroups,assertSupportRigidModeRank,frictionTangentDirections,type ActiveSupportDirection} from "./pipeStressRigidModeRank";
 import { preparePipeJunction } from "./pipeStressJunction";
 import { createRigidProjection,rigidExpand,rigidProjectForce,rigidProjectDense,rigidBodyLoad,recoverRigidBodyPortWrenches } from "./pipeStressRigidProjection";
 import { preparePhysicalTaper,physicalTaperSections } from "./pipeStressPhysicalTaper";
@@ -20,7 +22,7 @@ import {
   computeB313FactorsTs,
   extractLowestPipeModesTs,
   rotate12x12Ts,
-  solveDenseSymmetricLinear,
+  solveDenseSymmetricLinear,solveDenseEquilibrated,
   toGlobal12Ts,
   toLocal12Ts,
 } from "./pipeStressMath";
@@ -44,6 +46,7 @@ export function solveNonlinearPipeStressTs(spec: NonlinearPipeStressSpec): Nonli
 
   const rigid=spec.rigidBodies?.length?createRigidProjection(spec.nodesM,spec.rigidBodies,spec.supports.filter(s=>s.kind==="anchor").map(s=>s.nodeIndex)):null;
   const solveFixed=rigid?.fixed??fixedMask;
+  const stabilityProfile=spec.supportStabilityProfile==="ACTIVE_RIGID_MODE_RANK",unanchoredGroups=stabilityProfile?supportRigidGroups(spec):[],useBoundaryTangent=stabilityProfile;
   const prepared = spec.elements.map((el) => {
     const mat=spec.materialByElement?.[el.id]??spec;
     const eMod=mat.youngsModulusPa,nu=mat.poissonsRatio,gMod=eMod/(2*(1+nu));
@@ -182,23 +185,27 @@ export function solveNonlinearPipeStressTs(spec: NonlinearPipeStressSpec): Nonli
         fInt[r] = s;
       }
       const Kt = new Float64Array(KBase);
+      const trialRows:ActiveSupportDirection[]=[],strictRows:ActiveSupportDirection[]=[];
+      const supportRank=(nodeIndex:number,direction:Vec3,strict:boolean)=>{if(unanchoredGroups.length){trialRows.push({nodeIndex,direction});if(strict)strictRows.push({nodeIndex,direction});}};
       const sups = spec.supports.map((sup,si) => {
         if (sup.kind === "anchor") return { status: "ANCHORED", rx: [0, 0, 0] as Vec3, mom: [0, 0, 0] as Vec3, fric: 0, lifted: false };
         if (sup.kind === "rest_y") {
           const d0 = sup.nodeIndex * 6;
           const ky = sup.stiffnessNm ?? defaultK;
           const pen = -Math.max(0, sup.gapM) - u[d0 + 1];
-          if (pen > 0) {
-            const ny = ky * pen;
+          if (pen > 0 || useBoundaryTangent&&pen===0) {
+            const ny = ky * Math.max(0,pen);
+            supportRank(sup.nodeIndex,[0,1,0],ny>0);
             fInt[d0 + 1] -= ny;
             Kt[(d0 + 1) * dofCount + (d0 + 1)] += ky;
             const tr=frictionReturn([u[d0],u[d0+2]],committedSlip[si],ky,ny,sup.frictionMu);
             trialSlip[si]=tr.slip;
             const [rx,rz]=tr.reaction, [a,b,c]=tr.tangent;
+            for(const dir of frictionTangentDirections(tr.tangent))supportRank(sup.nodeIndex,dir,ny>0);
             fInt[d0]-=rx; fInt[d0+2]-=rz;
             Kt[d0*dofCount+d0]+=a; Kt[(d0+2)*dofCount+d0+2]+=b;
             Kt[d0*dofCount+d0+2]+=c; Kt[(d0+2)*dofCount+d0]+=c;
-            return { status: sup.frictionMu>0?(tr.sliding?"SLIDING":"STICK"):"CLOSED", rx:[rx,ny,rz] as Vec3, mom:[0,0,0] as Vec3,fric:Math.hypot(rx,rz),lifted:false };
+            return { status: ny<=0?"TOUCHING":sup.frictionMu>0?(tr.sliding?"SLIDING":"STICK"):"CLOSED", rx:[rx,ny,rz] as Vec3, mom:[0,0,0] as Vec3,fric:Math.hypot(rx,rz),lifted:false };
           }
           trialSlip[si]=[u[d0],u[d0+2]];
           return { status: "LIFT_OFF", rx: [0, 0, 0] as Vec3, mom: [0, 0, 0] as Vec3, fric: 0, lifted: true };
@@ -209,7 +216,8 @@ export function solveNonlinearPipeStressTs(spec: NonlinearPipeStressSpec): Nonli
           const dir: Vec3 = [sup.direction[0] / dl, sup.direction[1] / dl, sup.direction[2] / dl];
           const ud = u[d0] * dir[0] + u[d0 + 1] * dir[1] + u[d0 + 2] * dir[2];
           const ex = ud > sup.gapM ? ud - sup.gapM : ud < -sup.gapM ? ud + sup.gapM : 0;
-          if (ex !== 0) {
+          if (ex !== 0 || useBoundaryTangent&&(sup.gapM===0||Math.abs(ud)===sup.gapM)) {
+            supportRank(sup.nodeIndex,dir,ex!==0||sup.gapM===0);
             const kg = sup.stiffnessNm ?? defaultK;
             const fm = -kg * ex;
             for (let c = 0; c < 3; c += 1) fInt[d0 + c] -= fm * dir[c];
@@ -224,7 +232,9 @@ export function solveNonlinearPipeStressTs(spec: NonlinearPipeStressSpec): Nonli
           const dir: Vec3 = [sup.direction[0] / dl, sup.direction[1] / dl, sup.direction[2] / dl];
           const ud = u[d0] * dir[0] + u[d0 + 1] * dir[1] + u[d0 + 2] * dir[2];
           const ex = ud > sup.posGapM ? ud - sup.posGapM : sup.negGapM !== undefined && ud < -sup.negGapM ? ud + sup.negGapM : 0;
-          if (ex !== 0) {
+          const bilateralZero=sup.posGapM===0&&sup.negGapM===0;
+          if (ex !== 0 || useBoundaryTangent&&(bilateralZero||ud===sup.posGapM||sup.negGapM!==undefined&&ud===-sup.negGapM)) {
+            supportRank(sup.nodeIndex,dir,ex!==0||bilateralZero);
             const ks = sup.stiffnessNm ?? defaultK;
             const fm = -ks * ex;
             for (let c = 0; c < 3; c += 1) fInt[d0 + c] -= fm * dir[c];
@@ -234,6 +244,7 @@ export function solveNonlinearPipeStressTs(spec: NonlinearPipeStressSpec): Nonli
           return { status: "STOP_OPEN", rx: [0, 0, 0] as Vec3, mom: [0, 0, 0] as Vec3, fric: 0, lifted: false };
         }
         const d0 = sup.nodeIndex * 6;
+        if(sup.springRateNm>0)supportRank(sup.nodeIndex,[0,1,0],true);
         const fy = sup.coldLoadN - sup.springRateNm * u[d0 + 1];
         fInt[d0 + 1] -= fy;
         Kt[(d0 + 1) * dofCount + (d0 + 1)] += sup.springRateNm;
@@ -249,7 +260,8 @@ export function solveNonlinearPipeStressTs(spec: NonlinearPipeStressSpec): Nonli
         if (!solveFixed[d]) { rSq[d%6>=3?1:0] += res[d] * res[d]; }
       }
       residual=Math.max(Math.sqrt(rSq[0])/forceRef,Math.sqrt(rSq[1])/momentRef);
-      if (residual <= 1e-6 && iter > 0) { converged = true; break; }
+      if (residual <= 1e-6 && iter > 0) {assertSupportRigidModeRank(spec.nodesM,unanchoredGroups,strictRows,"accepted");converged = true; break; }
+      assertSupportRigidModeRank(spec.nodesM,unanchoredGroups,trialRows,"trial");
 
       const KSolv = rigid?rigidProjectDense(rigid,Kt):new Float64Array(Kt);
       for (let d = 0; d < dofCount; d += 1) {
@@ -258,22 +270,12 @@ export function solveNonlinearPipeStressTs(spec: NonlinearPipeStressSpec): Nonli
         KSolv[d * dofCount + d] = 1;
         res[d] = 0;
       }
-      const dq = solveDenseSymmetricLinear(dofCount, KSolv, res);
+      const dq = stabilityProfile?solveDenseEquilibrated(dofCount,KSolv,res):solveDenseSymmetricLinear(dofCount,KSolv,res);
       const du=rigid?rigidExpand(rigid,dq):dq;
       for (let d = 0; d < dofCount; d += 1) if (!fixedMask[d]) u[d] += du[d];
     }
 
-    // Recover the physically equivalent wrench at the actual anchor through the rigid constraint map.
-    const rawReaction=Float64Array.from(fExt,(v,d)=>-v+u.reduce((a,x,j)=>a+KBase[d*dofCount+j]*x,0));
-    spec.supports.forEach((s,i)=>{if(s.kind!=="anchor")for(let j=0;j<3;j++){rawReaction[6*s.nodeIndex+j]-=lastSups[i].rx[j];rawReaction[6*s.nodeIndex+j+3]-=lastSups[i].mom[j];}});
-    const anchorReaction=rigid?rigidProjectForce(rigid,rawReaction):rawReaction;
-    spec.supports.forEach((sup, si) => {
-      if (sup.kind !== "anchor") return;
-      const d0 = sup.nodeIndex * 6;
-      const rx: Vec3 = [0, 0, 0]; const mom: Vec3 = [0, 0, 0];
-      for(let c=0;c<3;c++){rx[c]=anchorReaction[d0+c];mom[c]=anchorReaction[d0+3+c];}
-      lastSups[si].rx = rx; lastSups[si].mom = mom;
-    });
+    recoverAnchorReactions(spec.supports,lastSups,KBase,u,fExt,rigid);
     return { u, converged, sups: lastSups, Kt: lastK, slip:lastSlip, residual, iterations };
   };
 
@@ -291,7 +293,7 @@ export function solveNonlinearPipeStressTs(spec: NonlinearPipeStressSpec): Nonli
     return { sc, u: sol.u, sol, f };
   });
   const nModes = spec.numModes ?? 4;
-  const modalHeld=!!spec.referenceCase||!!rigid||joints.length>0||prepared.some(p=>p.physical!==null);
+  const modalHeld=stabilityProfile||!!spec.referenceCase||!!rigid||joints.length>0||prepared.some(p=>p.physical!==null);
   const coldModesHz = modalHeld?[]:extractLowestPipeModesTs(dofCount, fixedMask, sus.Kt, MBase, nModes);
   const hotOperatingModesHz = modalHeld?[]:extractLowestPipeModesTs(dofCount, fixedMask, ope.Kt, MBase, nModes);
 
@@ -311,17 +313,8 @@ export function solveNonlinearPipeStressTs(spec: NonlinearPipeStressSpec): Nonli
   };
 
   const caseResult = (caseId:string, state:ReturnType<typeof solveCase>, f:Float64Array, thermalScale:number):PipeStressCaseResult=>{
-    const forceN:Vec3=[0,0,0], momentNm:Vec3=[0,0,0];let forceScale=0,momentScale=0;
-    const add=(i:number,v:Vec3,m:Vec3)=>{
-      const r=spec.nodesM[i].map((x,j)=>x-spec.nodesM[0][j]);
-      const mr:Vec3=[m[0]+r[1]*v[2]-r[2]*v[1],m[1]+r[2]*v[0]-r[0]*v[2],m[2]+r[0]*v[1]-r[1]*v[0]];
-      for(let j=0;j<3;j++){forceN[j]+=v[j];momentNm[j]+=mr[j];}
-      forceScale+=Math.hypot(...v);momentScale+=Math.hypot(...m)+Math.hypot(...r)*Math.hypot(...v);
-    };
-    for(let i=0;i<nNodes;i++) add(i,[f[6*i],f[6*i+1],f[6*i+2]],[f[6*i+3],f[6*i+4],f[6*i+5]]);
-    const supportReactions=state.sups.map((r,i)=>{const nodeIndex=spec.supports[i].nodeIndex;add(nodeIndex,r.rx,r.mom);return {supportIndex:i,nodeIndex,status:r.status,forceN:r.rx,momentNm:r.mom};});
-    const forceRelative=Math.hypot(...forceN)/Math.max(1,forceScale),momentRelative=Math.hypot(...momentNm)/Math.max(1,momentScale);
-    if(forceRelative>1e-6||momentRelative>1e-6)throw new Error(`Pipe stress HOLD: ${caseId} global equilibrium failed.`);
+    const supportReactions=state.sups.map((r,i)=>({supportIndex:i,nodeIndex:spec.supports[i].nodeIndex,status:r.status,forceN:r.rx,momentNm:r.mom}));
+    const equilibrium=recoverCaseEquilibrium(caseId,spec.nodesM,f,supportReactions);
     const rigidBodyPortLoads=rigid?(()=>{
       const raw=Float64Array.from(f,(v,d)=>-v+state.u.reduce((a,x,j)=>a+KBase[d*dofCount+j]*x,0));
       supportReactions.forEach(q=>{for(let j=0;j<3;j++){raw[6*q.nodeIndex+j]-=q.forceN[j];raw[6*q.nodeIndex+j+3]-=q.momentNm[j];}});
@@ -329,7 +322,7 @@ export function solveNonlinearPipeStressTs(spec: NonlinearPipeStressSpec): Nonli
     })():[];
     return {caseId,rigidBodyPortLoads,junctionResults:joints.map(j=>j.recover(state.u)),nodeDofs:spec.nodesM.map((_,i)=>Array.from(state.u.slice(i*6,i*6+6))),supportReactions,
       memberEndForces:prepared.map(pe=>{const v=elemLocalF(pe,state.u,false,true);for(let k=0;k<12;k++)v[k]-=thermalScale*pe.fThermLoc[k];return {elementId:pe.el.id,localEndForces:Array.from(v)};}),
-      equilibrium:{forceN,momentNm,forceRelative,momentRelative}};
+      equilibrium};
   };
   const caseResults=spec.referenceCase?[caseResult(spec.referenceCase.id,sus,fSus,0)]:[caseResult("SUS",sus,fSus,0),caseResult("OPE",ope,fOpe,1),caseResult("OCC",occ,fOcc,0),
     ...extra.map(e=>caseResult(`THERMAL_${e.sc}`,e.sol,e.f,e.sc))];

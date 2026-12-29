@@ -8,6 +8,7 @@ export async function solvePipeStressWasmCandidate(spec: NonlinearPipeStressSpec
     await wasm.default();
     const raw = wasm.run_nonlinear_pipe_stress_wasm({
       nodes_m: spec.nodesM,
+      support_stability_profile:spec.supportStabilityProfile??null,
       reference_case:spec.referenceCase?{id:spec.referenceCase.id,formula:spec.referenceCase.formula,authority:spec.referenceCase.authority,evidence_ref:spec.referenceCase.evidenceRef,verified:spec.referenceCase.verified}:null,
       junctions:(spec.junctions??[]).map(j=>({id:j.id,start_node:j.startNode,end_node:j.endNode,axis:j.axis,plane_normal:j.planeNormal,stiffness:j.stiffness,evidence_ref:j.evidenceRef})),
       rigid_bodies:(spec.rigidBodies??[]).map(b=>({id:b.id,start_node:b.startNode,end_node:b.endNode,mass_kg:b.massKg,cog_m:b.cogM,zero_thermal_strain_reviewed:b.zeroThermalStrainReviewed})),

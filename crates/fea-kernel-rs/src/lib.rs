@@ -13,6 +13,7 @@ pub mod pipe_stress_nl;
 pub mod pipe_physical_member;
 pub mod pipe_rigid_projection;
 pub mod pipe_junction;
+pub mod pipe_stress_support_rank;
 pub mod plasticity;
 pub mod post;
 pub mod psd;

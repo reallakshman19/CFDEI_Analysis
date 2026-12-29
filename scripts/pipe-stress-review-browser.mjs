@@ -228,6 +228,28 @@ try {
   await dialog.getByLabel("Table",{exact:true}).selectOption("supports");
   const cdl=page.waitForEvent("download");await dialog.getByRole("button",{name:"Export CSV"}).click();const cf=await cdl;const cc=await readFile(await cf.path(),"utf8");assert(cc.includes("W+H-control"));assert(cc.includes("798.528"));assert(!cc.includes("OPE"));
   if(process.env.SCREENSHOT_DIR)await page.screenshot({path:resolve(process.env.SCREENSHOT_DIR,"reviewed-cold-WH-reference.png")});
+  await dialog.getByRole("button",{name:"Close",exact:true}).click();
+  await page.locator('input[type=file][accept=".json"]').setInputFiles(resolve("apps/studio-web/tests/fixtures/pipe-stress/authored-unanchored-control.json"));
+  await page.getByText(/Nodes: 3 · Segs: 3/).waitFor({timeout:30000});if(!await panel.isVisible())await exp.click();
+  await panel.getByRole("checkbox",{name:/Explicit active-restraint stability review/}).check();
+  await panel.getByText("Reviewed material / allowable basis",{exact:true}).click();
+  for(const [key,value] of Object.entries({youngsModulusPa:200e9,poissonsRatio:.3,metalDensityKgM3:7850,thermalAlphaPerK:12e-6,allowableScPa:138e6,allowableShPa:138e6,cyclicFactorF:1}))await panel.locator('input[aria-label$="m:'+key+'"]').fill(String(value));
+  await panel.getByLabel("Liberal allowable").selectOption("no");
+  await panel.getByText("Reviewed operating conditions (3)",{exact:true}).click();
+  for(const id of ["E0","E1","E2"]){await panel.locator("summary").filter({hasText:new RegExp("^"+id+"$")}).click();for(const key of ["pressurePa","deltaTempC","fluidDensityKgM3","insulationMassKgM","corrosionAllowanceMm"])await panel.locator('input[aria-label$="'+id+':'+key+'"]').fill("0");}
+  await panel.getByText(/Review explicit restraint records/).click();
+  for(let i=0;i<6;i++){const id="S"+i;await panel.locator("summary").filter({hasText:new RegExp("^"+id+" ·")}).click();
+    await panel.locator('input[aria-label$="'+id+':gap"]').fill("0");await panel.locator('input[aria-label$="'+id+':stiff"]').fill("175127000000000");
+    if(i<3)await panel.locator('input[aria-label$="'+id+':mu"]').fill("0.3");
+    else{for(const axis of ["x","y","z"])await panel.locator('input[aria-label$="'+id+':'+axis+'"]').fill(String(i===3&&axis==="x"||i>=4&&axis==="z"?1:0));if(i===5)await panel.locator('input[aria-label$="'+id+':negative"]').fill("0");}
+  }
+  await panel.getByRole("checkbox",{name:/I reviewed all entered properties/}).check();await panel.getByRole("status").getByText(/INPUT READY/).waitFor();
+  await panel.getByRole("button",{name:"Transfer reviewed model to solver"}).click();
+  await dialog.getByText(/accepted rigid-mode check/).waitFor({timeout:30000});await dialog.getByRole("button",{name:/Verify Full Nonlinear System in Rust WASM/}).click();await dialog.getByText(/· Rust WASM/).waitFor({timeout:60000});
+  await dialog.getByText("Accepted signed case results / CSV",{exact:true}).click();await dialog.getByLabel("Case",{exact:true}).selectOption("SUS");await dialog.getByLabel("Table",{exact:true}).selectOption("supports");
+  const sdl=page.waitForEvent("download");await dialog.getByRole("button",{name:"Export CSV"}).click();const sf=await sdl;const sc=await readFile(await sf.path(),"utf8");assert(!sc.includes("ANCHORED"));
+  const sumY=sc.split("\n").slice(1).reduce((sum,row)=>sum+Number(row.split(",")[5].replaceAll('"','')),0);assert(Math.abs(sumY-7850*Math.PI/4*(.2191**2-(.2191-2*.00818)**2)*9.80665*(4+Math.sqrt(8)))<1e-3);
+  if(process.env.SCREENSHOT_DIR)await page.screenshot({path:resolve(process.env.SCREENSHOT_DIR,"reviewed-no-anchor-stability.png")});
   assert.deepEqual(errors,[]);
   console.log("PASS actual browser WT01 HOLD; reviewed authored beam transfers exact zero operating properties; real Rust worker candidate accepted; zero page errors.");
 } catch(e) {

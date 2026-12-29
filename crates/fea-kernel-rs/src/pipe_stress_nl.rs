@@ -4,6 +4,7 @@ use faer::sparse::{SparseColMat, Triplet};
 use faer::{Col, Mat, Side};
 use serde::{Deserialize, Serialize};
 use std::f64::consts::PI;
+use crate::pipe_stress_support_rank::{support_rigid_groups,assert_support_rigid_mode_rank,friction_tangent_directions,ActiveSupportDirection};
 use crate::pipe_junction::{PipeStressJunctionSpec,PreparedPipeJunction,PipeJunctionResult};
 use crate::pipe_rigid_projection::{RigidProjection,PipeStressRigidBodySpec,rigid_body_load,RigidBodyWrenchReceipt,recover_rigid_body_port_wrenches};
 use crate::pipe_physical_member::{physical_member_candidate, PhysicalMemberConfig, PhysicalPathSpec};
@@ -116,6 +117,7 @@ pub struct PipeStressMaterialSpec {pub youngs_modulus_pa:f64,pub poissons_ratio:
 pub struct PipeStressReferenceCase{pub id:String,pub formula:String,pub authority:String,pub evidence_ref:String,pub verified:bool}
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct NonlinearPipeStressConfig {
+    #[serde(default)]pub support_stability_profile:Option<String>,
     #[serde(default)]pub reference_case:Option<PipeStressReferenceCase>,
     #[serde(default)]pub junctions:Vec<PipeStressJunctionSpec>,
     #[serde(default)]pub rigid_bodies:Vec<PipeStressRigidBodySpec>,
@@ -634,7 +636,7 @@ where F: Fn(&[f64],Option<&PipeTrial>)->Result<PipeTrial,String> {
             Err(e)=>receipts.push(PipeHistoryStep{case_id:case_id.into(),fraction:target,accepted:false,residual:None,iterations:0,reason:Some(e)}),
         }
         step/=2.0;
-        if step<1.0/1024.0 { return Err(format!("Pipe stress HOLD: {case_id} rejected near fraction {target}; no accepted final state.")); }
+        if step<1.0/1024.0 { return Err(format!("Pipe stress HOLD: {case_id} rejected near fraction {target}; no accepted final state. Cause: {}.",receipts.last().and_then(|r|r.reason.as_deref()).unwrap_or("Residual did not converge"))); }
     }
     Err(format!("Pipe stress HOLD: {case_id} step limit."))
 }
@@ -685,8 +687,10 @@ fn eval_supports(
     extra_trips: &mut Vec<Triplet<usize, usize, f64>>,
     fixed_mask: &[bool],
     committed_slip: &[[f64;2]], trial_slip: &mut [[f64;2]],
+    boundary_tangent:bool,trial_rows:&mut Vec<ActiveSupportDirection>,strict_rows:&mut Vec<ActiveSupportDirection>,
 ) -> Vec<SupportEval> {
     let mut out = Vec::with_capacity(supports.len());
+    let mut rank=|node:usize,dir:[f64;3],strict:bool|{if boundary_tangent{trial_rows.push((node,dir));if strict{strict_rows.push((node,dir));}}};
     let mut add_k = |r: usize, c: usize, v: f64| {
         if fixed_mask[r] || fixed_mask[c] || v.abs() <= 1e-24 { return; }
         if r >= c { extra_trips.push(Triplet::new(r, c, v)); }
@@ -712,17 +716,17 @@ fn eval_supports(
                 let g0 = gap_m.max(0.0);
                 let uy = u[d0 + 1];
                 let pen = -g0 - uy; // > 0 when resting on shoe
-                if pen > 0.0 {
-                    let ny = ky * pen;
+                if pen > 0.0 || boundary_tangent&&pen==0.0 {
+                    let ny = ky * pen.max(0.0);rank(*node_index,[0.,1.,0.],ny>0.0);
                     f_int[d0 + 1] -= ny;
                     add_k(d0 + 1, d0 + 1, ky);
 
                     let (reaction,slip,sliding,tangent)=friction_return([u[d0],u[d0+2]],committed_slip[si],kt,ny,*friction_mu);
                     trial_slip[si]=slip;
-                    let [rx,rz]=reaction;let [a,b,c]=tangent;
+                    let [rx,rz]=reaction;let [a,b,c]=tangent;for dir in friction_tangent_directions(tangent){rank(*node_index,dir,ny>0.0);}
                     f_int[d0]-=rx;f_int[d0+2]-=rz;
                     add_k(d0,d0,a);add_k(d0+2,d0+2,b);add_k(d0+2,d0,c);
-                    let st=if *friction_mu<=0.0{"CLOSED"}else if sliding{"SLIDING"}else{"STICK"};
+                    let st=if ny<=0.0{"TOUCHING"}else if *friction_mu<=0.0{"CLOSED"}else if sliding{"SLIDING"}else{"STICK"};
                     out.push(SupportEval { status: st.into(), reaction_n: [rx, ny, rz], moment_nm: [0.0; 3], friction_n: rx.hypot(rz), lifted: false });
                 } else {
                     trial_slip[si]=[u[d0],u[d0+2]];
@@ -736,8 +740,8 @@ fn eval_supports(
                 let g = gap_m.max(0.0);
                 let u_d = u[d0] * dir[0] + u[d0 + 1] * dir[1] + u[d0 + 2] * dir[2];
                 let excess = if u_d > g { u_d - g } else if u_d < -g { u_d + g } else { 0.0 };
-                if excess.abs() > 0.0 {
-                    let f_mag = -kg * excess; // reaction on pipe opposing displacement
+                if excess.abs() > 0.0 || boundary_tangent&&(g==0.0||u_d.abs()==g) {
+                    rank(*node_index,dir,excess!=0.0||g==0.0);let f_mag = -kg * excess; // reaction on pipe opposing displacement
                     for c in 0..3 { f_int[d0 + c] -= f_mag * dir[c]; }
                     for r in 0..3 {
                         for c in r..3 { add_k(d0 + c, d0 + r, kg * dir[r] * dir[c]); }
@@ -765,8 +769,9 @@ fn eval_supports(
                 } else {
                     0.0
                 };
-                if excess.abs() > 0.0 {
-                    let f_mag = -ks * excess;
+                let bilateral_zero=*pos_gap_m==0.0&&*neg_gap_m==Some(0.0);
+                if excess.abs() > 0.0 || boundary_tangent&&(bilateral_zero||u_d==*pos_gap_m||neg_gap_m.is_some_and(|ng|u_d == -ng)) {
+                    rank(*node_index,dir,excess!=0.0||bilateral_zero);let f_mag = -ks * excess;
                     for c in 0..3 { f_int[d0 + c] -= f_mag * dir[c]; }
                     for r in 0..3 {
                         for c in r..3 { add_k(d0 + c, d0 + r, ks * dir[r] * dir[c]); }
@@ -784,7 +789,7 @@ fn eval_supports(
             }
             NonlinearPipeSupport::SpringHanger { node_index, cold_load_n, spring_rate_n_m } => {
                 let d0 = node_index * 6;
-                let ks = spring_rate_n_m.max(0.0);
+                let ks = spring_rate_n_m.max(0.0);if ks>0.0{rank(*node_index,[0.,1.,0.],true);}
                 let fy = *cold_load_n - ks * u[d0 + 1];
                 f_int[d0 + 1] -= fy;
                 add_k(d0 + 1, d0 + 1, ks);
@@ -902,13 +907,14 @@ fn validate_pipe_config(cfg: &NonlinearPipeStressConfig) -> Result<(), String> {
       if cfg.elements.iter().any(|e|e.pressure_pa!=0.0){return invalid("junction pressure ownership not qualified");}
       for j in &cfg.junctions{PreparedPipeJunction::prepare(j,&cfg.nodes_m)?;if !ids.insert(&j.id){return invalid("duplicate junction ID");}adj[j.start_node].push(j.end_node);adj[j.end_node].push(j.start_node);}
     }
+    if cfg.support_stability_profile.as_ref().is_some_and(|s|s!="ACTIVE_RIGID_MODE_RANK"){return invalid("unrecognized support stability profile");}
     let mut visited=vec![false;n];
     for i in 0..n {
         if adj[i].is_empty(){return invalid("isolated node");}
         if visited[i]{continue;}
         let mut q=vec![i]; visited[i]=true; let mut k=0;
         while k<q.len(){for &j in &adj[q[k]]{if !visited[j]{visited[j]=true;q.push(j);}}k+=1;}
-        if !q.iter().any(|v| anchors.contains(v)){return invalid("unanchored component");}
+        if !q.iter().any(|v| anchors.contains(v))&&cfg.support_stability_profile.as_deref()!=Some("ACTIVE_RIGID_MODE_RANK"){return invalid("unanchored component");}
     }
     if cfg.occasional_forces.iter().any(|f|f.node_index>=n||!f.force_n.iter().all(|&v|finite(v))) || cfg.seismic_accel_g.is_some_and(|d|!d.iter().all(|&v|finite(v))) || cfg.extra_thermal_scale_cases.as_ref().is_some_and(|v|v.iter().any(|&x|!finite(x))) {return invalid("invalid load");}
     Ok(())
@@ -941,6 +947,7 @@ pub fn solve_nonlinear_pipe_stress(
 
     let rigid=if cfg.rigid_bodies.is_empty(){None}else{Some(RigidProjection::build(&cfg.nodes_m,&cfg.rigid_bodies,&cfg.supports.iter().filter_map(|s|match s{NonlinearPipeSupport::Anchor{node_index}=>Some(*node_index),_=>None}).collect::<Vec<_>>())?)};
     let solve_fixed=rigid.as_ref().map(|p|p.fixed.as_slice()).unwrap_or(&fixed_mask);
+    let stability_profile=cfg.support_stability_profile.as_deref()==Some("ACTIVE_RIGID_MODE_RANK");let groups=if stability_profile{support_rigid_groups(cfg)}else{vec![]};
     // Assemble linear pipe beam stiffness K_base, consistent mass M_base, and load vectors
     let mut k_full_trips: Vec<Triplet<usize, usize, f64>> = Vec::with_capacity(elems.len() * 144);
     let mut k_lower_base: Vec<Triplet<usize, usize, f64>> = Vec::with_capacity(elems.len() * 80);
@@ -1032,7 +1039,8 @@ pub fn solve_nonlinear_pipe_stress(
             for d in 0..dof_count { f_int[d] = fi_col[d]; }
 
             let mut sup_trips = Vec::new();
-            let evals = eval_supports(&cfg.supports, &u, default_sup_k, &mut f_int, &mut sup_trips, &fixed_mask,&committed_slip,&mut trial_slip);
+            let mut trial_rows=Vec::new();let mut strict_rows=Vec::new();
+            let evals = eval_supports(&cfg.supports, &u, default_sup_k, &mut f_int, &mut sup_trips, &fixed_mask,&committed_slip,&mut trial_slip,stability_profile,&mut trial_rows,&mut strict_rows);
             last_evals = evals;last_slip=trial_slip;
             last_sup_trips = sup_trips.clone();
 
@@ -1041,22 +1049,28 @@ pub fn solve_nonlinear_pipe_stress(
             let mut res_sq=[0.0_f64;2];for d in 0..dof_count{if solve_fixed[d]{res[d]=0.0;}else{res_sq[if d%6>=3{1}else{0}]+=res[d]*res[d];}}
             residual=(res_sq[0].sqrt()/force_ref).max(res_sq[1].sqrt()/moment_ref);
             if residual <= 1e-6 && iter > 0 {
-                converged = true;
+                assert_support_rigid_mode_rank(&cfg.nodes_m,&groups,&strict_rows,"accepted")?;converged = true;
                 break;
             }
 
+            assert_support_rigid_mode_rank(&cfg.nodes_m,&groups,&trial_rows,"trial")?;
             let mut all_trips = Vec::with_capacity(k_lower_base.len() + sup_trips.len() + dof_count);
             all_trips.extend_from_slice(&k_lower_base);
             all_trips.extend_from_slice(&sup_trips);
             if let Some(p)=&rigid{all_trips=p.project_lower(&all_trips);}
             for d in 0..dof_count { if solve_fixed[d] { all_trips.push(Triplet::new(d, d, 1.0)); } }
 
+            let scale=if stability_profile{
+               let mut diag=vec![0.0_f64;dof_count];for t in &all_trips{if t.row==t.col{diag[t.row]+=t.val;}}
+               if diag.iter().any(|x|!x.is_finite()||*x<=0.0){return Err("Pipe stress HOLD: invalid stiffness diagonal".into());}
+               let s=diag.iter().map(|x|1./x.sqrt()).collect::<Vec<_>>();for t in &mut all_trips{t.val*=s[t.row]*s[t.col];}s
+            }else{vec![1.;dof_count]};
             let k_sp = SparseColMat::<usize, f64>::try_new_from_triplets(dof_count, dof_count, &all_trips)
                 .map_err(|e| format!("Nonlinear pipe K build failed: {e:?}"))?;
             let llt = k_sp.sp_cholesky(Side::Lower)
                 .map_err(|e| format!("Nonlinear pipe Cholesky failed (check supports/anchors): {e:?}"))?;
-            let rhs_col = Col::<f64>::from_fn(dof_count, |i| res[i]);
-            let dq=llt.solve(&rhs_col);let du=(0..dof_count).map(|d|dq[d]).collect::<Vec<_>>();
+            let rhs_col = Col::<f64>::from_fn(dof_count, |i| res[i]*scale[i]);
+            let dq=llt.solve(&rhs_col);let du=(0..dof_count).map(|d|dq[d]*scale[d]).collect::<Vec<_>>();
             let du=rigid.as_ref().map(|p|p.expand(&du)).unwrap_or(du);
             for d in 0..dof_count {if !fixed_mask[d]{u[d]+=du[d];}}
         }
@@ -1099,7 +1113,7 @@ pub fn solve_nonlinear_pipe_stress(
 
     // Extract Cold (SUS) and Hot Operating (OPE) active-support natural frequencies!
     let n_modes = cfg.num_modes.unwrap_or(4);
-    let modal_held=cfg.reference_case.is_some()||rigid.is_some()||!joints.is_empty()||elems.iter().any(|p|p.physical_arc.is_some()||p.taper.is_some());
+    let modal_held=stability_profile||cfg.reference_case.is_some()||rigid.is_some()||!joints.is_empty()||elems.iter().any(|p|p.physical_arc.is_some()||p.taper.is_some());
     let cold_modes_hz=if modal_held{vec![]}else{extract_linearized_modes(dof_count,&fixed_mask,&k_lower_base,&k_sup_cold,&m_lower_base,n_modes)};
     let hot_operating_modes_hz=if modal_held{vec![]}else{extract_linearized_modes(dof_count,&fixed_mask,&k_lower_base,&k_sup_hot,&m_lower_base,n_modes)};
 

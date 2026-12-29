@@ -283,6 +283,7 @@ export function PipeStressModal({ open, pipeStressPort, savedSpec, unitSystem = 
                   </span>
                 </div>
 
+                {activeSpec.supportStabilityProfile==="ACTIVE_RIGID_MODE_RANK"&&<div role="status" className="rounded border border-sky-700 p-2 text-sky-200">Explicit active-restraint stability profile: accepted rigid-mode check; equilibrated stiffness solution; no artificial anchor. Modal qualification held.</div>}
                 {shown.referenceCase&&<div role="status" className="rounded border border-amber-700 p-2 text-amber-200">{shown.referenceCase.id} · {shown.referenceCase.formula} · {shown.referenceCase.authority} · {shown.referenceCase.evidenceRef}. Original source values retained; pressure, thermal, seismic and occasional not evaluated.</div>}
                 {!!activeSpec.junctions?.length&&<div role="status" className="rounded border border-amber-700 p-2 text-amber-200">HOLD: {activeSpec.junctions.length} explicit six-DOF junctions report local actions and relative motion. Junction stress/code evaluation, pressure and dynamic qualification not evaluated.</div>}
                 {!!activeSpec.rigidBodies?.length&&<div role="status" className="rounded border border-amber-700 p-2 text-amber-200">HOLD: {activeSpec.rigidBodies.length} reviewed rigid bodies contribute exact kinematics and COG mass only. Rigid-body port stress, pressure, modal and inertia qualification not evaluated. Displayed ratios apply only to flexible members.</div>}

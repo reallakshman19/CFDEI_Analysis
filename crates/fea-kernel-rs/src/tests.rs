@@ -1964,7 +1964,7 @@ use crate::pipe_stress_nl::{
 fn nonlinear_pipe_propped_cantilever_coulomb_thermal_drag_matches_exact_analytical() {
     // 8m straight 8" Sch 40 water-filled steel pipe anchored at N0=(0,0,0), resting on a +Y rack shoe
     // with Coulomb friction mu=0.30 at N1=(8,0,0). Heated by +200 C!
-    let out = solve_nonlinear_pipe_stress(&NonlinearPipeStressConfig { reference_case:None,junctions:vec![],rigid_bodies:vec![],material_by_element:None,
+    let out = solve_nonlinear_pipe_stress(&NonlinearPipeStressConfig { support_stability_profile:None,reference_case:None,junctions:vec![],rigid_bodies:vec![],material_by_element:None,
         nodes_m: vec![[0.0, 0.0, 0.0], [8.0, 0.0, 0.0]],
         elements: vec![PipeStressElementSpec {
             id: "RUN_1".into(), start_node: 0, end_node: 1,
@@ -2010,7 +2010,7 @@ fn nonlinear_pipe_propped_cantilever_coulomb_thermal_drag_matches_exact_analytic
 fn thermal_vertical_riser_lifts_pipe_off_rack_shoe_and_drops_operating_natural_frequency() {
     // Anchor at (0,0,0) -> horizontal 4m -> Rack Shoe (+Y rest) at (4,0,0) -> horizontal 4m -> top of vertical riser at (8,0,0) -> Anchor at base of riser (8,-3,0)
     // When heated +180 C, the 3m vertical riser expands +6.5 mm UPWARD (+Y), lifting the mid-span shoe OFF its rack!
-    let out = solve_nonlinear_pipe_stress(&NonlinearPipeStressConfig { reference_case:None,junctions:vec![],rigid_bodies:vec![],material_by_element:None,
+    let out = solve_nonlinear_pipe_stress(&NonlinearPipeStressConfig { support_stability_profile:None,reference_case:None,junctions:vec![],rigid_bodies:vec![],material_by_element:None,
         nodes_m: vec![[0.0, 0.0, 0.0], [4.0, 0.0, 0.0], [8.0, 0.0, 0.0], [8.0, -3.0, 0.0]],
         elements: vec![
             PipeStressElementSpec { id: "E1".into(), start_node: 0, end_node: 1, outer_diameter_mm: 219.1, wall_thickness_mm: 8.18, corrosion_allowance_mm: None, fitting_kind: PipeFittingKind::Straight, bend_radius_m: None, physical_arc: None,physical_taper:None, pad_thickness_mm: None, branch_od_mm: None, branch_wall_mm: None, pressure_pa: 2e6, delta_temp_c: 180.0, fluid_density_kg_m3: 800.0, insulation_mass_kg_m: Some(4.0) },
@@ -2053,7 +2053,7 @@ fn thermal_vertical_riser_lifts_pipe_off_rack_shoe_and_drops_operating_natural_f
 
 #[test]
 fn bilateral_guide_gap_deadband_remains_free_below_gap_and_engages_above() {
-    let run_with_fz = |fz: f64| solve_nonlinear_pipe_stress(&NonlinearPipeStressConfig { reference_case:None,junctions:vec![],rigid_bodies:vec![],material_by_element:None,
+    let run_with_fz = |fz: f64| solve_nonlinear_pipe_stress(&NonlinearPipeStressConfig { support_stability_profile:None,reference_case:None,junctions:vec![],rigid_bodies:vec![],material_by_element:None,
         nodes_m: vec![[0.0, 0.0, 0.0], [4.0, 0.0, 0.0]],
         elements: vec![PipeStressElementSpec {
             id: "C1".into(), start_node: 0, end_node: 1,
@@ -2295,7 +2295,7 @@ fn asme_b31j_branch_flexibility_multi_thermal_and_6dof_anchor_moments() {
     assert!(un_j.b31j_k_ob > 3.0 && un_j.b31j_k_ob > rf_j.b31j_k_ob);
 
     // Multi-thermal envelope (T1=+180 C, T2=-90 C cold swing via scale -0.5) must produce larger EXP range than T1 alone!
-    let make_ps = |extras: Option<Vec<f64>>| solve_nonlinear_pipe_stress(&NonlinearPipeStressConfig { reference_case:None,junctions:vec![],rigid_bodies:vec![],material_by_element:None,
+    let make_ps = |extras: Option<Vec<f64>>| solve_nonlinear_pipe_stress(&NonlinearPipeStressConfig { support_stability_profile:None,reference_case:None,junctions:vec![],rigid_bodies:vec![],material_by_element:None,
         nodes_m: vec![[0.0, 0.0, 0.0], [4.0, 0.0, 0.0], [4.0, 0.0, 3.0]],
         elements: vec![
             PipeStressElementSpec { id: "L1".into(), start_node: 0, end_node: 1, outer_diameter_mm: 219.1, wall_thickness_mm: 8.18, corrosion_allowance_mm: None, fitting_kind: PipeFittingKind::WeldingElbow, bend_radius_m: Some(0.305), physical_arc: None,physical_taper:None, pad_thickness_mm: None, branch_od_mm: None, branch_wall_mm: None, pressure_pa: 2e6, delta_temp_c: 180.0, fluid_density_kg_m3: 800.0, insulation_mass_kg_m: Some(4.0) },
@@ -2318,7 +2318,7 @@ fn asme_b31j_branch_flexibility_multi_thermal_and_6dof_anchor_moments() {
 
 #[test]
 fn nonlinear_pipe_gravity_fixed_end_recovery_independent_oracle() {
-    let mut cfg = NonlinearPipeStressConfig { reference_case:None,junctions:vec![],rigid_bodies:vec![],material_by_element:None,
+    let mut cfg = NonlinearPipeStressConfig { support_stability_profile:None,reference_case:None,junctions:vec![],rigid_bodies:vec![],material_by_element:None,
         nodes_m: vec![[0.0,0.0,0.0],[8.0,0.0,0.0]],
         elements: vec![PipeStressElementSpec {
             id:"oracle".into(), start_node:0, end_node:1, outer_diameter_mm:219.1, wall_thickness_mm:8.18,
@@ -2347,7 +2347,7 @@ fn nonlinear_pipe_gravity_fixed_end_recovery_independent_oracle() {
 #[test]
 fn nonlinear_pipe_physical_arc_assembly_gravity_and_temperature() {
     use crate::pipe_stress_nl::PipePhysicalArc;
-    let out=solve_nonlinear_pipe_stress(&NonlinearPipeStressConfig{reference_case:None,junctions:vec![],rigid_bodies:vec![],material_by_element:None,
+    let out=solve_nonlinear_pipe_stress(&NonlinearPipeStressConfig{support_stability_profile:None,reference_case:None,junctions:vec![],rigid_bodies:vec![],material_by_element:None,
       nodes_m:vec![[1.,0.,0.],[0.,1.,0.]],
       elements:vec![PipeStressElementSpec{id:"native-arc".into(),start_node:0,end_node:1,outer_diameter_mm:219.1,wall_thickness_mm:8.18,corrosion_allowance_mm:None,
         fitting_kind:PipeFittingKind::WeldingElbow,bend_radius_m:Some(1.),physical_arc:Some(PipePhysicalArc{center_m:[0.;3],normal:[0.,0.,1.],sweep_rad:std::f64::consts::PI/2.,in_plane_flexibility:1.,out_of_plane_flexibility:1.,torsion_flexibility:1.,sif_in_plane:1.,sif_out_of_plane:1.}),physical_taper:None,pad_thickness_mm:None,branch_od_mm:None,branch_wall_mm:None,
@@ -2367,7 +2367,7 @@ fn nonlinear_pipe_physical_arc_assembly_gravity_and_temperature() {
 #[test]
 fn nonlinear_pipe_rigid_body_exact_kinematics_and_gravity() {
     use crate::pipe_rigid_projection::PipeStressRigidBodySpec;
-    let out=solve_nonlinear_pipe_stress(&NonlinearPipeStressConfig{reference_case:None,junctions:vec![],rigid_bodies:vec![PipeStressRigidBodySpec{id:"V1".into(),start_node:1,end_node:2,mass_kg:30.,cog_m:[2.4,0.2,0.6],zero_thermal_strain_reviewed:true}],material_by_element:None,
+    let out=solve_nonlinear_pipe_stress(&NonlinearPipeStressConfig{support_stability_profile:None,reference_case:None,junctions:vec![],rigid_bodies:vec![PipeStressRigidBodySpec{id:"V1".into(),start_node:1,end_node:2,mass_kg:30.,cog_m:[2.4,0.2,0.6],zero_thermal_strain_reviewed:true}],material_by_element:None,
       nodes_m:vec![[0.,0.,0.],[2.,0.,0.],[3.,0.,1.]],
       elements:vec![PipeStressElementSpec{id:"E1".into(),start_node:0,end_node:1,outer_diameter_mm:219.1,wall_thickness_mm:8.18,corrosion_allowance_mm:None,
         fitting_kind:PipeFittingKind::Straight,bend_radius_m:None,physical_arc:None,physical_taper:None,pad_thickness_mm:None,branch_od_mm:None,branch_wall_mm:None,
@@ -2395,7 +2395,7 @@ fn nonlinear_pipe_coincident_joint_exact_series_compliance() {
     use crate::pipe_junction::PipeStressJunctionSpec;
     use crate::pipe_stress_nl::OccasionalNodalForce;
     let kk=[2e6,3e6,4e6,5e5,6e5,7e5];let stiffness=std::array::from_fn(|i|std::array::from_fn(|j|if i==j{kk[i]}else{0.}));
-    let out=solve_nonlinear_pipe_stress(&NonlinearPipeStressConfig{reference_case:None,junctions:vec![PipeStressJunctionSpec{id:"J1".into(),start_node:0,end_node:1,axis:[1.,0.,0.],plane_normal:[0.,0.,1.],stiffness,evidence_ref:"Independent spring control".into()}],rigid_bodies:vec![],material_by_element:None,
+    let out=solve_nonlinear_pipe_stress(&NonlinearPipeStressConfig{support_stability_profile:None,reference_case:None,junctions:vec![PipeStressJunctionSpec{id:"J1".into(),start_node:0,end_node:1,axis:[1.,0.,0.],plane_normal:[0.,0.,1.],stiffness,evidence_ref:"Independent spring control".into()}],rigid_bodies:vec![],material_by_element:None,
       nodes_m:vec![[0.,0.,0.],[0.,0.,0.],[2.,0.,0.]],
       elements:vec![PipeStressElementSpec{id:"E1".into(),start_node:1,end_node:2,outer_diameter_mm:219.1,wall_thickness_mm:8.18,corrosion_allowance_mm:None,
         fitting_kind:PipeFittingKind::Straight,bend_radius_m:None,physical_arc:None,physical_taper:None,pad_thickness_mm:None,branch_od_mm:None,branch_wall_mm:None,
@@ -2414,7 +2414,7 @@ fn nonlinear_pipe_coincident_joint_exact_series_compliance() {
 #[test]
 fn nonlinear_pipe_named_reference_case_exact_hanger_authority() {
     use crate::pipe_stress_nl::PipeStressReferenceCase;
-    let mut cfg=NonlinearPipeStressConfig{reference_case:Some(PipeStressReferenceCase{id:"W+H-control".into(),formula:"W+H".into(),authority:"OWNER_BENCHMARK_REFERENCE".into(),evidence_ref:"Independent cold control".into(),verified:true}),junctions:vec![],rigid_bodies:vec![],material_by_element:None,
+    let mut cfg=NonlinearPipeStressConfig{support_stability_profile:None,reference_case:Some(PipeStressReferenceCase{id:"W+H-control".into(),formula:"W+H".into(),authority:"OWNER_BENCHMARK_REFERENCE".into(),evidence_ref:"Independent cold control".into(),verified:true}),junctions:vec![],rigid_bodies:vec![],material_by_element:None,
       nodes_m:vec![[0.,0.,0.],[2.,0.,0.]],
       elements:vec![PipeStressElementSpec{id:"E1".into(),start_node:0,end_node:1,outer_diameter_mm:219.1,wall_thickness_mm:8.18,corrosion_allowance_mm:None,
         fitting_kind:PipeFittingKind::Straight,bend_radius_m:None,physical_arc:None,physical_taper:None,pad_thickness_mm:None,branch_od_mm:None,branch_wall_mm:None,
@@ -2426,4 +2426,23 @@ fn nonlinear_pipe_named_reference_case_exact_hanger_authority() {
     cfg.reference_case.as_mut().unwrap().formula="W".into();assert!(solve_nonlinear_pipe_stress(&cfg).is_err());
     cfg.supports[1]=NonlinearPipeSupport::SpringHanger{node_index:1,cold_load_n:0.,spring_rate_n_m:0.};cfg.reference_case.as_mut().unwrap().id="W-control".into();
     let bare=solve_nonlinear_pipe_stress(&cfg).unwrap();assert!((bare.case_results[0].support_reactions[0].force_n[1]-2.*w).abs()<1e-6);assert_eq!(bare.passes_b313,None);
+}
+
+#[test]
+fn nonlinear_pipe_no_anchor_active_rank_and_scaled_stiffness() {
+    use crate::pipe_stress_nl::OccasionalNodalForce;
+    for stiffness in [1e9,1.75127e14] {
+      let elements=(0..3).map(|i|PipeStressElementSpec{id:format!("E{i}"),start_node:i,end_node:(i+1)%3,outer_diameter_mm:219.1,wall_thickness_mm:8.18,corrosion_allowance_mm:None,
+          fitting_kind:PipeFittingKind::Straight,bend_radius_m:None,physical_arc:None,physical_taper:None,pad_thickness_mm:None,branch_od_mm:None,branch_wall_mm:None,pressure_pa:0.,delta_temp_c:0.,fluid_density_kg_m3:0.,insulation_mass_kg_m:Some(0.)}).collect();
+      let mut supports=(0..3).map(|node_index|NonlinearPipeSupport::RestY{node_index,gap_m:0.,friction_mu:0.3,stiffness_n_m:Some(stiffness)}).collect::<Vec<_>>();
+      supports.push(NonlinearPipeSupport::GuideGap{node_index:0,direction:[1.,0.,0.],gap_m:0.,stiffness_n_m:Some(stiffness)});
+      supports.push(NonlinearPipeSupport::GuideGap{node_index:0,direction:[0.,0.,1.],gap_m:0.,stiffness_n_m:Some(stiffness)});
+      supports.push(NonlinearPipeSupport::LimitStop{node_index:1,direction:[0.,0.,1.],pos_gap_m:0.,neg_gap_m:Some(0.),stiffness_n_m:Some(stiffness)});
+      let mut cfg=NonlinearPipeStressConfig{support_stability_profile:Some("ACTIVE_RIGID_MODE_RANK".into()),reference_case:None,junctions:vec![],rigid_bodies:vec![],material_by_element:None,nodes_m:vec![[0.,0.,0.],[2.,0.,0.],[2.,0.,2.]],elements,supports,occasional_forces:vec![OccasionalNodalForce{node_index:1,force_n:[100.,0.,0.]}],youngs_modulus_pa:200e9,poissons_ratio:0.3,metal_density_kg_m3:7850.,thermal_alpha_per_k:12e-6,allowable_sc_pa:138e6,allowable_sh_pa:138e6,cyclic_factor_f:Some(1.),use_liberal_allowable:false,num_modes:Some(2),seismic_accel_g:None,extra_thermal_scale_cases:None};
+      let out=solve_nonlinear_pipe_stress(&cfg).unwrap();
+      let area=std::f64::consts::PI/4.0*(0.2191_f64.powi(2)-(0.2191_f64-2.*0.00818).powi(2));let weight=7850.*area*9.80665*(4.+8_f64.sqrt());
+      assert!((out.case_results[0].support_reactions.iter().map(|r|r.force_n[1]).sum::<f64>()-weight).abs()<1e-4);
+      assert!(out.case_results.iter().all(|r|r.equilibrium.force_relative<1e-6&&r.equilibrium.moment_relative<1e-6));
+      cfg.supports.pop();assert!(solve_nonlinear_pipe_stress(&cfg).unwrap_err().contains("5/6 rigid modes"));
+    }
 }
