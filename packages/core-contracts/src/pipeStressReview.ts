@@ -1,5 +1,6 @@
 import type { NonlinearPipeStressSpec, NonlinearPipeSupportSpec, PipeStressElementSpec } from "./pipeStressContracts";
 import type { Vec3 } from "./math3d";
+import { projectReviewedVisualMarkers } from "./pipeStressTopologyReview";
 import type { PipingNetworkSpec, PipingSupportRecordSpec } from "./pipingContracts";
 
 /** Owner-reviewed inputs; no value in this contract is derived from a glyph or demo default. */
@@ -13,6 +14,7 @@ export interface PipeStressReviewInput {
   operatingBySegment: Record<string, ReviewedPipeOperating>;
   /** Exact source restraint ID. A record's law is reviewed individually, never by node type. */
   supportsByRecord: Record<string, NonlinearPipeSupportSpec>;
+  excludedVisualMarkerProposalIds?: string[];
 }
 export interface PipeStressReviewIssue {
   code: string; entity: "node" | "segment" | "support" | "model"; id: string; message: string;
@@ -30,8 +32,13 @@ const vec = (v: unknown): v is Vec3 => Array.isArray(v) && v.length === 3 && v.e
 
 /** Bounded, source-faithful first gate. Complex source fittings remain explicit HOLD until physical models exist. */
 export function reviewNetworkForPipeStress(network: PipingNetworkSpec, review?: PipeStressReviewInput): PipeStressReview {
+  const original=network;
+  const projection=projectReviewedVisualMarkers(original,review?.excludedVisualMarkerProposalIds);
+  network=projection.network;
+  const originalIndex=new Map(original.nodes.map((n,i)=>[n.id,i]));
   const issues: PipeStressReviewIssue[] = [];
   const add = (code: string, entity: PipeStressReviewIssue["entity"], id: string, message: string) => issues.push({ code, entity, id, message });
+  for(const id of projection.rejectedIds) add("STALE_PROJECTION","model",id,"Selected topology proposal is no longer eligible; no exclusions applied.");
   for (const d of network.uxmlMeta?.diagnostics ?? []) if (d.code.startsWith("STRUCTURAL_") || ["DANGLING_PORT", "UNRESOLVED_SUPPORT", "VISUAL_CORNER_ONLY"].includes(d.code))
     add("SOURCE_TOPOLOGY", "model", d.recordId ?? network.id, d.message);
   if (network.uxmlMeta?.profile === "XML-ELBOW-TOPOLOGY") add("SOURCE_TOPOLOGY", "model", network.id, "Legacy graphical elbow topology is not a source-authoritative structural model.");
@@ -80,10 +87,10 @@ export function reviewNetworkForPipeStress(network: PipingNetworkSpec, review?: 
         add("SUPPORT_HOST", "support", r.id, "Support host/station not bound to a physical endpoint.");
       }
       const law = review?.supportsByRecord[r.id];
-      if (!law || law.nodeIndex !== nodeIndex || !validReviewedLaw(r, law)) {
+      if (!law || law.nodeIndex !== originalIndex.get(n.id) || !validReviewedLaw(r, law, network, n.id)) {
         add("SUPPORT_LAW", "support", r.id, "Review exact restraint family, direction, sign, gap, stiffness, friction and/or spring preload."); continue;
       }
-      supports.push(structuredClone(law));
+      supports.push({...structuredClone(law),nodeIndex});
       if (law.kind === "anchor") anchorIndices.add(nodeIndex);
     }
   });
@@ -101,19 +108,40 @@ export function reviewNetworkForPipeStress(network: PipingNetworkSpec, review?: 
   if (!m || !positive(m.youngsModulusPa) || !number(m.poissonsRatio) || m.poissonsRatio < 0 || m.poissonsRatio >= 0.5 ||
       !positive(m.metalDensityKgM3) || !number(m.thermalAlphaPerK) || !positive(m.allowableScPa) || !positive(m.allowableShPa) ||
       !positive(m.cyclicFactorF) || typeof m.useLiberalAllowable !== "boolean") add("MATERIAL_REVIEW", "model", network.id, "Review uniform material, allowables, cyclic factor and liberal allowable basis explicitly.");
-  const spec = issues.length === 0 && m ? { name: network.name, reviewedSource: { networkId: network.id, nodeIds: network.nodes.map(n => n.id), supportRecordIds }, nodesM, elements, supports, occasionalForces: [], ...m, numModes: 4 } : null;
+  const spec = issues.length === 0 && m ? { name: network.name, reviewedSource: { networkId: network.id, nodeIds: network.nodes.map(n => n.id), supportRecordIds, excludedVisualMarkerIds: projection.excludedIds }, nodesM, elements, supports, occasionalForces: [], ...m, numModes: 4 } : null;
   return { issues, spec, nodeIds: network.nodes.map(n => n.id), supportRecordIds };
 }
 
-function validReviewedLaw(record: PipingSupportRecordSpec, law: NonlinearPipeSupportSpec): boolean {
+function validReviewedLaw(record: PipingSupportRecordSpec, law: NonlinearPipeSupportSpec, network:PipingNetworkSpec, nodeId:string): boolean {
   const f = record.family.toUpperCase().replace(/[_ -]/g, "");
   const axis = record.axis?.replace(/^[+-]/, "").toUpperCase();
   const sign = record.sign || record.axis?.match(/^[+-]/)?.[0];
   const aligned = (direction: Vec3) => !axis || ["X","Y","Z"].some((a,i) => a===axis && Math.abs(direction[i]) / Math.hypot(...direction) > 1-1e-8);
   const sameGap = (g: number) => record.gapMm === undefined || Math.abs(g*1000-record.gapMm)<1e-8;
+  const raw=record.sourceAttrs??{}, mu=raw.frictionCoefficient;
+  const approx=(v:number,x:unknown)=>typeof x!=="number"||Math.abs(v-x)<=1e-8*Math.max(1,Math.abs(x));
+  const sameMu=(v:number)=>approx(v,mu);
+  // A source axial/lateral restraint must be resolved against its exact bound physical host.
+  const hostDirection=()=>{
+    const host=network.segments.find(s=>(s.sourceBinding?.segmentId===record.hostSegmentId||s.id===record.hostSegmentId)&&(s.startNodeId===nodeId||s.endNodeId===nodeId));
+    const a=network.nodes.find(n=>n.id===host?.startNodeId),b=network.nodes.find(n=>n.id===host?.endNodeId);
+    if(!a||!b)return null; const d=b.positionM.map((v,i)=>v-a.positionM[i]) as Vec3;const length=Math.hypot(...d);
+    return length>1e-9?d.map(v=>v/length) as Vec3:null;
+  };
+  const frame=String(raw.frame??"").toUpperCase(),direction=String(raw.direction??"").toUpperCase();
+  const localDirectionOk=(d:Vec3)=>{
+    if(frame!=="PIPE")return true;
+    const host=hostDirection(); if(!host)return false;
+    const len=Math.hypot(...d);if(len<1e-12)return false;
+    const dot=d.reduce((v,x,i)=>v+x*host[i],0)/len;
+    if(direction==="AXIAL")return Math.abs(dot)>1-1e-8;
+    // Only a horizontal/skew nonvertical single lateral guide normal is mechanically represented here.
+    if(direction==="LATERAL")return Math.abs(host[1])<1-1e-8 && Math.abs(dot)<1e-8 && Math.abs(d[1]/len)<1e-8;
+    return false;
+  };
   if (law.kind === "anchor") return f === "ANCHOR";
-  if (law.kind === "rest_y") return f === "REST" && (!axis || axis === "Y") && sign !== "-" && sameGap(law.gapM) && nonnegative(law.gapM) && nonnegative(law.frictionMu) && positive(law.stiffnessNm);
-  if (law.kind === "guide_gap") return f === "GUIDE" && !sign && sameGap(law.gapM) && vec(law.direction) && aligned(law.direction) && Math.hypot(...law.direction) > 0 && nonnegative(law.gapM) && positive(law.stiffnessNm);
-  if (law.kind === "limit_stop") return ["LINESTOP", "LIMITSTOP"].includes(f) && !sign && sameGap(law.posGapM) && vec(law.direction) && aligned(law.direction) && Math.hypot(...law.direction) > 0 && nonnegative(law.posGapM) && (law.negGapM === undefined || nonnegative(law.negGapM)) && positive(law.stiffnessNm);
-  return ["SPRING", "SPRINGHANGER", "SPRINGCAN"].includes(f) && (!axis || axis==="Y") && sign !== "-" && nonnegative(law.coldLoadN) && nonnegative(law.springRateNm);
+  if (law.kind === "rest_y") return f === "REST" && (!axis || axis === "Y") && sign !== "-" && sameGap(law.gapM) && raw.unilateral !== false && sameMu(law.frictionMu) && nonnegative(law.gapM) && nonnegative(law.frictionMu) && positive(law.stiffnessNm);
+  if (law.kind === "guide_gap") return f === "GUIDE" && !sign && sameGap(law.gapM) && vec(law.direction) && aligned(law.direction) && localDirectionOk(law.direction) && raw.unilateral!==true && sameMu(0) && Math.hypot(...law.direction) > 0 && nonnegative(law.gapM) && positive(law.stiffnessNm);
+  if (law.kind === "limit_stop") return ["LINESTOP", "LIMITSTOP"].includes(f) && !sign && sameGap(law.posGapM) && vec(law.direction) && aligned(law.direction) && localDirectionOk(law.direction) && sameMu(0) && (raw.unilateral===false?law.negGapM!==undefined && sameGap(law.negGapM):raw.unilateral===true?law.negGapM===undefined:true) && Math.hypot(...law.direction) > 0 && nonnegative(law.posGapM) && (law.negGapM === undefined || nonnegative(law.negGapM)) && positive(law.stiffnessNm);
+  return ["SPRING", "SPRINGHANGER", "SPRINGCAN"].includes(f) && (!axis || axis==="Y") && sign !== "-" && nonnegative(law.coldLoadN) && nonnegative(law.springRateNm) && approx(law.coldLoadN,raw.coldLoadN) && approx(law.springRateNm/1000,raw.springRateNPerMm);
 }

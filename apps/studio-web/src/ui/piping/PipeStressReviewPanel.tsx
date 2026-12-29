@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { reviewNetworkForPipeStress, type PipeStressReviewInput, type PipingNetworkSpec, type NonlinearPipeSupportSpec, type Vec3 } from "@g3d/core-contracts";
+import { reviewNetworkForPipeStress, projectReviewedVisualMarkers, type PipeStressReviewInput, type PipingNetworkSpec, type NonlinearPipeSupportSpec, type Vec3 } from "@g3d/core-contracts";
 type Props = { network: PipingNetworkSpec; onTransfer: (r: PipeStressReviewInput) => void; onSelect: (kind: "node" | "segment", id: string) => void };
 const materialFields = [
   ["youngsModulusPa", "Young's modulus (Pa)"], ["poissonsRatio", "Poisson ratio"],
@@ -14,6 +14,9 @@ export function PipeStressReviewPanel({ network, onTransfer, onSelect }: Props) 
   const [fields, setFields] = useState<Record<string, string>>({});
   const [liberal, setLiberal] = useState("");
   const [accepted, setAccepted] = useState(false);
+  const [selected,setSelected]=useState<string[]>([]),[preview,setPreview]=useState<string[]|null>(null),[applied,setApplied]=useState<string[]>([]);
+  const topology=projectReviewedVisualMarkers(network);
+  const previewed=preview ? projectReviewedVisualMarkers(network,preview) : null;
   const val = (key: string) => fields[key]?.trim() ? Number(fields[key]) : NaN;
   const input = (key: string, label: string, placeholder?: string) => <label key={key} className="block text-slate-300">{label}<input aria-label={label + " " + key} type="number" step="any" value={fields[key] ?? ""} placeholder={placeholder} onChange={e => { setAccepted(false); setFields(f => ({ ...f, [key]: e.target.value })); }} className="block w-full border border-slate-600 rounded bg-slate-950 p-1" /></label>;
   const material = Object.fromEntries(materialFields.map(([k]) => [k, val("m:" + k)])) as unknown as PipeStressReviewInput["material"];
@@ -30,12 +33,19 @@ export function PipeStressReviewPanel({ network, onTransfer, onSelect }: Props) 
     else if (f === "LINESTOP" || f === "LIMITSTOP") supportsByRecord[k] = { kind: "limit_stop", nodeIndex, posGapM: gapM, negGapM: fields[k + ":negative"]?.trim() ? val(k + ":negative") / 1000 : undefined, direction, stiffnessNm };
     else if (["SPRING", "SPRINGCAN", "SPRINGHANGER"].includes(f)) supportsByRecord[k] = { kind: "spring_hanger", nodeIndex, coldLoadN: val(k + ":cold"), springRateNm: val(k + ":rate") };
   }
-  const review = { material, operatingBySegment, supportsByRecord };
+  const review = { material, operatingBySegment, supportsByRecord, excludedVisualMarkerProposalIds:applied };
   const result = reviewNetworkForPipeStress(network, review);
   return <section aria-label="Pipe stress source review" className="space-y-2 rounded border border-amber-700 p-2">
     <h3 className="font-semibold text-amber-200">B31.3 candidate · Review source model</h3>
     <p>No inferred restraints or case defaults. Only bounded straight beam mechanics are currently eligible; complex fittings remain HOLD.</p>
     <div role="status">{result.issues.length ? `HOLD · ${result.issues.length} issues` : "INPUT READY · candidate only"}</div>
+    {topology.proposals.length>0 && <details open className="rounded border border-slate-700 p-1"><summary>TopoFix · {topology.proposals.length} source-backed visual markers</summary>
+      <p>These markers have exact restraint-anchor and host-station evidence. Preview and apply only to structural projection; the original drawing is unchanged.</p>
+      <div className="max-h-36 overflow-auto">{topology.proposals.map(p=><label key={p.id} className="block"><input type="checkbox" checked={selected.includes(p.id)} onChange={e=>{setSelected(v=>e.target.checked?[...v,p.id]:v.filter(x=>x!==p.id));setPreview(null);setAccepted(false);}}/> {p.markerLabel} → {p.hostNodeId} ({p.restraintIds.join(", ")})</label>)}</div>
+      <div className="flex gap-1"><button type="button" onClick={()=>{setSelected(topology.proposals.map(p=>p.id));setPreview(null);setAccepted(false);}}>Select eligible</button><button type="button" disabled={!selected.length} onClick={()=>setPreview([...selected])}>Preview selected</button></div>
+      {previewed && <div role="status">Preview: {network.nodes.length} → {previewed.network.nodes.length} structural nodes; {network.segments.length} members and all support records retained. <button type="button" disabled={previewed.rejectedIds.length!==0} onClick={()=>{setApplied(preview!);setPreview(null);setAccepted(false);}}>Apply projection</button></div>}
+      {applied.length>0 && <div role="status">Applied {applied.length} visual marker exclusions to structural preview, no source mutation. <button type="button" onClick={()=>{setApplied([]);setPreview(null);setAccepted(false);}}>Undo projection</button></div>}
+    </details>}
     <details open><summary>Topology / source issues</summary><ul className="max-h-48 overflow-auto">
       {result.issues.map((issue, i) => {
         const focus = issue.entity === "node" || issue.entity === "segment" ? { kind: issue.entity, id: issue.id } :

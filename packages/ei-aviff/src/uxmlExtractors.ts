@@ -210,7 +210,8 @@ function mapSingleUxmlRestraint(id: string, r: RawRecord, fallbackKind: string, 
   const rawKind = strVal(r.kind || fallbackKind || "GUIDE").toUpperCase();
   const dirStr = strVal(r.direction).toUpperCase();
   const isAxisRestraint = rawKind.includes("SINGLE") || rawKind.includes("AXIS");
-  const mappedDir = isAxisRestraint || (/^[+-][XYZ]$/.test(dirStr)) ? mapUxmlAxisToThree(dirStr, storedUp) : {};
+  const globalAxis = strVal(r.frame || "GLOBAL").toUpperCase() === "GLOBAL" && /^[+-]?[XYZ]$/.test(dirStr);
+  const mappedDir = isAxisRestraint || globalAxis ? mapUxmlAxisToThree(dirStr, storedUp) : {};
   const rawGap = r.gap ?? (attrs ? attrs.SUPPORT_GAP_MM ?? attrs.SUPPORT_GAP ?? attrs.GAP_MM ?? attrs.GAP : undefined);
   const gapNum = numOrNull(rawGap);
   const springRate = numOrNull(r.springRateNPerMm) ?? (attrs ? numOrNull(attrs.SPRING_RATE) : null);

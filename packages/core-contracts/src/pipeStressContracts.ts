@@ -40,7 +40,7 @@ export interface OccasionalNodalForceSpec {
 
 export interface NonlinearPipeStressSpec {
   name?: string;
-  reviewedSource?: { networkId: string; nodeIds: string[]; supportRecordIds: string[] };
+  reviewedSource?: { networkId: string; nodeIds: string[]; supportRecordIds: string[]; excludedVisualMarkerIds?: string[] };
   nodesM: Vec3[];
   elements: PipeStressElementSpec[];
   supports: NonlinearPipeSupportSpec[];

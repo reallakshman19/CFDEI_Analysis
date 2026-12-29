@@ -17,6 +17,17 @@ try {
   await panel.getByRole("status").getByText(/HOLD/).waitFor();
   assert(await panel.getByRole("button",{name:"Transfer reviewed model to solver"}).isDisabled());
   assert(await panel.getByText(/outside the member graph/).count()===8);
+  await panel.getByRole("button",{name:"Select eligible"}).click();
+  await panel.getByRole("button",{name:"Preview selected"}).click();
+  await panel.getByText(/44 → 36 structural nodes/).waitFor();
+  await panel.getByRole("button",{name:"Apply projection"}).click();
+  await panel.getByText(/Applied 8 visual marker exclusions/).waitFor();
+  assert(await panel.getByText(/outside the member graph/).count()===0);
+  assert(await panel.getByRole("button",{name:"Transfer reviewed model to solver"}).isDisabled());
+  await page.getByText(/Nodes: 44 · Segs: 34/).waitFor();
+  if(process.env.SCREENSHOT_DIR) await page.screenshot({path:resolve(process.env.SCREENSHOT_DIR,"wt01-source-projection.png")});
+  await panel.getByRole("button",{name:"Undo projection"}).click();
+  assert(await panel.getByText(/outside the member graph/).count()===8);
   if(process.env.SCREENSHOT_DIR) await page.screenshot({path:resolve(process.env.SCREENSHOT_DIR,"wt01-source-hold.png")});
   const simple={id:"reviewed-cantilever",name:"Reviewed cantilever",nodes:[{id:"source-A",label:"Anchor",positionM:[0,0,0],kind:"anchor",supports:[{id:"A1",family:"ANCHOR"}]},{id:"source-B",label:"Tip",positionM:[8,0,0],kind:"free"}],segments:[{id:"pipe-source-stable",label:"8 m pipe",startNodeId:"source-A",endNodeId:"source-B",npsLabel:"8",schedule:"40",outerDiameterMm:219.1,wallThicknessMm:8.18,fluidPhase:"gas",fluidDensityKgM3:25,fluidVelocityMs:20,speedOfSoundMs:420,operatingPressurePa:1e6,supportClass:"medium"}]};
   await page.locator('input[type=file][accept=".json"]').setInputFiles({name:"reviewed.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify(simple))});
