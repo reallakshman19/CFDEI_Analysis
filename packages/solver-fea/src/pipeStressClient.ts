@@ -4,7 +4,7 @@ import type {
   NonlinearPipeStressSpec,
   PipeElementStressResult,
   PipeFittingKind,
-  PipeStressPort, PipeStressHistoryStep, PipeStressCaseResult,
+  PipeStressPort, PipeStressHistoryStep, PipeStressCaseResult,PipeStressKinematicLinkLoad,
   PipeSupportReactionResult,
   Vec3,
 } from "@g3d/core-contracts";
@@ -164,8 +164,8 @@ export function solveNonlinearPipeStressTs(spec: NonlinearPipeStressSpec): Nonli
   for (let i = 0; i < dofCount; i += 1) diagSum += KBase[i * dofCount + i];
   const defaultK = Math.max(1e8, Math.min(1e11, (diagSum / Math.max(1, dofCount)) * 20));
 
-  const solveCase = (fExt: Float64Array, seed?: { u: Float64Array; slip: Slip2[];sups?:Array<{status:string;rx:Vec3;mom:Vec3;fric:number;lifted:boolean}> }) => {
-    if(spec.supportStabilityProfile==="EXACT_NORMAL_REFERENCE")return solvePipeExactNormalCase(spec,KBase,fExt,seed);
+  const solveCase = (fExt: Float64Array, seed?: { u: Float64Array; slip: Slip2[];sups?:Array<{status:string;rx:Vec3;mom:Vec3;fric:number;lifted:boolean}> },fraction=1) => {
+    if(spec.supportStabilityProfile==="EXACT_NORMAL_REFERENCE")return solvePipeExactNormalCase(spec,KBase,fExt,seed,fraction);
     const u = seed ? new Float64Array(seed.u) : new Float64Array(dofCount);
     const committedSlip: Slip2[] = seed?.slip.map(s=>[...s]) ?? spec.supports.map(()=>[0,0]);
     let lastSlip=committedSlip.map(s=>[...s] as Slip2), residual=Infinity, iterations=0;
@@ -279,12 +279,12 @@ export function solveNonlinearPipeStressTs(spec: NonlinearPipeStressSpec): Nonli
     }
 
     recoverAnchorReactions(spec.supports,lastSups,KBase,u,fExt,rigid);
-    return { u, converged, sups: lastSups, Kt: lastK, slip:lastSlip, residual, iterations };
+    return { u, converged, sups: lastSups, Kt: lastK, slip:lastSlip, residual, iterations,kinematicLinkLoads:[] as PipeStressKinematicLinkLoad[] };
   };
 
   const caseHistory: PipeStressHistoryStep[]=[];
   const history=spec.supports.some(s=>(s.kind==="rest_y"||s.kind==="normal_constraint")&&s.frictionMu>0);
-  const sus = advancePipePath(spec.referenceCase?.id??"SUS",new Float64Array(dofCount),fSus,undefined,history,solveCase,caseHistory);
+  const sus = advancePipePath(spec.referenceCase?.id??"SUS",new Float64Array(dofCount),fSus,undefined,history,solveCase,caseHistory,spec.referenceCase?.loadFractions);
   const ope = spec.referenceCase?sus:advancePipePath("OPE",fSus,fOpe,sus,history,solveCase,caseHistory);
   const occ = spec.referenceCase?sus:advancePipePath("OCC",fSus,fOcc,sus,history,solveCase,caseHistory);
   if (!sus.converged || !ope.converged || !occ.converged) throw new Error(`Pipe stress HOLD: SUS=${sus.converged}, OPE=${ope.converged}, OCC=${occ.converged}; no accepted physical results.`);
@@ -321,9 +321,10 @@ export function solveNonlinearPipeStressTs(spec: NonlinearPipeStressSpec): Nonli
     const rigidBodyPortLoads=rigid?(()=>{
       const raw=Float64Array.from(f,(v,d)=>-v+state.u.reduce((a,x,j)=>a+KBase[d*dofCount+j]*x,0));
       supportReactions.forEach(q=>{for(let j=0;j<3;j++){raw[6*q.nodeIndex+j]-=q.forceN[j];raw[6*q.nodeIndex+j+3]-=q.momentNm[j];}});
+      for(const l of state.kinematicLinkLoads)for(const [idx,w] of [[l.startNode,l.start],[l.endNode,l.end]] as const)for(let j=0;j<3;j++){raw[6*idx+j]-=w.forceN[j];raw[6*idx+j+3]-=w.momentNm[j];}
       return recoverRigidBodyPortWrenches(spec.nodesM,spec.rigidBodies!,raw);
     })():[];
-    return {caseId,rigidBodyPortLoads,junctionResults:joints.map(j=>j.recover(state.u)),nodeDofs:spec.nodesM.map((_,i)=>Array.from(state.u.slice(i*6,i*6+6))),supportReactions,
+    return {caseId,rigidBodyPortLoads,...(state.kinematicLinkLoads.length?{kinematicLinkLoads:state.kinematicLinkLoads}:{}),junctionResults:joints.map(j=>j.recover(state.u)),nodeDofs:spec.nodesM.map((_,i)=>Array.from(state.u.slice(i*6,i*6+6))),supportReactions,
       memberEndForces:prepared.map(pe=>{const v=elemLocalF(pe,state.u,false,true);for(let k=0;k<12;k++)v[k]-=thermalScale*pe.fThermLoc[k];return {elementId:pe.el.id,localEndForces:Array.from(v)};}),
       equilibrium};
   };

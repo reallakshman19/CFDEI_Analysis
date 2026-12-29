@@ -1,7 +1,7 @@
 import type {NonlinearPipeStressSpec,Vec3} from "@g3d/core-contracts";
 export interface ActiveSupportDirection{nodeIndex:number;direction:Vec3;rotationOnly?:boolean;}
 export function supportRigidGroups(s:NonlinearPipeStressSpec){
- const a=s.nodesM.map(()=>[] as number[]);for(const e of [...s.elements,...(s.rigidBodies??[]),...(s.junctions??[])]){a[e.startNode].push(e.endNode);a[e.endNode].push(e.startNode);}
+ const a=s.nodesM.map(()=>[] as number[]);for(const e of [...s.elements,...(s.rigidBodies??[]),...(s.kinematicLinks??[]),...(s.junctions??[])]){a[e.startNode].push(e.endNode);a[e.endNode].push(e.startNode);}
  const anchored=new Set(s.supports.filter(q=>q.kind==="anchor").map(q=>q.nodeIndex)),visited=new Set<number>(),groups:number[][]=[];
  for(let i=0;i<a.length;i++){if(visited.has(i))continue;const q=[i];visited.add(i);for(let j=0;j<q.length;j++)for(const k of a[q[j]])if(!visited.has(k)){visited.add(k);q.push(k);}if(!q.some(x=>anchored.has(x)))groups.push(q);}
  return groups;

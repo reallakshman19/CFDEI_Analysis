@@ -39,7 +39,7 @@ export interface PipeStressElementSpec {
 
 export type NonlinearPipeSupportSpec =
   | { kind: "anchor"; nodeIndex: number }
-  | { kind:"normal_constraint"; nodeIndex:number; direction:Vec3;gapM:number;bilateral:boolean;frictionMu:number;stiffnessNm?:number }
+  | { kind:"normal_constraint"; nodeIndex:number; direction:Vec3;gapM:number;bilateral:boolean;frictionMu:number;stiffnessNm?:number;bilinear?:{yieldForceN:number;postYieldStiffnessNm:number;basis:"MONOTONIC_ELASTIC_BRANCH"} }
   | { kind:"fixed_dof"; nodeIndex:number;dof:number }
   | { kind: "rest_y"; nodeIndex: number; gapM: number; frictionMu: number; stiffnessNm?: number }
   | { kind: "guide_gap"; nodeIndex: number; direction: Vec3; gapM: number; stiffnessNm?: number }
@@ -56,6 +56,8 @@ export interface PipeStressMaterialSpec {
 }
 /** Reviewed two-port rigid link; zero thermal strain is an explicit physical assumption, not inferred from its class. */
 export interface ReviewedMaterialReceipt{code:"3";number:number;name:string;ordinal:number;sourceRevision:string;temperatureC:number;evidenceRef:string;properties:PipeStressMaterialSpec;}
+export interface PipeStressKinematicLinkSpec {id:string;startNode:number;endNode:number;evidenceRef:string;}
+export interface PipeStressKinematicLinkLoad {id:string;startNode:number;endNode:number;start:PipeStressRigidPortWrench;end:PipeStressRigidPortWrench;}
 export interface PipeStressRigidBodySpec {id:string;startNode:number;endNode:number;massKg:number;cogM:Vec3;zeroThermalStrainReviewed:true;evidenceRef?:string;}
 /** Explicit dimensioned local stiffness for coincident physical connection ports, in N/m and Nm/rad. */
 export interface PipeStressJunctionSpec {id:string;startNode:number;endNode:number;axis:Vec3;planeNormal:Vec3;stiffness:number[][];evidenceRef:string;}
@@ -65,6 +67,7 @@ export interface NonlinearPipeStressSpec {
   supportStabilityProfile?:"ACTIVE_RIGID_MODE_RANK"|"EXACT_NORMAL_REFERENCE";
   junctions?:PipeStressJunctionSpec[];
   rigidBodies?:PipeStressRigidBodySpec[];
+  kinematicLinks?:PipeStressKinematicLinkSpec[];
   name?: string;
   materialByElement?: Record<string,PipeStressMaterialSpec>;
   reviewedSource?: { networkId: string; nodeIds: string[]; supportRecordIds: string[]; excludedVisualMarkerIds?: string[]; reviewedArcProjectionIds?:string[]; reviewedTeeProjectionIds?:string[]; reviewedOutletProjectionIds?:string[]; reviewedCiiIdentityProjectionIds?:string[]; reviewedCiiSectionProjectionIds?:string[]; reviewedMaterialBySegment?:Record<string,ReviewedMaterialReceipt>; excludedGraphicAnchorId?:string; originalOperatingBySegment?:Record<string,{pressurePa:number;deltaTempC:number}>; originalSpringPreloadByRecord?:Record<string,number> };
@@ -127,7 +130,7 @@ export interface PipeElementStressResult {
   stressRecoveryBasis?: string;
 }
 
-export interface ExactContactHistoryReceipt {supportIndex:number;nodeIndex:number;status:string;normalForceN:number;frictionN:[number,number];clearanceM:number;relativeTangentM:[number,number];committedReferenceM:[number,number];frictionLimitN:number;normalClosureResidualM:number;coulombResidualN:number;slipOppositionResidualN:number;}
+export interface ExactContactHistoryReceipt {supportIndex:number;nodeIndex:number;status:string;normalForceN:number;frictionN:[number,number];clearanceM:number;relativeTangentM:[number,number];committedReferenceM:[number,number];frictionLimitN:number;normalClosureResidualM:number;coulombResidualN:number;slipOppositionResidualN:number;bilinearYieldForceN?:number;bilinearYieldMarginN?:number;bilinearLawStatus?:"ELASTIC"|"OPEN";}
 export interface PipeStressHistoryStep {
   caseId: string; fraction: number; accepted: boolean; residual: number | null; iterations: number; reason?: string; exactContacts?:ExactContactHistoryReceipt[];
 }
@@ -136,6 +139,7 @@ export interface PipeStressRigidPortWrench {forceN:Vec3;momentNm:Vec3;}
 export interface PipeStressRigidBodyWrenchReceipt {bodyId:string;startNode:number;endNode:number;massKg:number;cogM:Vec3;start:PipeStressRigidPortWrench;end:PipeStressRigidPortWrench;gravity:PipeStressRigidPortWrench;forceRelative:number;momentRelative:number;}
 export interface PipeStressCaseResult {
   rigidBodyPortLoads?:PipeStressRigidBodyWrenchReceipt[];
+  kinematicLinkLoads?:PipeStressKinematicLinkLoad[];
   junctionResults?:PipeStressJunctionResult[];
   caseId: string;
   nodeDofs: number[][]; // translations in m; rotations in rad

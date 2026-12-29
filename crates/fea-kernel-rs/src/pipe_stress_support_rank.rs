@@ -5,6 +5,7 @@ pub fn support_rigid_groups(cfg:&NonlinearPipeStressConfig)->Vec<Vec<usize>>{
  let mut adj=vec![Vec::new();cfg.nodes_m.len()];
  for e in &cfg.elements{adj[e.start_node].push(e.end_node);adj[e.end_node].push(e.start_node);}
  for e in &cfg.rigid_bodies{adj[e.start_node].push(e.end_node);adj[e.end_node].push(e.start_node);}
+ for e in &cfg.kinematic_links{adj[e.start_node].push(e.end_node);adj[e.end_node].push(e.start_node);}
  for e in &cfg.junctions{adj[e.start_node].push(e.end_node);adj[e.end_node].push(e.start_node);}
  let anchored=cfg.supports.iter().filter_map(|s|if let NonlinearPipeSupport::Anchor{node_index}=s{Some(*node_index)}else{None}).collect::<std::collections::HashSet<_>>();
  let mut visited=vec![false;adj.len()];let mut groups=Vec::new();

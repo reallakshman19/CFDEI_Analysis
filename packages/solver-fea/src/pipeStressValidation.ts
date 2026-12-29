@@ -44,13 +44,14 @@ export function validatePipeStressSpec(s: NonlinearPipeStressSpec): void {
       !nonneg(e.pressurePa) || !n(e.deltaTempC) || !nonneg(e.fluidDensityKgM3) || !nonneg(e.insulationMassKgM ?? 0)) fail("invalid member properties: " + e.id);
   }
   const anchors = new Set<number>(),exact=s.supportStabilityProfile==="EXACT_NORMAL_REFERENCE";
+  if(s.referenceCase?.loadFractions&&!exact)fail("reviewed source load fractions require exact reference profile");
   if(exact&&!s.referenceCase)fail("exact normal constraint profile requires explicitly named cold reference");
   if(exact&&s.supports.some(q=>!["anchor","spring_hanger","normal_constraint","fixed_dof"].includes(q.kind)))fail("exact normal profile cannot mix legacy penalty or unqualified support laws");
   for (const q of s.supports) {
     if (!idx(q.nodeIndex)) fail("invalid support node index.");
     if (q.kind === "anchor") { if (anchors.has(q.nodeIndex)) fail("duplicate anchor."); anchors.add(q.nodeIndex); continue; }
     if(q.kind==="fixed_dof"){if(!exact||!Number.isInteger(q.dof)||q.dof<0||q.dof>5)fail("invalid exact zero DOF constraint");continue;}
-    if(q.kind==="normal_constraint"){if(!exact||!v3(q.direction)||Math.abs(Math.hypot(...q.direction)-1)>1e-8||!nonneg(q.gapM)||typeof q.bilateral!=="boolean"||q.bilateral&&q.gapM!==0||!nonneg(q.frictionMu)||q.frictionMu>0&&q.stiffnessNm!==undefined||q.stiffnessNm!==undefined&&!pos(q.stiffnessNm))fail("invalid or unqualified exact normal support (positive friction requires ideal normal)");continue;}
+    if(q.kind==="normal_constraint"){if(!exact||!v3(q.direction)||Math.abs(Math.hypot(...q.direction)-1)>1e-8||!nonneg(q.gapM)||typeof q.bilateral!=="boolean"||q.bilateral&&q.gapM!==0||!nonneg(q.frictionMu)||q.frictionMu>0&&q.stiffnessNm!==undefined||q.stiffnessNm!==undefined&&!pos(q.stiffnessNm))fail("invalid or unqualified exact normal support (positive friction requires ideal normal)");if(q.bilinear&&(!pos(q.stiffnessNm)||q.frictionMu!==0||q.bilinear.basis!=="MONOTONIC_ELASTIC_BRANCH"||!nonneg(q.bilinear.yieldForceN)||!nonneg(q.bilinear.postYieldStiffnessNm)))fail("invalid source monotonic bilinear elastic branch");continue;}
     if (q.kind === "spring_hanger") { if (!nonneg(q.coldLoadN) || !nonneg(q.springRateNm)) fail("invalid spring preload/rate."); continue; }
     if (q.stiffnessNm !== undefined && !pos(q.stiffnessNm)) fail("invalid restraint stiffness.");
     if (q.kind === "rest_y") { if (!nonneg(q.gapM) || !nonneg(q.frictionMu)) fail("invalid rest gap/friction."); continue; }
@@ -65,6 +66,9 @@ export function validatePipeStressSpec(s: NonlinearPipeStressSpec): void {
       ids.add(b.id);adjacency[b.startNode].push(b.endNode);adjacency[b.endNode].push(b.startNode);
     }
     createRigidProjection(s.nodesM,s.rigidBodies,[...anchors]);
+  }
+  if(s.kinematicLinks?.length){if(!exact)fail("explicit exact reference required for kinematic-only CNode links");
+   for(const l of s.kinematicLinks){if(!l.id||ids.has(l.id)||!idx(l.startNode)||!idx(l.endNode)||l.startNode===l.endNode||!l.evidenceRef?.trim()||Math.hypot(...s.nodesM[l.startNode].map((v,i)=>v-s.nodesM[l.endNode][i]))>1e-10)fail("invalid or noncoincident kinematic-only CNode link");ids.add(l.id);adjacency[l.startNode].push(l.endNode);adjacency[l.endNode].push(l.startNode);}
   }
   if(s.junctions?.length){
     if(s.elements.some(e=>e.pressurePa!==0))fail("junction pressure ownership not qualified.");
