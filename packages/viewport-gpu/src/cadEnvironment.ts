@@ -64,6 +64,7 @@ export class CadStudioEnvironment {
   readonly group = new THREE.Group();
   private readonly gridMesh: THREE.Mesh;
   private readonly gridMat: THREE.ShaderMaterial;
+  private readonly keyLight: THREE.DirectionalLight;
   private readonly triadGroup: THREE.Group;
   private readonly shadowPlane: THREE.Mesh;
 
@@ -86,7 +87,8 @@ export class CadStudioEnvironment {
     key.shadow.camera.top = 10;
     key.shadow.camera.bottom = -10;
     key.shadow.bias = -0.0004;
-    this.group.add(key);
+    this.keyLight = key;
+    this.group.add(key, key.target);
 
     const fill = new THREE.DirectionalLight(0xbad6ff, 0.55);
     fill.position.set(-10, 6, -8);
@@ -163,6 +165,17 @@ export class CadStudioEnvironment {
       0,
       Math.round(target.z / major) * major
     );
+    this.shadowPlane.position.set(target.x, -0.0005, target.z);
+    const shadowHalf = Math.max(8, dist * 1.15);
+    this.keyLight.position.set(target.x + dist * 0.9, target.y + dist * 1.6, target.z + dist * 1.1);
+    this.keyLight.target.position.copy(target);
+    this.keyLight.target.updateMatrixWorld();
+    this.keyLight.shadow.camera.left = -shadowHalf;
+    this.keyLight.shadow.camera.right = shadowHalf;
+    this.keyLight.shadow.camera.top = shadowHalf;
+    this.keyLight.shadow.camera.bottom = -shadowHalf;
+    this.keyLight.shadow.camera.far = Math.max(60, dist * 6);
+    this.keyLight.shadow.camera.updateProjectionMatrix();
   }
 
   dispose(): void {

@@ -234,6 +234,27 @@ export class CadCameraRig {
     this.onMutate();
   }
 
+  /** Smoothly orbits/frames a selected 3D point without changing viewing direction. */
+  focusPoint(point: Vec3, radiusM = 1.6): void {
+    const cam = this.activeCamera;
+    const center = new THREE.Vector3(point[0], point[1], point[2]);
+    const dir = cam.position.clone().sub(this.controls.target);
+    if (dir.lengthSq() < 1e-8) dir.set(1, 0.85, 1);
+    const curDist = dir.length();
+    dir.normalize();
+    const nextDist = Math.max(0.6, Math.min(curDist, radiusM * 3.5));
+
+    this.startPos.copy(cam.position);
+    this.endPos.copy(center).addScaledVector(dir, nextDist);
+    this.startTarget.copy(this.controls.target);
+    this.endTarget.copy(center);
+    this.startUp.copy(cam.up);
+    this.endUp.copy(cam.up);
+    this.animStartMs = performance.now();
+    this.animActive = true;
+    this.onMutate();
+  }
+
   nudgeOrbit(deltaTheta: number): void {
     const cam = this.activeCamera;
     const offset = cam.position.clone().sub(this.controls.target);

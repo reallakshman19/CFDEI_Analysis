@@ -15,6 +15,7 @@ import type {
 import { computeEisingerAllowablePwlDb, supportSpanClass } from "@g3d/core-contracts";
 import { buildEmpiricalHandoffPayload, defaultAcousticSource, type PreferredEmpiricalHandoff } from "./aivFivNetworkOps";
 import { CommittedNumInput } from "./CommittedNumInput";
+import { formatSegmentDisplay, matchScheduleNps } from "./pipingDisplayUtils";
 import { PipingNodeAttachments } from "./PipingNodeAttachments";
 import { buildEiScreeningCsv, buildEiScreeningReportHtml, triggerTextDownload } from "../eiReportExporter";
 
@@ -95,15 +96,19 @@ export function PipingInspectorPanel(props: PipingInspectorPanelProps) {
 
       {seg && report.segmentResults[seg.id] && (() => {
         const r = report.segmentResults[seg.id];
+        const matchedNps = matchScheduleNps(seg.npsLabel, seg.outerDiameterMm, props.schedules);
+        const schedRow = props.schedules.find((s) => s.nps === matchedNps);
         return (
           <div className="space-y-2.5">
             <div className="flex items-center justify-between border-b border-slate-800 pb-1.5">
               <input value={seg.label} onChange={(e) => props.onUpdateSegment({ ...seg, label: e.target.value })}
+                title={formatSegmentDisplay(seg, network)}
                 className="mr-2 w-full rounded border border-slate-700 bg-slate-950 px-1.5 py-0.5 text-xs font-semibold text-white" />
               <span className={`shrink-0 rounded border px-1.5 py-0.5 font-mono text-[10px] ${BAND_BADGE[r.fitBand]}`}>FIT {r.fitLof.toFixed(2)}</span>
             </div>
 
             <div className="space-y-0.5 rounded bg-slate-950/80 p-2 font-mono text-[10px] text-slate-300">
+              <div className="truncate text-sky-300">{formatSegmentDisplay(seg, network)}</div>
               <div>OD {seg.outerDiameterMm} mm × t {seg.wallThicknessMm} mm · D/t {r.dOverT}</div>
               <div>Length: {r.lengthM} m · ID: {r.innerDiameterMm} mm · Ma: {r.machNumber}</div>
               <div>ρv²: {r.kineticEnergyPa.toLocaleString()} Pa · Fv: {r.fvParameter.toLocaleString()} Pa{seg.fluidPhase === "gas" ? ` · FVF ${seg.fluidViscosityPaS ? Math.sqrt(seg.fluidViscosityPaS / 1e-3).toFixed(3) : "1.000"}` : ""}</div>
@@ -119,7 +124,7 @@ export function PipingInspectorPanel(props: PipingInspectorPanelProps) {
 
             <div className="grid grid-cols-2 gap-1.5 border-t border-slate-800 pt-2 text-[11px]">
               <label className="space-y-0.5"><span className="text-[10px] text-slate-400">ASME NPS</span>
-                <select value={seg.npsLabel.replace(/[^0-9.]/g, "")} onChange={(e) => {
+                <select value={matchedNps} onChange={(e) => {
                   const row = props.schedules.find((s) => s.nps === e.target.value);
                   if (!row) return;
                   const wall = row.wallsMm[seg.schedule] ?? Object.values(row.wallsMm)[0] ?? seg.wallThicknessMm;
@@ -130,11 +135,10 @@ export function PipingInspectorPanel(props: PipingInspectorPanelProps) {
               </label>
               <label className="space-y-0.5"><span className="text-[10px] text-slate-400">Schedule</span>
                 <select value={seg.schedule} onChange={(e) => {
-                  const row = props.schedules.find((s) => s.nps === seg.npsLabel.replace(/[^0-9.]/g, ""));
-                  const wall = row?.wallsMm[e.target.value] ?? seg.wallThicknessMm;
+                  const wall = schedRow?.wallsMm[e.target.value] ?? seg.wallThicknessMm;
                   props.onUpdateSegment({ ...seg, schedule: e.target.value, wallThicknessMm: wall });
                 }} className="w-full rounded border border-slate-700 bg-slate-950 px-1.5 py-1 font-mono">
-                  {Object.keys(props.schedules.find((s) => s.nps === seg.npsLabel.replace(/[^0-9.]/g, ""))?.wallsMm ?? { [seg.schedule]: seg.wallThicknessMm }).map((w) => (
+                  {Object.keys(schedRow?.wallsMm ?? { [seg.schedule]: seg.wallThicknessMm }).map((w) => (
                     <option key={w} value={w}>{w}</option>
                   ))}
                 </select>

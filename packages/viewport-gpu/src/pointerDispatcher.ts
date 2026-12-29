@@ -2,6 +2,7 @@ export interface PointerDispatchHooks {
   isInteractionBlocked: () => boolean;
   onHoverCss: (cssX: number, cssY: number) => void;
   onClickCss: (cssX: number, cssY: number, additive: boolean) => void;
+  onDoubleClickCss?: (cssX: number, cssY: number) => void;
 }
 
 /**
@@ -21,7 +22,14 @@ export class ViewportPointerDispatcher {
     this.canvas.addEventListener("pointerdown", this.onPointerDown);
     this.canvas.addEventListener("pointermove", this.onPointerMove);
     this.canvas.addEventListener("pointerup", this.onPointerUp);
+    this.canvas.addEventListener("dblclick", this.onDblClick);
   }
+
+  private readonly onDblClick = (e: MouseEvent): void => {
+    if (this.hooks.isInteractionBlocked()) return;
+    const rect = this.canvas.getBoundingClientRect();
+    this.hooks.onDoubleClickCss?.(e.clientX - rect.left, e.clientY - rect.top);
+  };
 
   private readonly onPointerDown = (e: PointerEvent): void => {
     if (e.button === 0) this.pointerDownPos = [e.clientX, e.clientY];
@@ -58,5 +66,6 @@ export class ViewportPointerDispatcher {
     this.canvas.removeEventListener("pointerdown", this.onPointerDown);
     this.canvas.removeEventListener("pointermove", this.onPointerMove);
     this.canvas.removeEventListener("pointerup", this.onPointerUp);
+    this.canvas.removeEventListener("dblclick", this.onDblClick);
   }
 }

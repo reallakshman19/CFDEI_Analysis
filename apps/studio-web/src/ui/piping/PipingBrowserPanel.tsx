@@ -3,7 +3,9 @@ import type {
   PipingNetworkSpec,
   PipingScreeningReport,
 } from "@g3d/core-contracts";
+import { useState } from "react";
 import { EI_DEMO_NETWORK_META, type EiDemoNetworkId } from "../eiDemoNetworks";
+import { formatPipingEntityLabel, formatSegmentDisplay } from "./pipingDisplayUtils";
 
 const BAND_BADGE: Record<LofBand, string> = {
   low: "bg-emerald-950 text-emerald-300 border-emerald-700/70",
@@ -27,37 +29,31 @@ export interface PipingBrowserPanelProps {
 
 export function PipingBrowserPanel(props: PipingBrowserPanelProps) {
   const { network, report, selectedId, onSelect } = props;
+  const [filterText, setFilterText] = useState("");
+  const q = filterText.trim().toLowerCase();
 
   return (
     <div className="flex flex-1 flex-col overflow-hidden text-xs">
-      <div className="space-y-2 border-b border-slate-800 p-2.5">
-        <div className="flex items-center justify-between">
-          <span className="text-[11px] font-semibold uppercase tracking-wider text-amber-300">AIV/FIV Model Tree</span>
+      <div className="space-y-2 border-b border-slate-800 p-2">
+        <div className="flex flex-wrap items-center justify-between gap-1">
+          <span className="text-[11px] font-semibold uppercase tracking-wider text-amber-300">AIV/FIV Tree</span>
           <span className={`rounded border px-1.5 py-0.5 font-mono text-[10px] font-bold uppercase ${BAND_BADGE[report.governingBand]}`}>
             MAX {report.maxLof.toFixed(2)} ({report.governingMechanism})
           </span>
         </div>
 
-        <div className="flex gap-1">
-          <button type="button" onClick={props.onNewBlank} className="flex-1 rounded bg-amber-600/90 py-1 text-[11px] font-semibold text-white hover:bg-amber-500">
-            + New Blank
+        <div className="flex flex-wrap gap-1">
+          <button type="button" onClick={props.onNewBlank} className="rounded bg-amber-600/90 px-2 py-1 text-[10px] font-semibold text-white hover:bg-amber-500">
+            + Blank
           </button>
-          <button type="button" onClick={props.onTriggerPcfImport} className="rounded bg-slate-800 px-2 py-1 font-mono text-[10px] text-slate-200 hover:bg-slate-700">
-            .PCF
-          </button>
+          <button type="button" onClick={props.onTriggerPcfImport} className="rounded bg-slate-800 px-1.5 py-1 font-mono text-[10px] text-slate-200 hover:bg-slate-700">.PCF</button>
           {props.onTriggerEitImport && (
-            <button type="button" onClick={props.onTriggerEitImport} className="rounded bg-amber-900/60 px-2 py-1 font-mono text-[10px] text-amber-200 hover:bg-amber-800">
-              .EIT
-            </button>
+            <button type="button" onClick={props.onTriggerEitImport} className="rounded bg-amber-900/60 px-1.5 py-1 font-mono text-[10px] text-amber-200 hover:bg-amber-800">.EIT</button>
           )}
           {props.onTriggerUxmlImport && (
-            <button type="button" onClick={props.onTriggerUxmlImport} className="rounded bg-cyan-900/60 px-2 py-1 font-mono text-[10px] text-cyan-200 hover:bg-cyan-800">
-              .UXML
-            </button>
+            <button type="button" onClick={props.onTriggerUxmlImport} className="rounded bg-cyan-900/60 px-1.5 py-1 font-mono text-[10px] text-cyan-200 hover:bg-cyan-800">.UXML</button>
           )}
-          <button type="button" onClick={props.onTriggerJsonImport} className="rounded bg-slate-800 px-2 py-1 font-mono text-[10px] text-sky-300 hover:bg-slate-700">
-            .JSON
-          </button>
+          <button type="button" onClick={props.onTriggerJsonImport} className="rounded bg-slate-800 px-1.5 py-1 font-mono text-[10px] text-sky-300 hover:bg-slate-700">.JSON</button>
         </div>
 
         <select
@@ -67,21 +63,25 @@ export function PipingBrowserPanel(props: PipingBrowserPanelProps) {
           className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 text-[11px] text-sky-300"
         >
           <option value="" disabled>Load AIV/FIV Demo Network...</option>
-          {EI_DEMO_NETWORK_META.map((d) => (
-            <option key={d.id} value={d.id}>{d.title}</option>
-          ))}
+          {EI_DEMO_NETWORK_META.map((d) => <option key={d.id} value={d.id}>{d.title}</option>)}
         </select>
 
-        <div className="flex justify-between font-mono text-[10px] text-slate-400">
-          <span className="text-rose-300">High: {report.highRiskCount}</span>
-          <span className="text-amber-300">Med: {report.mediumRiskCount}</span>
-          <span>Nodes: {network.nodes.length} · Segs: {network.segments.length}</span>
+        <div className="flex flex-wrap justify-between gap-1 font-mono text-[10px] text-slate-400">
+          <span className="text-rose-300">Hi:{report.highRiskCount}</span>
+          <span className="text-amber-300">Med:{report.mediumRiskCount}</span>
+          <span>N:{network.nodes.length} · S:{network.segments.length}</span>
         </div>
         {props.onPushToPipeStress && (
           <button type="button" onClick={props.onPushToPipeStress} className="w-full rounded bg-orange-700/85 py-1 text-[11px] font-semibold text-white hover:bg-orange-600">
-            Export Network → B31.3 Pipe Stress (V1.3)
+            Export → B31.3 Pipe Stress (V1.3)
           </button>
         )}
+        <input
+          value={filterText}
+          onChange={(e) => setFilterText(e.target.value)}
+          placeholder="Filter nodes / lines..."
+          className="w-full rounded border border-slate-800 bg-slate-950 px-2 py-1 text-[11px] text-slate-200 placeholder:text-slate-600"
+        />
       </div>
 
       <div className="flex-1 space-y-3 overflow-y-auto p-2">
@@ -90,16 +90,14 @@ export function PipingBrowserPanel(props: PipingBrowserPanelProps) {
           {network.nodes.map((n) => {
             const r = report.nodeResults[n.id];
             if (!r) return null;
+            const displayLabel = formatPipingEntityLabel(n.label, "Node");
+            if (q && !displayLabel.toLowerCase().includes(q) && !n.kind.toLowerCase().includes(q)) return null;
             return (
               <button
-                key={n.id}
-                type="button"
-                onClick={() => onSelect("node", n.id)}
-                className={`flex w-full items-center justify-between rounded px-2 py-1 text-left ${
-                  selectedId === n.id ? "bg-sky-600/25 ring-1 ring-sky-500" : "hover:bg-slate-800/80"
-                }`}
+                key={n.id} type="button" onClick={() => onSelect("node", n.id)}
+                className={`flex w-full items-center justify-between rounded px-2 py-1 text-left ${selectedId === n.id ? "bg-sky-600/25 ring-1 ring-sky-500" : "hover:bg-slate-800/80"}`}
               >
-                <span className="truncate font-medium text-slate-100">{n.label}</span>
+                <span className="truncate font-medium text-slate-100" title={n.label}>{displayLabel}</span>
                 <span className={`shrink-0 rounded border px-1.5 py-0.5 font-mono text-[9px] ${BAND_BADGE[r.governingBand]}`}>
                   {r.governingMechanism} {r.governingLof.toFixed(2)}
                 </span>
@@ -113,16 +111,14 @@ export function PipingBrowserPanel(props: PipingBrowserPanelProps) {
           {network.segments.map((s) => {
             const r = report.segmentResults[s.id];
             if (!r) return null;
+            const displayLabel = formatSegmentDisplay(s, network);
+            if (q && !displayLabel.toLowerCase().includes(q) && !s.label.toLowerCase().includes(q)) return null;
             return (
               <button
-                key={s.id}
-                type="button"
-                onClick={() => onSelect("segment", s.id)}
-                className={`flex w-full items-center justify-between rounded px-2 py-1 text-left ${
-                  selectedId === s.id ? "bg-sky-600/25 ring-1 ring-sky-500" : "hover:bg-slate-800/80"
-                }`}
+                key={s.id} type="button" onClick={() => onSelect("segment", s.id)}
+                className={`flex w-full items-center justify-between rounded px-2 py-1 text-left ${selectedId === s.id ? "bg-sky-600/25 ring-1 ring-sky-500" : "hover:bg-slate-800/80"}`}
               >
-                <span className="truncate text-slate-200">{s.label}</span>
+                <span className="truncate text-slate-200" title={s.label}>{displayLabel}</span>
                 <span className={`shrink-0 rounded border px-1.5 py-0.5 font-mono text-[9px] ${BAND_BADGE[r.fitBand]}`}>
                   FIT {r.fitLof.toFixed(2)}
                 </span>
