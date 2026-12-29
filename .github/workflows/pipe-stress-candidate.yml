@@ -87,7 +87,17 @@ jobs:
               postProcess -func writeCellCentres -latestTime > log.cellCentres 2>&1
               cd /cases
             done
+            for case in startup_couette_*; do
+              cd "/cases/$case"
+              blockMesh > log.blockMesh 2>&1
+              checkMesh -allGeometry -allTopology > log.checkMesh 2>&1
+              grep -F "Mesh OK" log.checkMesh
+              pimpleFoam > log.pimpleFoam 2>&1
+              cd /cases
+            done
           '
+          python3 scripts/verify_ca_startup_force.py fvm-evidence
+          node --experimental-strip-types scripts/replay_ca_startup_spectrum.mjs fvm-evidence
           python3 scripts/verify_ca_fvm_channel.py fvm-evidence
           python3 scripts/verify_ca_round_pipe.py fvm-evidence
           python3 -m venv "$RUNNER_TEMP/ca-geometry-env"
@@ -98,6 +108,35 @@ jobs:
         with:
           name: actual-v2512-fvm-controls
           path: fvm-evidence
+  source-browser:
+    needs: [frontend, fvm-native]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: actions/download-artifact@v4
+        with:
+          name: actual-v2512-fvm-controls
+          path: fvm-evidence
+      - run: npm ci && npm run build
+      - run: npm install --no-save --package-lock=false playwright@1.51.1
+      - run: npx playwright install --with-deps chromium
+      - name: Actual v2512 signed force source from CSV into browser
+        run: |
+          npm --workspace=@g3d/studio-web run preview -- --host 127.0.0.1 --port 4188 > preview.log 2>&1 &
+          for i in $(seq 1 60); do curl -sf http://127.0.0.1:4188/ >/dev/null && break; sleep 1; done
+          PIPE_STRESS_BROWSER_URL=http://127.0.0.1:4188/ node scripts/ca-force-source-browser.mjs fvm-evidence
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: actual-v2512-force-source-browser
+          path: |
+            force-source-browser-evidence
+            preview.log
   tee-ccx:
     runs-on: ubuntu-24.04
     timeout-minutes: 20

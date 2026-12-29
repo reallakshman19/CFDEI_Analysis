@@ -1,0 +1,24 @@
+import assert from "node:assert/strict";
+import {chromium} from "playwright";
+import {readFile,writeFile,mkdir} from "node:fs/promises";
+import {resolve} from "node:path";
+const root=resolve(process.argv[2]),out=resolve("force-source-browser-evidence");await mkdir(out,{recursive:true});
+const browser=await chromium.launch({headless:true,args:["--no-sandbox","--disable-dev-shm-usage","--use-gl=angle","--use-angle=swiftshader","--enable-unsafe-swiftshader"]});
+const page=await browser.newPage({viewport:{width:1440,height:900},acceptDownloads:true});page.setDefaultTimeout(60000);
+const errors=[];page.on("pageerror",e=>errors.push(String(e)));
+try{
+ await page.goto(process.env.PIPE_STRESS_BROWSER_URL||"http://127.0.0.1:4188/",{waitUntil:"networkidle"});
+ await page.getByRole("button",{name:"Piping (EI)",exact:true}).click();
+ await page.getByRole("button",{name:"Surge / TMM",exact:true}).click();const fluid=page.getByRole("dialog",{name:/M3 Pulsation/});await fluid.waitFor();
+ await fluid.getByRole("button",{name:"FIT force spectrum",exact:true}).click();
+ const p=fluid.getByRole("region",{name:"Reviewed synchronous force spectrum"});
+ const caseDir=resolve(root,"startup_couette_48"),expected=JSON.parse(await readFile(resolve(caseDir,"force_spectrum_receipt.json"),"utf8")),s=expected.source;
+ await p.getByLabel("Import reviewed signed force CSV",{exact:true}).setInputFiles(resolve(caseDir,"reviewed_force_history_N.csv"));
+ for(const [label,val] of [["Force source ID / version",s.sourceId],["Reviewed coordinate frame",s.frameId],["Exact source point / patch ID",s.pointOrPatchId],
+  ["Segment samples (power of 2)",String(s.segmentSamples)],["Overlap samples (0 or half)",String(s.overlapSamples)]])await p.getByLabel(label,{exact:true}).fill(val);
+ await p.getByRole("checkbox",{name:/Reviewed full, synchronized record/}).check();
+ await p.getByRole("button",{name:"Compute reviewed force spectrum"}).click();await p.getByText("HOLD_STRUCTURAL_TRANSFER",{exact:true}).waitFor();
+ const ev=page.waitForEvent("download");await p.getByRole("link",{name:"Download force spectrum receipt"}).click();const d=await ev;
+ const receipt=JSON.parse(await readFile(await d.path(),"utf8"));assert.deepEqual(receipt,expected);assert.equal(errors.length,0);
+ await page.screenshot({path:resolve(out,"real-v2512-source-spectrum.png")});await writeFile(resolve(out,"actual-source-ui-receipt.json"),JSON.stringify({receipt,pageErrors:errors},null,2));
+}finally{await browser.close();}

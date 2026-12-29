@@ -43,7 +43,7 @@ export function OpenFoamDaemonModal({
 
   const [domainMode, setDomainMode] = useState<OpenFoamDomainMode>("external_tunnel");
   const [bodyFit,setBodyFit]=useState({enabled:false,ratio:1.5,section:12,radial:6,axial:76});
-  const [channel,setChannel]=useState({kind:"poiseuille" as "couette"|"poiseuille",lengthM:2,gapM:.1,nx:40,ny:16});
+  const [channel,setChannel]=useState({kind:"poiseuille" as NonNullable<OpenFoamCaseSpec["channelKind"]>,lengthM:2,gapM:.1,nx:40,ny:16,dt:.025});
   const [pipeIdMm, setPipeIdMm] = useState(154.1);
   const [branchIdMm, setBranchIdMm] = useState(77.9);
   const [deadLegLengthM, setDeadLegLengthM] = useState(0.3048);
@@ -95,7 +95,7 @@ export function OpenFoamDaemonModal({
   useEffect(() => {
     if (open && seedFoamSpec) {
       setCustomCaseName(seedFoamSpec.caseName);
-      if((seedFoamSpec.domainMode==="laminar_channel"||seedFoamSpec.domainMode==="laminar_round_pipe"))setChannel({kind:seedFoamSpec.channelKind??"poiseuille",lengthM:seedFoamSpec.channelLengthM??2,gapM:seedFoamSpec.channelGapM??.1,nx:seedFoamSpec.channelNx??40,ny:seedFoamSpec.channelNy??16});
+      if((seedFoamSpec.domainMode==="laminar_channel"||seedFoamSpec.domainMode==="laminar_round_pipe"))setChannel({kind:seedFoamSpec.channelKind??"poiseuille",lengthM:seedFoamSpec.channelLengthM??2,gapM:seedFoamSpec.channelGapM??.1,nx:seedFoamSpec.channelNx??40,ny:seedFoamSpec.channelNy??16,dt:seedFoamSpec.channelTimeStepS??.025});
       setDomainMode(seedFoamSpec.domainMode ?? "external_tunnel");
       setBodyFit({enabled:seedFoamSpec.internalMeshMethod==="body_fitted_elbow",ratio:seedFoamSpec.bendRadiusRatio??1.5,section:seedFoamSpec.bodyFitSectionCells??12,radial:seedFoamSpec.bodyFitRadialCells??6,axial:seedFoamSpec.baseCellCountX??76});
       setSolver(seedFoamSpec.solver);
@@ -125,7 +125,7 @@ export function OpenFoamDaemonModal({
     caseName: (customCaseName || caseName || "cad_wind_tunnel").replace(/[^A-Za-z0-9_-]/g, "_"),
     domainMode,
     ...(domainMode==="internal_pipe_bend"&&bodyFit.enabled?{internalMeshMethod:"body_fitted_elbow" as const,bendRadiusRatio:bodyFit.ratio,bodyFitSectionCells:bodyFit.section,bodyFitRadialCells:bodyFit.radial,baseCellCountX:bodyFit.axial}:{}),
-    ...((domainMode==="laminar_channel"||domainMode==="laminar_round_pipe")?{channelKind:channel.kind,channelLengthM:channel.lengthM,channelGapM:channel.gapM,channelNx:channel.nx,channelNy:channel.ny}:{}),
+    ...((domainMode==="laminar_channel"||domainMode==="laminar_round_pipe")?{channelKind:channel.kind,channelLengthM:channel.lengthM,channelGapM:channel.gapM,channelNx:channel.nx,channelNy:channel.ny,...(channel.kind==="couette_startup"?{channelTimeStepS:channel.dt}:{})}:{}),
     solver,
     turbulence,
     inletVelocityMs: [inletUx, 0, 0],
@@ -282,7 +282,7 @@ export function OpenFoamDaemonModal({
                 </select></label>
               {domainMode==="internal_pipe_bend"&&<><label>Elbow mesh method<select aria-label="Elbow mesh method" value={bodyFit.enabled?"body_fitted_elbow":"snappy"} onChange={e=>setBodyFit(v=>({...v,enabled:e.target.value==="body_fitted_elbow"}))} className="w-full bg-slate-950 p-1"><option value="snappy">Surface snappy (mesh qualification held)</option><option value="body_fitted_elbow">Parametric body-fit O-grid (candidate)</option></select></label>{bodyFit.enabled&&<>{([['Bend R/D','ratio'],['Section cells','section'],['Radial cells','radial'],['Total axial divisions','axial']] as const).map(([l,k])=><label key={k}>{l}<input aria-label={l} type="number" step="any" value={bodyFit[k]} onChange={e=>setBodyFit(v=>({...v,[k]:Number(e.target.value)}))} className="w-full bg-slate-950 p-1"/></label>)}<p className="text-sky-300">Body-fitted parametric elbow only. No snappy/prism settings applied. Strict mesh check before flow.</p></>}</>}
               {(domainMode==="internal_pipe_bend"||domainMode==="internal_deadleg_tee")&&<p role="status" className="text-amber-300">Conformal fluid boundary is a geometry candidate; CAD-domain flow and self-intersection qualification require separate checkMesh / actual FVM evidence.</p>}
-              {domainMode==="laminar_channel"&&<><label>Channel benchmark<select aria-label="Channel benchmark" value={channel.kind} onChange={e=>setChannel({...channel,kind:e.target.value as "poiseuille"|"couette"})}><option value="poiseuille">Plane Poiseuille</option><option value="couette">Plane Couette</option></select></label>{([["Channel length (m)","lengthM"],["Channel gap (m)","gapM"],["Channel Nx","nx"],["Channel Ny","ny"]] as const).map(([label,key])=><label key={key}>{label}<input aria-label={label} type="number" step="any" value={channel[key]} onChange={e=>setChannel({...channel,[key]:Number(e.target.value)})} className="w-full bg-slate-950 px-2 py-1"/></label>)}</>}
+              {domainMode==="laminar_channel"&&<><label>Channel benchmark<select aria-label="Channel benchmark" value={channel.kind} onChange={e=>{const kind=e.target.value as typeof channel.kind;setChannel({...channel,kind});setSolver(kind==="couette_startup"?"pimpleFoam":"simpleFoam");setTurbulence("laminar");if(kind==="couette_startup")setMaxIters(256);}}><option value="poiseuille">Plane Poiseuille</option><option value="couette">Plane Couette</option><option value="couette_startup">Transient Couette force control</option></select></label>{channel.kind==="couette_startup"&&<label>Fixed transient dt (s)<input aria-label="Fixed transient dt (s)" type="number" step="any" value={channel.dt} onChange={e=>setChannel({...channel,dt:Number(e.target.value)})}/></label>}{([["Channel length (m)","lengthM"],["Channel gap (m)","gapM"],["Channel Nx","nx"],["Channel Ny","ny"]] as const).map(([label,key])=><label key={key}>{label}<input aria-label={label} type="number" step="any" value={channel[key]} onChange={e=>setChannel({...channel,[key]:Number(e.target.value)})} className="w-full bg-slate-950 px-2 py-1"/></label>)}</>}
               {domainMode==="laminar_round_pipe"&&<><p className="col-span-2 text-sky-300">Hagen–Poiseuille axisymmetric wedge, pressure-gradient driven. 40 mm, Re 200 benchmark. Independent numerical qualification pending.</p>{([["Pipe length (m)","lengthM"],["Axial divisions","nx"],["Radial divisions","ny"]] as const).map(([label,key])=><label key={key}>{label}<input aria-label={label} type="number" step="any" value={channel[key]} onChange={e=>setChannel({...channel,[key]:Number(e.target.value)})} className="w-full bg-slate-950 px-2 py-1"/></label>)}</>}
               {(domainMode === "internal_pipe_bend" || domainMode === "internal_deadleg_tee" || domainMode==="laminar_round_pipe") && (
                 <label className="space-y-0.5"><span className="text-slate-400">Pipe ID (mm)</span>

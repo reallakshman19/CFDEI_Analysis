@@ -29,7 +29,9 @@ export interface OpenFoamCaseSpec {
   turbulence: OpenFoamTurbulenceModel;
   /** CFD geometry topology: external bluff-body tunnel, internal 90 deg pipe bend, or closed dead-leg tee. */
   domainMode?: OpenFoamDomainMode;
-  channelKind?:"couette"|"poiseuille";
+  channelKind?:"couette"|"poiseuille"|"couette_startup";
+  /** Fixed transient step (seconds) for explicit startup Couette only. */
+  channelTimeStepS?:number;
   channelLengthM?:number;
   channelGapM?:number;
   channelNx?:number;

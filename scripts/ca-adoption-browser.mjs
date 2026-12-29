@@ -112,7 +112,18 @@ try{
  const ev=page.waitForEvent("download");await foam.getByRole("button",{name:".tar",exact:true}).click();const tar=await ev,tarPath=await tar.path();const contents=execFileSync("tar",["-tf",tarPath],{encoding:"utf8"});
  assert(!contents.includes("snappyHexMeshDict"));assert(contents.includes("bodyFitReceipt.json"));const member=contents.split("\n").find(x=>x.endsWith("bodyFitReceipt.json"));const body=JSON.parse(execFileSync("tar",["-xOf",tarPath,member],{encoding:"utf8"}));
  assert.equal(body.cells,32832);assert.equal(body.method,"PARAMETRIC_ELBOW_STRUCTURED_OGRID_CANDIDATE");const block=contents.split("\n").find(x=>x.endsWith("blockMeshDict"));assert(execFileSync("tar",["-xOf",tarPath,block],{encoding:"utf8"}).includes("arc "));
- evidence.bodyfitUiExport={cells:body.cells,analyticalVolumeM3:body.analyticalVolumeM3,method:body.method,snappyAbsent:true};await shot("bodyfit-elbow-user-authored-export");await writeFile(resolve(out,"bodyfit-elbow-UI.tar"),await readFile(tarPath));await foam.getByRole("button",{name:"Close",exact:true}).click();
+ evidence.bodyfitUiExport={cells:body.cells,analyticalVolumeM3:body.analyticalVolumeM3,method:body.method,snappyAbsent:true};await shot("bodyfit-elbow-user-authored-export");await writeFile(resolve(out,"bodyfit-elbow-UI.tar"),await readFile(tarPath));
+ await foam.getByLabel("Case name",{exact:true}).fill("startup_couette_ui");
+ await foam.getByLabel("Domain Topology",{exact:true}).selectOption("laminar_channel");
+ await foam.getByLabel("Channel benchmark",{exact:true}).selectOption("couette_startup");
+ for(const [label,val] of [["Channel length (m)","2"],["Channel gap (m)","0.1"],["Channel Nx","12"],["Channel Ny","32"],["Fixed transient dt (s)","0.0125"],["Inlet Ux (m/s)","0.1"],["FVM kinematic viscosity","0.001"],["FVM fluid density","1000"],["Maximum FVM iterations","512"]])await foam.getByLabel(label,{exact:true}).fill(val);
+ const startupEv=page.waitForEvent("download");await foam.getByRole("button",{name:".tar",exact:true}).click();const startupFile=await startupEv,startupPath=await startupFile.path();
+ const startupMembers=execFileSync("tar",["-tf",startupPath],{encoding:"utf8"}).split("\n");
+ const startupRead=suffix=>execFileSync("tar",["-xOf",startupPath,startupMembers.find(x=>x.endsWith(suffix))],{encoding:"utf8"});
+ const startupRef=JSON.parse(startupRead("channel_reference.json"));assert.equal(startupRef.timeStepS,0.0125);assert.equal(startupRef.steps,512);assert.equal(startupRef.ny,32);
+ assert(startupRead("system/controlDict").includes("lowerWallForce"));assert(startupRead("0/U").includes("internalField uniform (0 0 0)"));
+ evidence.startupCouetteUi=startupRef;await shot("startup-couette-force-user-export");await writeFile(resolve(out,"startup-couette-ui.tar"),await readFile(startupPath));
+await foam.getByRole("button",{name:"Close",exact:true}).click();
 
  // Actual opt-in pressure PSD control: explicit reviewed inputs, receipt and stale state.
  await page.getByRole("button",{name:/^AIV PSD/}).first().click();
