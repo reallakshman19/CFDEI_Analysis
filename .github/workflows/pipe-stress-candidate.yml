@@ -64,8 +64,12 @@ jobs:
           docker pull "$image"
           docker image inspect "$image" --format '{{json .RepoDigests}}' > fvm-evidence/solver-image.json
           docker run --rm --network none --user "$(id -u):$(id -g)" --entrypoint /bin/bash -v "$PWD/fvm-evidence:/cases:rw" -w /cases "$image" -c '
-            set -e
+            # The upstream setup uses benign nonzero shell probes; enable errexit only after sourcing.
+            set +e
             source /usr/lib/openfoam/openfoam2512/etc/bashrc
+            set -e
+            command -v simpleFoam
+            command -v surfaceCheck
             echo "$WM_PROJECT_VERSION" > solver-version.txt
             [[ "$WM_PROJECT_VERSION" == *2512* ]]
             for surf in surfaces/*.stl; do
