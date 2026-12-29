@@ -1,4 +1,4 @@
-import type {Vec3} from "@g3d/core-contracts";
+import type {Vec3} from "./math3d";
 export interface PriorArcChordInput {id:string;startNodeId:string;endNodeId:string;startM:Vec3;endM:Vec3;centerM:Vec3;normal:Vec3;sweepRad:number;maxAngleDeg:number;}
 export interface ChordReferenceMember {id:string;sourceMemberId:string;startNodeId:string;endNodeId:string;startStationM:number;endStationM:number;physicalLengthM:number;elasticLengthM:number;massPerElasticLengthFactor:number;}
 const sub=(a:Vec3,b:Vec3)=>a.map((x,i)=>x-b[i]) as Vec3, dot=(a:Vec3,b:Vec3)=>a.reduce((s,x,i)=>s+x*b[i],0);

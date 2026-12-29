@@ -25,7 +25,12 @@ try {
   await panel.getByText(/SOURCE DIGESTS MATCH · numerical benchmark HOLD/).waitFor();
   await panel.getByText(/2 nodes · 1 members/).waitFor();
   await panel.getByRole("checkbox",{name:/I recognize this as the prior reviewed cold reference/}).check();
-  await panel.getByText(/No solve, source mutation or release authorized/).waitFor();await panel.getByText(/Prior reviewed benchmark evidence/).click();
+  await panel.getByText(/No solve, source mutation or release authorized/).waitFor();
+  await panel.getByLabel("Prior benchmark canonical JSON").setInputFiles(resolve("apps/studio-web/tests/fixtures/pipe-stress/fabricated-prior-projection.json"));await panel.getByRole("button",{name:"Verify prior benchmark evidence"}).click();await panel.getByText(/SOURCE DIGESTS MATCH · numerical benchmark HOLD/).waitFor();
+  await panel.getByRole("checkbox",{name:/I recognize this as the prior reviewed cold reference/}).check();await panel.getByRole("button",{name:"Preview prior mechanical projection"}).click();await panel.getByText(/3 original physical members → 22 projected nodes · 19 elastic elements · 1 physical rigid bodies · 18 bend chords · 1 kinematic-only links/).waitFor();
+  await panel.getByText(/Review prior accepted case schedule/).click();await panel.getByLabel("Prior paired result").setInputFiles(resolve("apps/studio-web/tests/fixtures/pipe-stress/fabricated-prior-paired-result.json"));await panel.getByRole("button",{name:"Verify paired prior load schedule"}).click();await panel.getByText(/2 accepted prior fractions: 0.1, 1 · PAIRED_RAW_RESULT_DIGEST/).waitFor();
+  await page.getByText(/Nodes: 44 · Segs: 34/).waitFor();assert(await panel.getByRole("button",{name:"Transfer reviewed model to solver"}).isDisabled());
+  await panel.getByText(/Prior reviewed benchmark evidence/).click();
   await panel.getByRole("status").getByText(/HOLD/).waitFor();
   await panel.getByText(/Original source engineering inventory/).click();
   await panel.getByText(/Source SHA256: 1c0e054500db018a9daae0ae6b2bd31bb837131d436994ed80e4b70b1088d95c/).waitFor();

@@ -46,3 +46,7 @@ export * from "./pipeStressArcProjection";
 
 export * from "./pipeStressMaterialLibrary";
 export * from "./pipeStressPriorEvidence";
+export * from "./pipeStressPriorSchedule";
+
+export * from "./pipeStressChordReference";
+export * from "./pipeStressPriorColdProjection";
