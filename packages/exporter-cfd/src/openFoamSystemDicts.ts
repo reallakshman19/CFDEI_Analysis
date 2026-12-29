@@ -1,3 +1,4 @@
+import {physicalBoundaryForceFunctions} from "./physicalBoundaryForceDicts";
 import type { OpenFoamCaseFile, OpenFoamCaseSpec, Vec3 } from "@g3d/core-contracts";
 import type { InternalPipeGeometry } from "./internalPipeMeshGen";
 import { isLesOrDesModel } from "./openFoamMultiphaseDicts";
@@ -209,8 +210,9 @@ mergeTolerance 1e-6;
   const isCompressible = p.spec.solver === "rhoPimpleFoam";
   const isVof = p.spec.solver === "interFoam";
   const isLes = isLesOrDesModel(p.spec.turbulence);
-  const dt = isCompressible ? 1e-5 : isVof ? 0.001 : p.isTransient ? 0.005 : 1;
-  const endT = isCompressible ? (p.maxIter * dt).toFixed(5) : p.isTransient ? (p.maxIter * 0.005).toFixed(3) : p.maxIter;
+  const physicalForceBlocks=physicalBoundaryForceFunctions(p.spec,physicalPatches),forceHistory=!!physicalForceBlocks;
+  const dt = isCompressible ? 1e-5 : isVof ? 0.001 : p.isTransient ? (forceHistory?p.spec.forceTimeStepS!:0.005) : 1;
+  const endT = isCompressible ? (p.maxIter * dt).toFixed(5) : p.isTransient ? (forceHistory?p.maxIter*dt:(p.maxIter * 0.005).toFixed(3)) : p.maxIter;
 
   files.push({
     path: "system/controlDict",
@@ -222,17 +224,18 @@ stopAt          endTime;
 endTime         ${endT};
 deltaT          ${dt};${isVof ? "\nadjustTimeStep  yes;\nmaxCo           0.45;\nmaxAlphaCo      0.45;\nmaxDeltaT       0.005;" : ""}
 writeControl    timeStep;
-writeInterval   ${Math.max(20, Math.floor(p.maxIter / 5))};
+writeInterval   ${forceHistory&&p.isTransient?p.maxIter:Math.max(20, Math.floor(p.maxIter / 5))};
 purgeWrite      0;
 writeFormat     ascii;
-writePrecision  6;
+writePrecision  ${forceHistory?14:6};
 writeCompression off;
 timeFormat      general;
-timePrecision   6;
+timePrecision   ${forceHistory?12:6};
 runTimeModifiable true;
 
 functions
 {
+    ${physicalForceBlocks}
     forceCoeffs1
     {
         type            forceCoeffs;
@@ -362,7 +365,9 @@ solvers
         relTol          0;
     }
     "p|pcorr|p_rgh" { solver GAMG; tolerance 1e-7; relTol 0.01; smoother GaussSeidel; }
-    "(U|k|omega|epsilon|nuTilda|K|h|T)" { solver smoothSolver; smoother symGaussSeidel; tolerance 1e-6; relTol 0.1; }
+    "(U|k|omega|epsilon|nuTilda|K|h|T)" { solver smoothSolver; smoother symGaussSeidel; tolerance 1e-6; relTol 0.1; }${forceHistory&&p.isTransient?`
+    "pFinal|pcorrFinal" { solver GAMG; tolerance 1e-9; relTol 0; smoother GaussSeidel; }
+    "(U|k|omega|epsilon|nuTilda)Final" { solver smoothSolver; smoother symGaussSeidel; tolerance 1e-8; relTol 0; }`:""}
 }
 SIMPLE
 {

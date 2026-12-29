@@ -215,11 +215,20 @@ jobs:
               else echo HOLD_MESH > qualification-status.txt; failed=1; fi
               cd /cases
             done
+            for c in transient_bodyfit_*; do
+              cd "/cases/$c"
+              if blockMesh > log.blockMesh 2>&1 && checkMesh -allTopology -allGeometry > log.checkMesh 2>&1 && grep -F "Mesh OK" log.checkMesh; then
+                if pimpleFoam > log.pimpleFoam 2>&1; then echo FLOW_EXECUTED > qualification-status.txt; else echo HOLD_FLOW > qualification-status.txt; failed=1; fi
+              else echo HOLD_MESH > qualification-status.txt; failed=1; fi
+              cd /cases
+            done
             exit "$failed"
           '
       - name: Independent 3D mesh volume and signed mass balance
         if: always()
-        run: python3 scripts/verify_ca_bodyfit_elbow.py cad-fvm-evidence
+        run: |
+          python3 scripts/verify_ca_bodyfit_elbow.py cad-fvm-evidence
+          python3 scripts/verify_ca_3d_boundary_force.py cad-fvm-evidence
       - uses: actions/upload-artifact@v4
         if: always()
         with:

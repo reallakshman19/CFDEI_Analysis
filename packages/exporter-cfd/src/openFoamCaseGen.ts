@@ -96,6 +96,7 @@ export function generateOpenFoamCaseBundle(
   const nutDims = isKinetic ? "[1 -1 -1 0 0 0 0]" : "[0 2 -1 0 0 0 0]";
 
   const files: OpenFoamCaseFile[] = [
+    ...(spec.recordPhysicalBoundaryForces?[{path:"physicalBoundaryForceSource.json",content:JSON.stringify({method:"INCOMPRESSIBLE_FVM_SIGNED_BOUNDARY_FORCE_SOURCE",status:"HOLD_STRUCTURAL_TRANSFER",units:"N; moment N m about global origin",pressureBasis:"kinematic p, explicit rhoInf, solver gauge p=0 at outlet",patches:{wall:wallPatch,inlet:inletPatch,outlet:outletPatch},solver:spec.solver,forceTimeStepS:spec.solver==="pimpleFoam"?spec.forceTimeStepS:null,limitations:"Actual solver, momentum and mesh checks required; no direct structural force mapping."},null,2)}]:[]),
     { path: `constant/triSurface/${stlFilename}`, content: stlText },
     ...(featEdges.edgeCount > 0 ? [{ path: `constant/triSurface/${eMeshFilename}`, content: featEdges.eMeshText }] : []),
     {
