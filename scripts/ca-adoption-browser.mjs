@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import {resolve} from "node:path";
 import {readFile,writeFile} from "node:fs/promises";
 import {chromium} from "playwright";
-const browser=await chromium.launch({headless:true,args:["--no-sandbox","--disable-dev-shm-usage","--use-gl=angle","--use-angle=swiftshader","--enable-unsafe-swiftshader"]});
+const browser=await chromium.launch({headless:true,executablePath:process.env.CHROMIUM_PATH||undefined,args:["--no-sandbox","--disable-dev-shm-usage","--use-gl=angle","--use-angle=swiftshader","--enable-unsafe-swiftshader"]});
 const ctx=await browser.newContext({viewport:{width:1440,height:900},acceptDownloads:true});
 await ctx.addInitScript(()=>Object.defineProperty(window,"showSaveFilePicker",{value:undefined,configurable:true}));
 const page=await ctx.newPage();page.setDefaultTimeout(60000);
@@ -13,7 +13,7 @@ const evidence={};
 try{
  await page.goto(process.env.PIPE_STRESS_BROWSER_URL||"http://localhost:4188/",{waitUntil:"networkidle"});
  await page.getByRole("button",{name:"Piping (EI)",exact:true}).click();
- await page.getByRole("button",{name:"+ Blank",exact:true}).click();
+ await page.getByRole("banner").getByRole("button",{name:"+ Blank",exact:true}).click();
  await page.getByText("Nodes: 1 · Segs: 0",{exact:true}).waitFor();
  await page.getByRole("button",{name:"+ Route Here",exact:true}).click();
  await page.getByRole("button",{name:"X",exact:true}).click();
@@ -35,7 +35,7 @@ try{
  evidence.authoredLengthM=3.5;
  await page.getByRole("button",{name:"Saved",exact:true}).waitFor();
  // Prove re-open changes a different visible active model, not just that the input was clicked.
- await page.getByRole("button",{name:"+ Blank",exact:true}).click();
+ await page.getByRole("banner").getByRole("button",{name:"+ Blank",exact:true}).click();
  await page.getByText("Nodes: 1 · Segs: 0",{exact:true}).waitFor();
  const secondSave=page.waitForEvent("download");
  await page.getByRole("button",{name:/^Save/}).click();await secondSave;

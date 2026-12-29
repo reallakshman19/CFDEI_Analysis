@@ -18,6 +18,11 @@ describe("actual candidate Rust WASM — exact client serialization and gravity 
     const fixed=await client.solvePipeStressWasm({...spec,allowableScPa:1e6,allowableShPa:1e6,supports:[...spec.supports,{kind:"anchor",nodeIndex:1}]});
     expect(fixed.elementStresses[0].susStressMpa).toBeCloseTo(8.076127761583203,7);
     expect(fixed.passesB313).toBe(false);
+    const ro=.2191/2,ri=ro-.00818,L=8,w=7850*Math.PI*(ro*ro-ri*ri)*9.80665,I=Math.PI/4*(ro**4-ri**4);
+    const refCant=w*L**2/2/(I/ro)/1e6,refFixed=w*L**2/12/(I/ro)/1e6;
+    const tsCant=solveNonlinearPipeStressTs(spec).elementStresses[0].susStressMpa;
+    const tsFixed=solveNonlinearPipeStressTs({...spec,allowableScPa:1e6,allowableShPa:1e6,supports:[...spec.supports,{kind:"anchor",nodeIndex:1}]}).elementStresses[0].susStressMpa;
+    console.info("CA-B03/B04",JSON.stringify({refCant,refFixed,tsCant,tsFixed,wasmCant:r.elementStresses[0].susStressMpa,wasmFixed:fixed.elementStresses[0].susStressMpa,fixedFalsePass:fixed.passesB313}));
   });
   it("preserves branch OD/wall through the real WASM adapter",async()=>{
     const tee={...spec,elements:[{...spec.elements[0],fittingKind:"unreinforced_tee" as const,branchOdMm:88.9,branchWallMm:5.49}]};
@@ -26,6 +31,7 @@ describe("actual candidate Rust WASM — exact client serialization and gravity 
     expect(rust.elementStresses[0].flexibilityK).toBeCloseTo(ts.elementStresses[0].flexibilityK,8);
     expect(rust.maxOpeDispMm).toBeCloseTo(ts.maxOpeDispMm,7);
     expect(rust.elementStresses[0].susStressMpa).toBeCloseTo(ts.elementStresses[0].susStressMpa,7);
+    console.info("CA-B05 parity only",JSON.stringify({tsK:ts.elementStresses[0].flexibilityK,wasmK:rust.elementStresses[0].flexibilityK,tsDispMm:ts.maxOpeDispMm,wasmDispMm:rust.maxOpeDispMm}));
   });
   it("replays staged friction and matches all signed accepted case vectors",async()=>{
     const q={...spec,elements:[{...spec.elements[0],deltaTempC:200,fluidDensityKgM3:1000}],supports:[...spec.supports,{kind:"rest_y" as const,nodeIndex:1,gapM:0,frictionMu:.3,stiffnessNm:1e9}]};
