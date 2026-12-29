@@ -180,6 +180,7 @@ jobs:
           CA_TEE_CCX_OUTPUT="$PWD/tee-ccx-evidence" cargo +stable test --release --locked --manifest-path crates/fea-kernel-rs/Cargo.toml export_cylinder_pressure_same_mesh_reference -- --ignored --nocapture
           python3 scripts/verify_ca_cylinder_pressure.py tee-ccx-evidence
           CA_TEE_CCX_OUTPUT="$PWD/tee-ccx-evidence" cargo +stable test --release --locked --manifest-path crates/fea-kernel-rs/Cargo.toml native_cylinder_harmonic_pressure_controls -- --ignored --nocapture
+          CA_TEE_CCX_OUTPUT="$PWD/tee-ccx-evidence" cargo +stable test --release --locked --manifest-path crates/fea-kernel-rs/Cargo.toml native_cylinder_ovalling_pressure_controls -- --ignored --nocapture
       - uses: actions/upload-artifact@v4
         if: always()
         with:
