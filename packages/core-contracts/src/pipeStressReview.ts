@@ -1,5 +1,6 @@
-import type { NonlinearPipeStressSpec, NonlinearPipeSupportSpec, PipeStressElementSpec, PipeStressPhysicalArc, PipeStressMaterialSpec } from "./pipeStressContracts";
+import type { NonlinearPipeStressSpec, NonlinearPipeSupportSpec, PipeStressElementSpec, PipeStressPhysicalArc, PipeStressMaterialSpec,PipeStressRigidBodySpec,PipeStressPhysicalTaper } from "./pipeStressContracts";
 import type { Vec3 } from "./math3d";
+import { reviewTwoPortFittings } from "./pipeStressTwoPortReview";
 import { projectReviewedArcs } from "./pipeStressArcProjection";
 import { projectReviewedVisualMarkers } from "./pipeStressTopologyReview";
 import type { PipingNetworkSpec, PipingSupportRecordSpec } from "./pipingContracts";
@@ -18,6 +19,8 @@ export interface PipeStressReviewInput {
   excludedVisualMarkerProposalIds?: string[];
   selectedArcProjectionIds?:string[];
   materialBySegment?:Record<string,PipeStressMaterialSpec>;
+  rigidBySegment?:Record<string,Pick<PipeStressRigidBodySpec,"massKg"|"cogM"|"zeroThermalStrainReviewed"> & {evidenceRef:string}>;
+  taperBySegment?:Record<string,{sifInPlane:number;sifOutOfPlane:number;reviewed:true}>;
   arcFactorsByComponent?: Record<string,Pick<PipeStressPhysicalArc,"inPlaneFlexibility"|"outOfPlaneFlexibility"|"torsionFlexibility"|"sifInPlane"|"sifOutOfPlane">>;
 }
 export interface PipeStressReviewIssue {
@@ -57,7 +60,9 @@ export function reviewNetworkForPipeStress(network: PipingNetworkSpec, review?: 
     if (!vec(n.positionM)) add("NODE_COORD", "node", n.id, "Nonfinite source coordinates.");
     return [...n.positionM] as Vec3;
   });
-  const elements: PipeStressElementSpec[] = [];
+  const elements: PipeStressElementSpec[] = [],rigidBodies:PipeStressRigidBodySpec[]=[];
+  const twoPorts=new Map(reviewTwoPortFittings(network).map(p=>[p.segmentId,p]));
+  const rigidSegs=new Set<string>();
   const segIds = new Set<string>();
   for (const seg of network.segments) {
     if (!seg.id || segIds.has(seg.id)) add("SEGMENT_ID", "segment", seg.id, "Duplicate or missing stable segment ID.");
@@ -70,7 +75,17 @@ export function reviewNetworkForPipeStress(network: PipingNetworkSpec, review?: 
     adjacency[startNode].push(endNode); adjacency[endNode].push(startNode);
     if (Math.hypot(...nodesM[startNode].map((v, j) => v - nodesM[endNode][j])) < 1e-6) add("ZERO_LENGTH", "segment", seg.id, "Zero-length physical member.");
     const arc=arcProjection.applied.find(a=>a.arcSegmentId===seg.id);const factors=arc?review?.arcFactorsByComponent?.[arc.geometry.componentId]:undefined;
-    let physicalArc:PipeStressPhysicalArc|undefined;
+    let physicalArc:PipeStressPhysicalArc|undefined,physicalTaper:PipeStressPhysicalTaper|undefined;
+    const two=twoPorts.get(seg.id),rigid=review?.rigidBySegment?.[seg.id],taper=review?.taperBySegment?.[seg.id];
+    const operating=review?.operatingBySegment[seg.id];
+    if(two?.kind==="rigid"&&rigid&&two.geometryEligible){
+      if(!nonnegative(rigid.massKg)||!vec(rigid.cogM)||rigid.zeroThermalStrainReviewed!==true||!rigid.evidenceRef?.trim()||(two.sourceDryMassKg!==undefined&&rigid.massKg<two.sourceDryMassKg)||(two.sourceCogM&&Math.hypot(...rigid.cogM.map((x,i)=>x-two.sourceCogM![i]))>1e-8)||!operating||operating.pressurePa!==0||!number(operating.deltaTempC))add("RIGID_REVIEW","segment",seg.id,"Explicit total mass, global COG, evidence reference, zero-strain authority and zero-pressure case required.");
+      else {rigidBodies.push({id:seg.id,startNode,endNode,...rigid});rigidSegs.add(seg.id);continue;}
+    }
+    if(two?.kind==="taper"&&taper&&two.geometryEligible){
+      if(taper.reviewed!==true||!positive(taper.sifInPlane)||!positive(taper.sifOutOfPlane)||!positive(two.outletOdMm)||!positive(two.outletWallMm)||!positive(two.inletOdMm)||!positive(two.inletWallMm)||operating?.pressurePa!==0)add("TAPER_REVIEW","segment",seg.id,"Explicit zero-pressure concentric section and SIF review required.");
+      else physicalTaper={concentric:true,endOuterDiameterMm:two.outletOdMm,endWallThicknessMm:two.outletWallMm,sifInPlane:taper.sifInPlane,sifOutOfPlane:taper.sifOutOfPlane};
+    }
     if(arc){
       if(!factors||![factors.inPlaneFlexibility,factors.outOfPlaneFlexibility,factors.torsionFlexibility,factors.sifInPlane,factors.sifOutOfPlane].every(positive)) add("ARC_FACTORS","segment",seg.id,"Explicit directional flexibility and SIF review required; no code factors inferred.");
       else{
@@ -78,20 +93,21 @@ export function reviewNetworkForPipeStress(network: PipingNetworkSpec, review?: 
         const n:Vec3=[r[1]*s[2]-r[2]*s[1],r[2]*s[0]-r[0]*s[2],r[0]*s[1]-r[1]*s[0]],len=Math.hypot(...n);
         physicalArc={centerM:g.centerM,normal:n.map(x=>x/len) as Vec3,sweepRad:g.angleRad,...factors};
       }
-    }else if ((seg.componentClass ?? "PIPE") !== "PIPE") add("FITTING_MECHANICS", "segment", seg.id, "Physical fitting stiffness, mass and ports not represented by current reviewed methods.");
-    if (!positive(seg.outerDiameterMm) || !positive(seg.wallThicknessMm) || 2 * seg.wallThicknessMm >= seg.outerDiameterMm) add("SECTION", "segment", seg.id, "Invalid pipe annulus.");
+    }else if (!physicalTaper&&(two||(seg.componentClass ?? "PIPE") !== "PIPE")) add("FITTING_MECHANICS", "segment", seg.id, "Physical fitting stiffness, mass and ports not represented by current reviewed methods.");
+    const memberOd=physicalTaper?two!.inletOdMm!:seg.outerDiameterMm,memberWall=physicalTaper?two!.inletWallMm!:seg.wallThicknessMm;
+    if (!positive(memberOd) || !positive(memberWall) || 2 * memberWall >= memberOd) add("SECTION", "segment", seg.id, "Invalid pipe annulus.");
     const op = review?.operatingBySegment[seg.id];
-    if (!op || !nonnegative(op.pressurePa) || !number(op.deltaTempC) || !nonnegative(op.fluidDensityKgM3) || !nonnegative(op.insulationMassKgM) || !nonnegative(op.corrosionAllowanceMm) || op.corrosionAllowanceMm >= seg.wallThicknessMm) {
+    if (!op || !nonnegative(op.pressurePa) || !number(op.deltaTempC) || !nonnegative(op.fluidDensityKgM3) || !nonnegative(op.insulationMassKgM) || !nonnegative(op.corrosionAllowanceMm) || op.corrosionAllowanceMm >= memberWall || (physicalTaper&&op.corrosionAllowanceMm>=physicalTaper.endWallThicknessMm)) {
       add("OPERATING_REVIEW", "segment", seg.id, "Review pressure, ΔT, fluid density, insulation and corrosion explicitly.");
     } else {
-      elements.push({ id: seg.id, startNode, endNode, fittingKind: physicalArc?"welding_elbow":"straight", physicalArc, outerDiameterMm: seg.outerDiameterMm, wallThicknessMm: seg.wallThicknessMm, ...op });
+      elements.push({ id: seg.id, startNode, endNode, fittingKind: physicalArc?"welding_elbow":physicalTaper?"reducer":"straight", physicalArc,physicalTaper, outerDiameterMm: memberOd, wallThicknessMm: memberWall, ...op });
     }
   }
   const supportRecordIds: string[] = [], supports: NonlinearPipeSupportSpec[] = [];
   const recordIds = new Set<string>(), anchorIndices = new Set<number>();
   network.nodes.forEach((n, nodeIndex) => {
     if (!degree[nodeIndex]) add("ISOLATED_NODE", "node", n.id, "Node is outside the member graph. Review attachment/topology; do not auto-delete.");
-    if (["elbow", "tee", "reducer", "valve", "psv", "flange", "sbc", "dead_leg"].includes(n.kind))
+    if (["elbow", "tee", "reducer", "valve", "psv", "flange", "sbc", "dead_leg"].includes(n.kind)&&!((n.kind==="valve"||n.kind==="flange")&&rigidBodies.some(b=>b.startNode===nodeIndex||b.endNode===nodeIndex))&&!(n.kind==="reducer"&&elements.some(e=>e.physicalTaper&&(e.startNode===nodeIndex||e.endNode===nodeIndex))))
       add("NODE_FITTING", "node", n.id, "Node-resident fitting requires physical representation and review.");
     if (["anchor", "guide"].includes(n.kind) && !(n.supports?.length)) add("SUPPORT_RECORD", "node", n.id, "Graphic support has no explicit restraint record.");
     for (const r of n.supports ?? []) {
@@ -121,17 +137,21 @@ export function reviewNetworkForPipeStress(network: PipingNetworkSpec, review?: 
   if (network.nodes.length < 2 || network.segments.length < 1) add("EMPTY_MODEL", "model", network.id, "No physical model.");
   const distinctSourceMaterials = new Set(network.segments.map(s=>network.structuralSource?.operatingEvidence[s.sourceBinding?.componentId??""]?.materialId).filter(Boolean));
   const distinctSourceTemperatures = new Set(network.segments.map(s=>network.structuralSource?.operatingEvidence[s.sourceBinding?.componentId??""]?.temperature1C).filter(v=>v!==undefined));
+  for(const id of Object.keys(review?.rigidBySegment??{}))if(twoPorts.get(id)?.kind!=="rigid"||!rigidSegs.has(id))add("RIGID_REVIEW","segment",id,"Selected rigid body is not eligible for this exact source case.");
+  for(const id of Object.keys(review?.taperBySegment??{}))if(!elements.some(e=>e.id===id&&e.physicalTaper))add("TAPER_REVIEW","segment",id,"Selected reducer is not eligible for this exact source case.");
+  if(rigidBodies.length&&elements.some(e=>e.pressurePa!==0))add("RIGID_PRESSURE","model",network.id,"Pressure thrust ownership not qualified with rigid links.");
+  if(!elements.length)add("EMPTY_ELASTIC_MODEL","model",network.id,"At least one flexible member required.");
   const materialMap=review?.materialBySegment;
   if((distinctSourceMaterials.size>1||distinctSourceTemperatures.size>1)&&!materialMap) add("MEMBER_MATERIAL_REVIEW","model",network.id,"Mixed source material or temperature requires per-member engineering material/allowable review.");
   if(materialMap){
-    for(const s of network.segments){const m=materialMap[s.id];if(!m||!positive(m.youngsModulusPa)||!nonnegative(m.poissonsRatio)||m.poissonsRatio>=.5||!positive(m.metalDensityKgM3)||!number(m.thermalAlphaPerK)||!positive(m.allowableScPa)||!positive(m.allowableShPa))add("MEMBER_MATERIAL_REVIEW","segment",s.id,"Explicit per-member E, ν, density, α, Sc and Sh required.");}
-    for(const id of Object.keys(materialMap))if(!segIds.has(id))add("MEMBER_MATERIAL_REVIEW","segment",id,"Material review refers to absent projected member.");
+    for(const s of network.segments.filter(s=>!rigidSegs.has(s.id))){const m=materialMap[s.id];if(!m||!positive(m.youngsModulusPa)||!nonnegative(m.poissonsRatio)||m.poissonsRatio>=.5||!positive(m.metalDensityKgM3)||!number(m.thermalAlphaPerK)||!positive(m.allowableScPa)||!positive(m.allowableShPa))add("MEMBER_MATERIAL_REVIEW","segment",s.id,"Explicit per-member E, ν, density, α, Sc and Sh required.");}
+    for(const id of Object.keys(materialMap))if(!segIds.has(id)||rigidSegs.has(id))add("MEMBER_MATERIAL_REVIEW","segment",id,"Material review refers to absent projected member.");
   }
   const m = review?.material;
   if (!m || !positive(m.youngsModulusPa) || !number(m.poissonsRatio) || m.poissonsRatio < 0 || m.poissonsRatio >= 0.5 ||
       !positive(m.metalDensityKgM3) || !number(m.thermalAlphaPerK) || !positive(m.allowableScPa) || !positive(m.allowableShPa) ||
       !positive(m.cyclicFactorF) || typeof m.useLiberalAllowable !== "boolean") add("MATERIAL_REVIEW", "model", network.id, "Review uniform material, allowables, cyclic factor and liberal allowable basis explicitly.");
-  const spec = issues.length === 0 && m ? { name: network.name, reviewedSource: { networkId: network.id, nodeIds: network.nodes.map(n => n.id), supportRecordIds, excludedVisualMarkerIds: projection.excludedIds, reviewedArcProjectionIds:arcProjection.applied.map(p=>p.id) }, nodesM, elements, supports, occasionalForces: [], materialByElement:materialMap, ...m, numModes: 4 } : null;
+  const spec = issues.length === 0 && m ? { name: network.name, reviewedSource: { networkId: network.id, nodeIds: network.nodes.map(n => n.id), supportRecordIds, excludedVisualMarkerIds: projection.excludedIds, reviewedArcProjectionIds:arcProjection.applied.map(p=>p.id) }, nodesM, elements, rigidBodies, supports, occasionalForces: [], materialByElement:materialMap, ...m, numModes: 4 } : null;
   return { issues, spec, nodeIds: network.nodes.map(n => n.id), supportRecordIds };
 }
 
