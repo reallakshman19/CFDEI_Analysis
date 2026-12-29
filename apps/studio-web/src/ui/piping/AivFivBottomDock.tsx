@@ -49,7 +49,7 @@ const BAND_COLOR: Record<LofBand, string> = {
 
 export function AivFivBottomDock(props: AivFivBottomDockProps) {
   const [tab, setTab] = useState<"author" | "paths" | "blueprint" | "eit">("author");
-  const [collapsed, setCollapsed] = useState(false);
+  const [collapsed, setCollapsed] = useState(true);
   const [projMode, setProjMode] = useState<"iso" | "plan" | "elev">("iso");
 
   const defaultFrom =
@@ -219,8 +219,8 @@ export function AivFivBottomDock(props: AivFivBottomDockProps) {
 
   return (
     <div className="shrink-0 border-t border-slate-800 bg-slate-900/95 text-xs">
-      <div className="flex items-center justify-between border-b border-slate-800 px-3 py-1.5">
-        <div className="flex items-center gap-1.5 text-[11px]">
+      <div className="flex flex-wrap items-center justify-between gap-1 border-b border-slate-800 px-3 py-1.5">
+        <div className="flex flex-wrap items-center gap-1 text-[11px]">
           <button type="button" onClick={() => { setTab("author"); setCollapsed(false); }} className={`rounded px-2 py-0.5 font-medium ${tab === "author" && !collapsed ? "bg-amber-600 text-white" : "text-slate-400 hover:text-slate-200"}`}>
             XYZ Route Builder
           </button>
@@ -244,7 +244,7 @@ export function AivFivBottomDock(props: AivFivBottomDockProps) {
           {tab === "author" && (
             <div className="space-y-2">
               {authError && <div className="rounded bg-rose-950/70 px-2 py-1 text-[11px] text-rose-200">{authError}</div>}
-              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-7 text-[11px]">
+              <div className="grid grid-cols-2 gap-2 md:grid-cols-4 2xl:grid-cols-7 text-[11px]">
                 <label className="flex flex-col gap-0.5">
                   <span className="text-[10px] text-slate-400">From Node</span>
                   <select value={validFrom} onChange={(e) => setFromNodeId(e.target.value)} className="rounded border border-slate-700 bg-slate-950 px-1.5 py-1 font-mono text-[11px]">
@@ -261,9 +261,9 @@ export function AivFivBottomDock(props: AivFivBottomDockProps) {
                   </div>
                 </label>
                 <label className="flex flex-col gap-0.5">
-                  <span className="flex items-center justify-between text-[10px] text-slate-400">
-                    <span>NPS / Sch ({odMm}×{wallMm})</span>
-                    <button type="button" onClick={() => { setCustomDims((v) => !v); setCustomOdMm(tableOdMm); setCustomWallMm(tableWallMm); }} className="text-sky-400 underline">
+                  <span className="flex items-center justify-between gap-1 text-[10px] text-slate-400">
+                    <span className="truncate">NPS ({odMm}×{wallMm})</span>
+                    <button type="button" onClick={() => { setCustomDims((v) => !v); setCustomOdMm(tableOdMm); setCustomWallMm(tableWallMm); }} className="shrink-0 text-sky-400 underline">
                       {customDims ? "Std" : "Exact"}
                     </button>
                   </span>

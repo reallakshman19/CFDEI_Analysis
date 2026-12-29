@@ -64,6 +64,34 @@ export type GizmoMode = "off" | "translate" | "rotate" | "scale";
 export type GizmoSpace = "world" | "local";
 export type PickFilterMode = "face" | "edge" | "body";
 export type FeaAnimationMode = "off" | "static_ramp" | "modal_harmonic";
+export type PipingToolMode = "select" | "draw" | "move_node";
+
+export interface PipingDrawOptions {
+  fromNodeId: string | null;
+  outerDiameterMm: number;
+  gridSnapM: number;
+  planeMode: "horizontal" | "vertical";
+  axisLock: "auto" | "X" | "Y" | "Z" | "free";
+}
+
+export interface PipingDrawPreviewInfo {
+  active: boolean;
+  startM: Vec3;
+  endM: Vec3;
+  deltaM: Vec3;
+  lengthM: number;
+  axisLabel: string;
+  snapNodeId: string | null;
+  snapNodeLabel: string | null;
+}
+
+export interface PipingDrawCommit {
+  fromNodeId: string | null;
+  startM: Vec3;
+  endM: Vec3;
+  deltaM: Vec3;
+  snapNodeId: string | null;
+}
 
 export interface ViewportMaterialVisual {
   baseColorHex: string;
@@ -148,6 +176,7 @@ export interface ViewportCallbacks {
   /** Fired every rendered frame with inverse camera quaternion [x,y,z,w] for zero-React ViewCube sync */
   onCameraOrientation?: (invQuat: [number, number, number, number], projection: "perspective" | "orthographic") => void;
   onHoverChange?: (hit: ViewportPickHit | null) => void;
+  onHoverWorldPoint?: (pt: Vec3 | null) => void;
   onPickClick?: (hit: ViewportPickHit | null, additive: boolean) => void;
   onTransformTransient?: (nodeId: string, transform: Transform3D) => void;
   onTransformCommit?: (nodeId: string, transform: Transform3D) => void;
@@ -156,6 +185,9 @@ export interface ViewportCallbacks {
   onPinnedProbesProject?: (projected: ProjectedPinnedProbe[]) => void;
   onHotspotsProject?: (hotspots: ProjectedHotspot[]) => void;
   onPipingPickClick?: (hit: PipingPickHit | null) => void;
+  onPipingDrawPreview?: (info: PipingDrawPreviewInfo | null) => void;
+  onPipingDrawCommit?: (commit: PipingDrawCommit) => void;
+  onPipingNodeMoveCommit?: (nodeId: string, positionM: Vec3) => void;
   onStats?: (stats: ViewportFrameStats) => void;
 }
 
