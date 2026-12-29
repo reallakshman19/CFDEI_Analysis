@@ -79,6 +79,21 @@ try{
  await page.goto(process.env.PIPE_STRESS_BROWSER_URL||"http://localhost:4188/",{waitUntil:"networkidle"});
  await page.getByRole("button",{name:"Piping (EI)",exact:true}).click();
  await runCase(false);await runCase(true);
+ // Separate replay of the user-facing validation library; the manual cases above remain from scratch.
+ await page.getByRole("button",{name:"Engineering benchmarks",exact:true}).click();
+ await page.getByRole("region",{name:"Engineering benchmark library"}).getByRole("button",{name:/CA-B04/}).click();
+ const record=panel.getByRole("region",{name:"Benchmark validation record"});
+ await record.getByText(/8.076128 MPa/).waitFor();
+ await record.getByRole("button",{name:"Stage exact benchmark review inputs"}).click();
+ await panel.getByRole("status").getByText(/INPUT READY/).waitFor();
+ assert(await panel.getByRole("button",{name:"Transfer reviewed model to solver"}).isDisabled());
+ await panel.getByRole("checkbox",{name:/I reviewed all entered properties/}).check();
+ await panel.getByRole("button",{name:"Transfer reviewed model to solver"}).click();
+ await dialog.getByRole("button",{name:/Verify Full Nonlinear System in Rust WASM/}).click();
+ await dialog.getByText(/· Rust WASM/).waitFor();
+ const loaded=await resultCsv();assert(Math.abs(loaded.stressMpa-cases[1].expected)<1e-7&&loaded.ratio>1);
+ evidence.catalogReplay={id:"CA-B04",actualMpa:loaded.stressMpa,ratio:loaded.ratio,explicitAcceptance:true};
+ await shot("CA-B04-loadable-benchmark-verified");
  assert.equal(errors.length,0,errors);
 }catch(err){evidence.error=String(err);evidence.visibleText=(await page.locator("body").innerText()).slice(-30000);await shot("ca-beam-ui-held");throw err;}
 finally{await writeFile(resolve(out,"ca-beam-ui-benchmarks.json"),JSON.stringify(evidence,null,2));await browser.close();}

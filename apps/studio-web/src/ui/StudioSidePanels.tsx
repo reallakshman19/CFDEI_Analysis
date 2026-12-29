@@ -76,6 +76,7 @@ export function StudioLeftSidebar(p: StudioLeftSidebarProps) {
           selectedId={p.pipingSel?.id ?? null}
           onSelect={(kind, id) => p.onSetPipingSel({ kind, id })}
           onNewBlank={p.onNewBlankPiping}
+          onLoadBenchmark={net=>{p.onSetPipingNet(net,"Load engineering benchmark");p.onSetPipingSel(null);p.onFitViewport();}}
           onLoadDemo={(id: EiDemoNetworkId) => {
             p.onSetPipingNet(buildEiDemoNetwork(id), `Load EI Demo ${id}`);
             p.onSetPipingSel(null);
