@@ -36,8 +36,10 @@ export function reviewSourceArcs(source:PipingStructuralSource):{arcs:SourceArcG
   const role=(c:RawPipeSourceRecord,name:string)=>{const ids=roles(c,name);return ids.length===1?ids[0]:null;};
   const type=(c:RawPipeSourceRecord)=>str(c.normalizedType||c.type).toUpperCase();
   const trimByPipe=new Map<string,{length:number;trim:number;arcs:Set<string>}>();
-  const sourcePipes=new Map<string,RawPipeSourceRecord[]>();
-  for(const c of source.components.filter(c=>type(c)==="PIPE")){const a=rec(c.rawAttributes),key=JSON.stringify([a.ROUTE_ID,a.SEGMENT_ID]);const q=sourcePipes.get(key)??[];q.push(c);sourcePipes.set(key,q);}
+  const sourcePipes=new Map<string,RawPipeSourceRecord[]>(),ciiAtStart=new Map<string,RawPipeSourceRecord[]>(),ciiAtEnd=new Map<string,RawPipeSourceRecord[]>();
+  const station=(a:string|null)=>a?str(rec(anchors.get(a)?.meta).ciiStationId):"";
+  const append=(m:Map<string,RawPipeSourceRecord[]>,key:string,c:RawPipeSourceRecord)=>{if(key){const v=m.get(key)??[];v.push(c);m.set(key,v);}};
+  for(const c of source.components.filter(c=>type(c)==="PIPE")){const a=rec(c.rawAttributes),key=JSON.stringify([a.ROUTE_ID,a.SEGMENT_ID]);const q=sourcePipes.get(key)??[];q.push(c);sourcePipes.set(key,q);if(a.SOURCE==="cii-to-uxml"){append(ciiAtStart,station(role(c,"EP1")),c);append(ciiAtEnd,station(role(c,"EP2")),c);}}
   for(const c of source.components.filter(c=>type(c)==="ELBOW"||type(c)==="BEND")){
     const id=str(c.id),a=rec(c.rawAttributes),fail=(reason:string)=>issues.push({componentId:id,reason});
     const p1=role(c,"EP1"),pc=role(c,"CP"),p2=role(c,"EP2"),r=num(a["BEND-RADIUS-MM"]),deg=num(a.ANGLE);
@@ -46,8 +48,10 @@ export function reviewSourceArcs(source:PipingStructuralSource):{arcs:SourceArcG
     if(!start||!corner||!end){fail("Source coordinate unit or axis not supported.");continue;}
     const route=str(a.ROUTE_ID),prevId=str(a.PREV_SEGMENT_ID),nextId=str(a.NEXT_SEGMENT_ID);
     const findPipe=(sid:string)=>route&&sid?sourcePipes.get(JSON.stringify([route,sid]))??[]:[];
-    const previous=findPipe(prevId),next=findPipe(nextId);
-    if(previous.length!==1||next.length!==1||previous[0]===next[0]){fail("Named previous/next route pipes are missing or ambiguous.");continue;}
+    const cii=a.SOURCE==="cii-to-uxml"&&a["CII-ELEMENT-TYPE"]==="BEND",ciiStation=station(pc);
+    const previous=cii&&ciiStation&&String(a["CII-TO-NODE"])===ciiStation?(ciiAtEnd.get(ciiStation)??[]).filter(p=>near(point(role(p,"EP2")??"")??[Infinity,0,0],corner)&&String(rec(p.rawAttributes)["CII-FROM-NODE"])===String(a["CII-FROM-NODE"])):findPipe(prevId);
+    const next=cii&&ciiStation&&String(a["CII-TO-NODE"])===ciiStation?(ciiAtStart.get(ciiStation)??[]).filter(p=>near(point(role(p,"EP1")??"")??[Infinity,0,0],corner)):findPipe(nextId);
+    if(previous.length!==1||next.length!==1||previous[0]===next[0]){fail(cii?"Original CII bend station has missing or ambiguous adjacent source pipe IDs.":"Named previous/next route pipes are missing or ambiguous.");continue;}
     const prevStart=role(previous[0],"EP1"),prevEnd=role(previous[0],"EP2"),nextStart=role(next[0],"EP1"),nextEnd=role(next[0],"EP2");
     const a0=prevStart&&point(prevStart),a1=prevEnd&&point(prevEnd),b0=nextStart&&point(nextStart),b1=nextEnd&&point(nextEnd);
     if(!a0||!a1||!b0||!b1||!near(a1,corner)||!near(b0,corner)){fail("Named route endpoints do not meet the source corner.");continue;}

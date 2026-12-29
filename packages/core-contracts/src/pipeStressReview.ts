@@ -1,5 +1,6 @@
 import type { NonlinearPipeStressSpec, NonlinearPipeSupportSpec, PipeStressElementSpec, PipeStressPhysicalArc, PipeStressMaterialSpec,PipeStressRigidBodySpec,PipeStressPhysicalTaper,PipeStressJunctionSpec } from "./pipeStressContracts";
 import type { Vec3 } from "./math3d";
+import {projectCiiIdentities} from "./pipeStressCiiIdentityProjection";
 import {exactCiiStiffnessNm,sourceSupportPhysicalDirection} from "./pipeStressCiiSupportReview";
 import {validPipeStressReferenceCase,type PipeStressReferenceCase} from "./pipeStressReferenceCase";
 import { projectReviewedOutlets } from "./pipeStressOutletProjection";
@@ -26,6 +27,7 @@ export interface PipeStressReviewInput {
   selectedArcProjectionIds?:string[];
   selectedTeeProjectionIds?:string[];
   selectedOutletProjectionIds?:string[];
+  selectedCiiIdentityProjectionIds?:string[];
   outletByProjection?:Record<string,Pick<PipeStressJunctionSpec,"stiffness"|"evidenceRef">&{masslessOffsetReviewed:true;neckAnnulusReviewed:true}>;
   teeByProjection?:Record<string,Pick<PipeStressJunctionSpec,"stiffness"|"evidenceRef">>;
   materialBySegment?:Record<string,PipeStressMaterialSpec>;
@@ -50,7 +52,8 @@ const vec = (v: unknown): v is Vec3 => Array.isArray(v) && v.length === 3 && v.e
 /** Bounded, source-faithful first gate. Complex source fittings remain explicit HOLD until physical models exist. */
 export function reviewNetworkForPipeStress(network: PipingNetworkSpec, review?: PipeStressReviewInput): PipeStressReview {
   const original=network;
-  const projection=projectReviewedVisualMarkers(original,review?.excludedVisualMarkerProposalIds);
+  const identityProjection=projectCiiIdentities(original,review?.selectedCiiIdentityProjectionIds);
+  const projection=projectReviewedVisualMarkers(identityProjection.network,review?.excludedVisualMarkerProposalIds);
   const arcProjection=projectReviewedArcs(projection.network,review?.selectedArcProjectionIds);
   const teeProjection=projectReviewedTees(arcProjection.network,review?.selectedTeeProjectionIds);
   const outletProjection=projectReviewedOutlets(teeProjection.network,review?.selectedOutletProjectionIds);
@@ -66,12 +69,19 @@ export function reviewNetworkForPipeStress(network: PipingNetworkSpec, review?: 
   const originalIndex=new Map(original.nodes.map((n,i)=>[n.id,i]));
   const issues: PipeStressReviewIssue[] = [];
   const add = (code: string, entity: PipeStressReviewIssue["entity"], id: string, message: string) => issues.push({ code, entity, id, message });
+  const ciiApprovedAnchors=new Set(identityProjection.applied.flatMap(p=>p.diagnosticAnchorIds)),ciiApplied=new Set(identityProjection.applied.map(p=>p.id));
+  for(const id of identityProjection.rejectedIds)add("STALE_CII_IDENTITY","model",id,"CII original identity no longer matches selected graph node.");
+  for(const p of identityProjection.proposals)if(!ciiApplied.has(p.id))add("CII_IDENTITY_REVIEW","node",p.nodeId,"Exact original CII anchor coordinates/connectivity available; preview and explicitly apply source projection.");
+  const sectionApplied=new Set(identityProjection.appliedSections.map(p=>p.id));
+  for(const p of identityProjection.sectionProposals)if(!sectionApplied.has(p.id))add("CII_SECTION_REVIEW","segment",p.segmentId,"Exact original CII annulus available; explicitly review display rounding restoration.");
+  for(const h of identityProjection.held)add("CII_IDENTITY_CONFLICT","node",h.nodeId,h.reason);
   for(const id of projection.rejectedIds) add("STALE_PROJECTION","model",id,"Selected topology proposal is no longer eligible; no exclusions applied.");
   for(const id of outletProjection.rejectedIds)add("STALE_OUTLET_PROJECTION","model",id,"Selected outlet no longer reconciles exact source host and root.");
   for(const id of teeProjection.rejectedIds)add("STALE_TEE_PROJECTION","model",id,"Selected tee is no longer exact source geometry.");
   for(const id of arcProjection.rejectedIds) add("STALE_ARC_PROJECTION","model",id,"Selected arc is no longer eligible; no arc projection applied.");
-  for (const d of network.uxmlMeta?.diagnostics ?? []) if ((d.code.startsWith("STRUCTURAL_") || ["DANGLING_PORT", "UNRESOLVED_SUPPORT", "VISUAL_CORNER_ONLY"].includes(d.code))&&!(d.code==="VISUAL_CORNER_ONLY"&&arcProjection.applied.some(a=>a.geometry.componentId===d.recordId))&&!(graphicFallbackId&&d.code==="STRUCTURAL_GRAPHIC_ANCHOR"))
+  for (const d of network.uxmlMeta?.diagnostics ?? []) if ((d.code.startsWith("STRUCTURAL_") || ["DANGLING_PORT", "UNRESOLVED_SUPPORT", "VISUAL_CORNER_ONLY"].includes(d.code))&&!(d.code==="VISUAL_CORNER_ONLY"&&arcProjection.applied.some(a=>a.geometry.componentId===d.recordId))&&!(graphicFallbackId&&d.code==="STRUCTURAL_GRAPHIC_ANCHOR")&&!(d.code==="STRUCTURAL_COINCIDENT_JOIN"&&d.recordId&&ciiApprovedAnchors.has(d.recordId)))
     add("SOURCE_TOPOLOGY", "model", d.recordId ?? network.id, d.message);
+  for(const d of network.uxmlMeta?.diagnostics??[])if(["CII_HANGER_NOT_SUPPORTED","CII_UXML_NODE_POSITION_CONFLICT","CII_UXML_BEND_DOES_NOT_FIT","CII_UXML_RESTRAINT_CNODE","CII_UXML_SECTION_CHANGE_WITHOUT_REDUCER","CII_UXML_TEE_RUN_NOT_STRAIGHT","CII_POINT_TEE_REVIEW"].includes(d.code))add("CII_SOURCE_MECHANICS_REVIEW","model",d.recordId??network.id,d.message);
   if (network.uxmlMeta?.profile === "XML-ELBOW-TOPOLOGY") add("SOURCE_TOPOLOGY", "model", network.id, "Legacy graphical elbow topology is not a source-authoritative structural model.");
   const idx = new Map<string, number>();
   const degree = network.nodes.map(() => 0);
@@ -209,7 +219,7 @@ export function reviewNetworkForPipeStress(network: PipingNetworkSpec, review?: 
   if (!m || !positive(m.youngsModulusPa) || !number(m.poissonsRatio) || m.poissonsRatio < 0 || m.poissonsRatio >= 0.5 ||
       !positive(m.metalDensityKgM3) || !number(m.thermalAlphaPerK) || !positive(m.allowableScPa) || !positive(m.allowableShPa) ||
       !positive(m.cyclicFactorF) || typeof m.useLiberalAllowable !== "boolean") add("MATERIAL_REVIEW", "model", network.id, "Review uniform material, allowables, cyclic factor and liberal allowable basis explicitly.");
-  const spec = issues.length === 0 && m ? { name: network.name, reviewedSource: { networkId: network.id, nodeIds: network.nodes.map(n => n.id), supportRecordIds, excludedVisualMarkerIds: projection.excludedIds, reviewedArcProjectionIds:arcProjection.applied.map(p=>p.id),reviewedTeeProjectionIds:teeProjection.applied.map(p=>p.id),reviewedOutletProjectionIds:outletProjection.applied.map(p=>p.id),excludedGraphicAnchorId:graphicFallbackId,...(referenceCase?{originalOperatingBySegment,originalSpringPreloadByRecord}:{}) }, referenceCase,supportStabilityProfile:allowRank?"ACTIVE_RIGID_MODE_RANK" as const:undefined,nodesM, elements, rigidBodies,junctions, supports, occasionalForces: [], materialByElement:materialMap, ...m, numModes: 4 } : null;
+  const spec = issues.length === 0 && m ? { name: network.name, reviewedSource: { networkId: network.id, nodeIds: network.nodes.map(n => n.id), supportRecordIds, excludedVisualMarkerIds: projection.excludedIds, reviewedArcProjectionIds:arcProjection.applied.map(p=>p.id),reviewedTeeProjectionIds:teeProjection.applied.map(p=>p.id),reviewedOutletProjectionIds:outletProjection.applied.map(p=>p.id),reviewedCiiIdentityProjectionIds:identityProjection.applied.map(p=>p.id),reviewedCiiSectionProjectionIds:identityProjection.appliedSections.map(p=>p.id),excludedGraphicAnchorId:graphicFallbackId,...(referenceCase?{originalOperatingBySegment,originalSpringPreloadByRecord}:{}) }, referenceCase,supportStabilityProfile:allowRank?"ACTIVE_RIGID_MODE_RANK" as const:undefined,nodesM, elements, rigidBodies,junctions, supports, occasionalForces: [], materialByElement:materialMap, ...m, numModes: 4 } : null;
   return { issues, spec, nodeIds: network.nodes.map(n => n.id), supportRecordIds };
 }
 

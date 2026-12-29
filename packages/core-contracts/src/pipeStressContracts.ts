@@ -64,7 +64,7 @@ export interface NonlinearPipeStressSpec {
   rigidBodies?:PipeStressRigidBodySpec[];
   name?: string;
   materialByElement?: Record<string,PipeStressMaterialSpec>;
-  reviewedSource?: { networkId: string; nodeIds: string[]; supportRecordIds: string[]; excludedVisualMarkerIds?: string[]; reviewedArcProjectionIds?:string[]; reviewedTeeProjectionIds?:string[]; reviewedOutletProjectionIds?:string[]; excludedGraphicAnchorId?:string; originalOperatingBySegment?:Record<string,{pressurePa:number;deltaTempC:number}>; originalSpringPreloadByRecord?:Record<string,number> };
+  reviewedSource?: { networkId: string; nodeIds: string[]; supportRecordIds: string[]; excludedVisualMarkerIds?: string[]; reviewedArcProjectionIds?:string[]; reviewedTeeProjectionIds?:string[]; reviewedOutletProjectionIds?:string[]; reviewedCiiIdentityProjectionIds?:string[]; reviewedCiiSectionProjectionIds?:string[]; excludedGraphicAnchorId?:string; originalOperatingBySegment?:Record<string,{pressurePa:number;deltaTempC:number}>; originalSpringPreloadByRecord?:Record<string,number> };
   nodesM: Vec3[];
   elements: PipeStressElementSpec[];
   supports: NonlinearPipeSupportSpec[];

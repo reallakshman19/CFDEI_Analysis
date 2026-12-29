@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo } from "react";
 import { PipeStressArcPreview } from "./PipeStressArcPreview";
-import { reviewNetworkForPipeStress, projectReviewedVisualMarkers, reviewSourceArcs, reviewSourceFittings, reviewTwoPortFittings, projectReviewedArcs,projectReviewedTees,projectReviewedOutlets,validPipeStressReferenceCase,reviewCiiSupportProposals,type PipeStressReferenceCase, type PipeStressReviewInput, type PipingNetworkSpec, type NonlinearPipeSupportSpec, type Vec3 } from "@g3d/core-contracts";
+import { reviewNetworkForPipeStress, projectReviewedVisualMarkers, reviewSourceArcs, reviewSourceFittings, reviewTwoPortFittings, projectReviewedArcs,projectReviewedTees,projectReviewedOutlets,validPipeStressReferenceCase,reviewCiiSupportProposals,projectCiiIdentities,type PipeStressReferenceCase, type PipeStressReviewInput, type PipingNetworkSpec, type NonlinearPipeSupportSpec, type Vec3 } from "@g3d/core-contracts";
 type Props = { network: PipingNetworkSpec; onTransfer: (r: PipeStressReviewInput) => void; onSelect: (kind: "node" | "segment", id: string) => void };
 const materialFields = [
   ["youngsModulusPa", "Young's modulus (Pa)"], ["poissonsRatio", "Poisson ratio"],
@@ -16,6 +16,7 @@ export function PipeStressReviewPanel({ network, onTransfer, onSelect }: Props) 
   const [liberal, setLiberal] = useState("");
   const [perMemberMaterial,setPerMemberMaterial]=useState(false);
   const [rankProfile,setRankProfile]=useState(false);
+  const [identitySelected,setIdentitySelected]=useState<string[]>([]),[identityPreview,setIdentityPreview]=useState<string[]|null>(null),[identityApplied,setIdentityApplied]=useState<string[]>([]);
   const [selectedCiiSupports,setSelectedCiiSupports]=useState<string[]>([]),[reviewZeroCiiGap,setReviewZeroCiiGap]=useState(false);
   const [refFormula,setRefFormula]=useState(""),[refAuthority,setRefAuthority]=useState(""),[refId,setRefId]=useState(""),[refEvidence,setRefEvidence]=useState(""),[refVerified,setRefVerified]=useState(false);
   const [selectedTwoPorts,setSelectedTwoPorts]=useState<string[]>([]),[zeroStrainReviewed,setZeroStrainReviewed]=useState<string[]>([]);
@@ -24,9 +25,12 @@ export function PipeStressReviewPanel({ network, onTransfer, onSelect }: Props) 
   const [outletSelected,setOutletSelected]=useState<string[]>([]),[outletPreview,setOutletPreview]=useState<string[]|null>(null),[outletApplied,setOutletApplied]=useState<string[]>([]),[offsetReviewed,setOffsetReviewed]=useState<string[]>([]),[neckReviewed,setNeckReviewed]=useState<string[]>([]);
   const [teeSelected,setTeeSelected]=useState<string[]>([]),[teePreview,setTeePreview]=useState<string[]|null>(null),[teeApplied,setTeeApplied]=useState<string[]>([]);
   const [selected,setSelected]=useState<string[]>([]),[preview,setPreview]=useState<string[]|null>(null),[applied,setApplied]=useState<string[]>([]);
-  useEffect(()=>{setFields({});setLiberal("");setAccepted(false);setPerMemberMaterial(false);setRankProfile(false);setSelectedCiiSupports([]);setReviewZeroCiiGap(false);setRefFormula("");setRefAuthority("");setRefId("");setRefEvidence("");setRefVerified(false);setSelectedTwoPorts([]);setZeroStrainReviewed([]);setSelected([]);setPreview(null);setApplied([]);setArcSelected([]);setArcPreview(null);setArcApplied([]);setTeeSelected([]);setTeePreview(null);setTeeApplied([]);setOutletSelected([]);setOutletPreview(null);setOutletApplied([]);setOffsetReviewed([]);setNeckReviewed([]);},[network]);
-  const topology=useMemo(()=>projectReviewedVisualMarkers(network),[network]);
-  const markerWorking=useMemo(()=>projectReviewedVisualMarkers(network,applied).network,[network,applied]);
+  useEffect(()=>{setFields({});setLiberal("");setAccepted(false);setPerMemberMaterial(false);setRankProfile(false);setSelectedCiiSupports([]);setReviewZeroCiiGap(false);setIdentitySelected([]);setIdentityPreview(null);setIdentityApplied([]);setRefFormula("");setRefAuthority("");setRefId("");setRefEvidence("");setRefVerified(false);setSelectedTwoPorts([]);setZeroStrainReviewed([]);setSelected([]);setPreview(null);setApplied([]);setArcSelected([]);setArcPreview(null);setArcApplied([]);setTeeSelected([]);setTeePreview(null);setTeeApplied([]);setOutletSelected([]);setOutletPreview(null);setOutletApplied([]);setOffsetReviewed([]);setNeckReviewed([]);},[network]);
+  const identityOptions=useMemo(()=>projectCiiIdentities(network),[network]);
+  const identityWorking=useMemo(()=>projectCiiIdentities(network,identityApplied),[network,identityApplied]);
+  const identityPreviewed=identityPreview?projectCiiIdentities(network,identityPreview):null;
+  const topology=useMemo(()=>projectReviewedVisualMarkers(identityWorking.network),[identityWorking.network]);
+  const markerWorking=useMemo(()=>projectReviewedVisualMarkers(identityWorking.network,applied).network,[identityWorking.network,applied]);
   const arcOptions=useMemo(()=>projectReviewedArcs(markerWorking),[markerWorking]);
   const previewArc=arcPreview?projectReviewedArcs(markerWorking,arcPreview):null;
   const arcWorking=useMemo(()=>projectReviewedArcs(markerWorking,arcApplied),[markerWorking,arcApplied]);
@@ -39,7 +43,7 @@ export function PipeStressReviewPanel({ network, onTransfer, onSelect }: Props) 
   const arcFactorKeys=["inPlaneFlexibility","outOfPlaneFlexibility","torsionFlexibility","sifInPlane","sifOutOfPlane"] as const;
   const arcReview=useMemo(()=>network.structuralSource?reviewSourceArcs(network.structuralSource):null,[network]);
   const fittings=useMemo(()=>network.structuralSource?reviewSourceFittings(network.structuralSource):[],[network]);
-  const previewed=preview ? projectReviewedVisualMarkers(network,preview) : null;
+  const previewed=preview ? projectReviewedVisualMarkers(identityWorking.network,preview) : null;
   const val = (key: string) => fields[key]?.trim() ? Number(fields[key]) : NaN;
   const input = (key: string, label: string, placeholder?: string) => <label key={key} className="block text-slate-300">{label}<input aria-label={label + " " + key} type="number" step="any" value={fields[key] ?? ""} placeholder={placeholder} onChange={e => { setAccepted(false); setFields(f => ({ ...f, [key]: e.target.value })); }} className="block w-full border border-slate-600 rounded bg-slate-950 p-1" /></label>;
   const material = Object.fromEntries(materialFields.map(([k]) => [k, val("m:" + k)])) as unknown as PipeStressReviewInput["material"];
@@ -72,7 +76,7 @@ export function PipeStressReviewPanel({ network, onTransfer, onSelect }: Props) 
   const materialBySegment=perMemberMaterial?Object.fromEntries(outletWorking.network.segments.filter(seg=>!rigidIds.has(seg.id)).map(seg=>[seg.id,Object.fromEntries(materialKeys.map(([k])=>[k,val("mat:"+seg.id+":"+k)]))])) as unknown as PipeStressReviewInput["materialBySegment"]:undefined;
   const teeByProjection=Object.fromEntries(teeWorking.applied.map(p=>[p.id,{evidenceRef:fields[p.id+":evidence"]??"",stiffness:Array.from({length:6},(_,i)=>Array.from({length:6},(_,j)=>val(p.id+":K"+Math.min(i,j)+":"+Math.max(i,j))))}]));
   const outletByProjection=Object.fromEntries(outletWorking.applied.map(p=>[p.id,{evidenceRef:fields[p.id+":evidence"]??"",stiffness:Array.from({length:6},(_,i)=>Array.from({length:6},(_,j)=>val(p.id+":K"+Math.min(i,j)+":"+Math.max(i,j)))),masslessOffsetReviewed:offsetReviewed.includes(p.id),neckAnnulusReviewed:neckReviewed.includes(p.id)}])) as PipeStressReviewInput["outletByProjection"];
-  const review = { referenceCase,supportStabilityProfile:rankProfile?"ACTIVE_RIGID_MODE_RANK" as const:undefined, material, materialBySegment,rigidBySegment,taperBySegment, operatingBySegment, supportsByRecord, excludedVisualMarkerProposalIds:applied,selectedArcProjectionIds:arcApplied,arcFactorsByComponent,selectedTeeProjectionIds:teeApplied,teeByProjection,selectedOutletProjectionIds:outletApplied,outletByProjection };
+  const review = { referenceCase,supportStabilityProfile:rankProfile?"ACTIVE_RIGID_MODE_RANK" as const:undefined, material, materialBySegment,rigidBySegment,taperBySegment, operatingBySegment, supportsByRecord, excludedVisualMarkerProposalIds:applied,selectedCiiIdentityProjectionIds:identityApplied,selectedArcProjectionIds:arcApplied,arcFactorsByComponent,selectedTeeProjectionIds:teeApplied,teeByProjection,selectedOutletProjectionIds:outletApplied,outletByProjection };
   const result = reviewNetworkForPipeStress(network, review);
   return <section aria-label="Pipe stress source review" className="space-y-2 rounded border border-amber-700 p-2">
     <h3 className="font-semibold text-amber-200">B31.3 candidate · Review source model</h3>
@@ -90,6 +94,16 @@ export function PipeStressReviewPanel({ network, onTransfer, onSelect }: Props) 
     {network.structuralSource && <details><summary>Original source engineering inventory ({network.structuralSource.components.length} components)</summary>
       <p>Source SHA256: {network.structuralSource.originalSha256??"not captured"}; source records retained separately from graphical topology.</p>
       <ul className="max-h-40 overflow-auto">{Object.values(network.structuralSource.operatingEvidence).filter(q=>q.componentKind!=="PIPE"&&q.componentKind!=="SUPPORT").map(q=><li key={q.componentId}>{q.componentKind} · {q.componentId} · {q.geometryStatus??"geometry review"} {q.bendRadiusMm!==undefined?`R=${q.bendRadiusMm}mm`:""}</li>)}</ul>
+    </details>}
+    {!!(identityOptions.proposals.length||identityOptions.sectionProposals.length||identityOptions.held.length)&&<details><summary>TopoFix · CII source station identity ({identityOptions.proposals.length} nodes / {identityOptions.sectionProposals.length} sections / {identityOptions.held.length} held)</summary>
+      <p>Exact original CII station IDs and reciprocal ports only. Restore exact raw coordinates from display rounding without moving original drawing. Distinct coordinates, reused station numbers or unproven joins remain HOLD.</p>
+      <button type="button" onClick={()=>{setIdentitySelected([...identityOptions.proposals,...identityOptions.sectionProposals].map(p=>p.id));setIdentityPreview(null);}}>Select eligible CII identities</button>
+      <div className="max-h-48 overflow-auto">{identityOptions.proposals.map(p=><label className="block" key={p.id}><input type="checkbox" checked={identitySelected.includes(p.id)} onChange={e=>{setIdentitySelected(v=>e.target.checked?[...v,p.id]:v.filter(x=>x!==p.id));setIdentityPreview(null);setAccepted(false);}}/> {p.nodeId} · CII {p.stationIds.join(",")||"reciprocal ports"} · correction {p.maxCorrectionMm.toFixed(5)} mm <button type="button" onClick={()=>onSelect("node",p.nodeId)}>Focus</button></label>)}</div>
+      <div className="max-h-36 overflow-auto">{identityOptions.sectionProposals.map(p=><label className="block" key={p.id}><input type="checkbox" checked={identitySelected.includes(p.id)} onChange={e=>{setIdentitySelected(v=>e.target.checked?[...v,p.id]:v.filter(x=>x!==p.id));setIdentityPreview(null);setAccepted(false);}}/> {p.segmentId}: display {p.displayOdMm}×{p.displayWallMm} → exact {p.outerDiameterMm}×{p.wallThicknessMm} mm</label>)}</div>
+      <button type="button" disabled={!identitySelected.length} onClick={()=>setIdentityPreview([...identitySelected])}>Preview selected CII identities</button>
+      {identityPreviewed&&<div role="status">CII preview: {identityPreviewed.applied.length} exact source nodes, {identityPreviewed.appliedSections.length} annuli, max correction {Math.max(0,...identityPreviewed.applied.map(p=>p.maxCorrectionMm)).toFixed(5)} mm. <button type="button" disabled={identityPreviewed.rejectedIds.length>0} onClick={()=>{setIdentityApplied(identityPreview!);setIdentityPreview(null);setAccepted(false);}}>Apply CII identity projection</button></div>}
+      {identityApplied.length>0&&<div>Applied {identityWorking.applied.length} exact CII identity projections and {identityWorking.appliedSections.length} annuli. <button type="button" onClick={()=>{setIdentityApplied([]);setAccepted(false);}}>Undo CII identity projection</button></div>}
+      <div className="max-h-36 overflow-auto">{identityOptions.held.map(h=><div key={h.nodeId+":"+h.reason} className="text-amber-200"><button type="button" onClick={()=>onSelect("node",h.nodeId)}>{h.nodeId}</button>: {h.reason}</div>)}</div>
     </details>}
     {arcReview&&<details><summary>Source elbow geometry · {arcReview.arcs.length} reconciled / {arcReview.issues.length} held</summary>
       <p>Geometry-only: tangent anchors and adjacent named source pipes checked; no curved stiffness inferred.</p>

@@ -1,0 +1,18 @@
+# Original CII station/section custody and native-radius arc eligibility
+
+Source CII station IDs preserved in original anchor metadata and explicitly reciprocal ports, rather than graphical proximity alone, establish identity. The source review proposes only proven exact original nodes whose displayed coordinates are already exact (source identity issue) or match the declared importer display rounding. Explicitly selected preview/apply restores raw coordinates in the structural copy, not the source drawing. Raw coordinates that disagree, station IDs duplicated at remote locations, missing ID/port evidence are held. Only corresponding, reviewed coincident-join diagnostics are dispositioned. Specific source mechanics warnings (unsupported hanger, conflicting source positions, unfit bend, CNODE, section change or unqualified point tee) remain held. Source CII pipe nominal annuli are likewise restored only if the display matches exact source or the importer two-decimal mm rounding. Missing/conflicting annuli HOLD.
+
+The arc geometry reviewer now locates CII incoming/outgoing physical pipes from explicit original bend FROM/TO and station IDs at CP, rather than requiring the unrelated authored-route metadata. Exact source EP1/CP/EP2, radius, angle, endpoint closure and tangent trim constraints are retained; no relaxation of geometric tolerances. A support within trimmed tangent interval or at the corner, ambiguous source pipe, conflicting radius or overlapping adjacent trims remains held. Original source data unchanged. A fabricated CII source test verifies exact source arc proposals without requiring route keys, and a corner support blocks projection. Fabricated original station test verifies exact 0.05mm raw-coordinate and annulus rounding, source identity selected via UI, rejects distinct source coords and remote re-use, no automatic connection. Private benchmark data read-only inventory confirmed eligible source geometry and identified substantive remaining holds, no private solve/data committed. Material/rigid mapping, actual unresolved source geometry, source pressure and industrial checks remain.
+
+## Qualification and read-only benchmark inventory
+
+The fabricated source identity has two original CII station-20 anchors at exactly 1000.05 mm, a 1000.0 mm imported drawing node, and source nominal wall 8.184 mm displayed as 8.18 mm. Selected preview restores both, retains original graph unchanged and dispositions only the matching join diagnostic. Real packaged browser imported this fabricated JSON, selected both proposals, previewed/applied, explicitly entered material and operating conditions, transferred reviewed geometry, and completed the separate Rust WASM worker candidate. The preceding local browser replay passed all inherited journeys including WT01 HOLD, prior physical body/junction/cold-reference cases, source stiffness no-anchor and CII restraint controls; an incorrect combined identity/annulus count label in the last journey was corrected and the targeted last journey passed.
+
+Private three-model read-only geometry inventory (not a solve):
+| Source | Exact node proposals | Nominal annulus proposals | Native circular arcs eligible | Unresolved identity holds |
+|---|---:|---:|---:|---:|
+| BM_CII | 40 | 0 | 5/7 | 2 |
+| BUD | 258 | 99 | 20/38 | 22 |
+| SYS | 251 | 174 | 41/41 | 3 |
+
+All source data remain private. Actual BUD tangent disagreements and overlapping trims, BM corner/support interpretation, unproven joins and conflicting coordinates remain HOLD, not adjusted by tolerance or inferred topology. Source original geometry, support stations, rigid mechanics, per-member material and case authority must be resolved before benchmark execution.

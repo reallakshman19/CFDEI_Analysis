@@ -40,5 +40,6 @@ export * from "./pipeStressTeeProjection";
 export * from "./pipeStressOutletProjection";
 export * from "./pipeStressReferenceCase";
 export * from "./pipeStressCiiSupportReview";
+export * from "./pipeStressCiiIdentityProjection";
 export * from "./pipePhysicalMemberContracts";
 export * from "./pipeStressArcProjection";

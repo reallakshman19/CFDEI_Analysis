@@ -274,6 +274,24 @@ try {
   await dialog.getByText("Accepted signed case results / CSV",{exact:true}).click();await dialog.getByLabel("Case",{exact:true}).selectOption("SUS");await dialog.getByLabel("Table",{exact:true}).selectOption("supports");
   const ciiDl=page.waitForEvent("download");await dialog.getByRole("button",{name:"Export CSV"}).click();const ciiFile=await ciiDl;const ciiCsv=await readFile(await ciiFile.path(),"utf8");assert(ciiCsv.includes('"R1"'));assert(ciiCsv.includes('"R2"'));
   if(process.env.SCREENSHOT_DIR)await page.screenshot({path:resolve(process.env.SCREENSHOT_DIR,"reviewed-cii-source-restraints.png")});
+  await dialog.getByRole("button",{name:"Close",exact:true}).click();
+  await page.locator('input[type=file][accept=".json"]').setInputFiles(resolve("apps/studio-web/tests/fixtures/pipe-stress/authored-cii-identity-control.json"));
+  await page.getByText(/Nodes: 3 · Segs: 2/).waitFor({timeout:30000});if(!await panel.isVisible())await exp.click();
+  await panel.getByText(/TopoFix · CII source station identity/).click();
+  await panel.getByRole("button",{name:"Select eligible CII identities"}).click();
+  await panel.getByRole("button",{name:"Preview selected CII identities"}).click();
+  await panel.getByText(/CII preview: 1 exact source nodes, 1 annuli/).waitFor();
+  await panel.getByRole("button",{name:"Apply CII identity projection"}).click();
+  await panel.getByText(/Applied 1 exact CII identity projections/).waitFor();
+  await panel.getByText("Reviewed material / allowable basis",{exact:true}).click();
+  for(const [key,value] of Object.entries({youngsModulusPa:200e9,poissonsRatio:.3,metalDensityKgM3:7850,thermalAlphaPerK:12e-6,allowableScPa:138e6,allowableShPa:138e6,cyclicFactorF:1}))await panel.locator('input[aria-label$="m:'+key+'"]').fill(String(value));
+  await panel.getByLabel("Liberal allowable").selectOption("no");
+  await panel.getByText("Reviewed operating conditions (2)",{exact:true}).click();
+  for(const id of ["P1","P2"]){await panel.getByText(id+" source",{exact:true}).click();for(const key of ["pressurePa","deltaTempC","fluidDensityKgM3","insulationMassKgM","corrosionAllowanceMm"])await panel.locator('input[aria-label$="'+id+':'+key+'"]').fill("0");}
+  await panel.getByRole("checkbox",{name:/I reviewed all entered properties/}).check();
+  await panel.getByRole("status").getByText(/INPUT READY/).waitFor();
+  await panel.getByRole("button",{name:"Transfer reviewed model to solver"}).click();await dialog.getByText(/Candidate ratios within limits/).waitFor({timeout:30000});await dialog.getByRole("button",{name:/Verify Full Nonlinear System in Rust WASM/}).click();await dialog.getByText(/· Rust WASM/).waitFor({timeout:60000});
+  if(process.env.SCREENSHOT_DIR)await page.screenshot({path:resolve(process.env.SCREENSHOT_DIR,"reviewed-cii-identity-rust.png")});
   assert.deepEqual(errors,[]);
   console.log("PASS actual browser WT01 HOLD; reviewed authored beam transfers exact zero operating properties; real Rust worker candidate accepted; zero page errors.");
 } catch(e) {
