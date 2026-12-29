@@ -5,6 +5,12 @@ import csv,pathlib,sys,subprocess,re,json,math
 root=pathlib.Path(sys.argv[1])
 def rows(p):
  with p.open() as f:return list(csv.DictReader(f))
+def ccx_number(v):
+ # CalculiX input uses a 20-character real field. Rust receipts retain 17 decimals;
+ # explicitly project to a representable scientific token without materially changing geometry.
+ value=float(v); token=f"{value:.12E}"
+ assert len(token)<=20 and math.isclose(float(token),value,rel_tol=1e-12,abs_tol=1e-18),(v,token)
+ return token
 results=[]
 for case in sorted(root.glob("tee_*")):
  nodes=rows(case/"nodes.csv");elements=rows(case/"elements.csv");bc=rows(case/"constraints.csv");loads=rows(case/"loads.csv")
@@ -12,12 +18,12 @@ for case in sorted(root.glob("tee_*")):
  ref={int(x["id"]):[float(x[k]) for k in ("ux","uy","uz")] for x in rows(case/"native_displacements.csv")}
  assert abs(sum(float(x["value"]) for x in loads)-1000)<1e-8
  assert {round(float(x["thickness_m"]),9) for x in elements}=={.00953}
- deck=["*HEADING","CA-B07 exact same mesh branch axial flexibility","*NODE"]+[",".join(x[k] for k in ("id","x","y","z")) for x in nodes]
+ deck=["*HEADING","CA-B07 exact same mesh branch axial flexibility","*NODE"]+[",".join([x["id"],*(ccx_number(x[k]) for k in ("x","y","z"))]) for x in nodes]
  deck+=["*ELEMENT, TYPE=S4, ELSET=TEE"]+[",".join(x[k] for k in ("id","n1","n2","n3","n4")) for x in elements]
  deck+=["*MATERIAL, NAME=STEEL","*ELASTIC","2.0E11,0.3","*SHELL SECTION, ELSET=TEE, MATERIAL=STEEL","0.00953","*BOUNDARY"]+[f'{x["node"]},{x["dof"]},{x["dof"]},0' for x in bc]
  deck+=["*NSET,NSET=ALLN"]+[",".join(x["id"] for x in nodes[i:i+16]) for i in range(0,len(nodes),16)]
  fixed_ids=sorted(fixed);deck+=["*NSET,NSET=FIX"]+[",".join(map(str,fixed_ids[i:i+16])) for i in range(0,len(fixed_ids),16)]
- deck+=["*STEP","*STATIC","*CLOAD"]+[",".join(x[k] for k in ("node","dof","value")) for x in loads]
+ deck+=["*STEP","*STATIC","*CLOAD"]+[",".join([x["node"],x["dof"],ccx_number(x["value"])]) for x in loads]
  deck+=["*NODE PRINT,NSET=ALLN","U","*NODE PRINT,NSET=FIX,TOTALS=YES","RF","*END STEP"]
  (case/"case.inp").write_text("\n".join(deck)+"\n")
  with (case/"ccx.log").open("w") as f:subprocess.run(["ccx","-i","case"],cwd=case,stdout=f,stderr=subprocess.STDOUT,check=True,timeout=180)
