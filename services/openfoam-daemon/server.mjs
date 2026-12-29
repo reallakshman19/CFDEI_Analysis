@@ -1,36 +1,29 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync } from "node:fs";
 import http from "node:http";
 import os from "node:os";
+import {createHash,randomUUID} from "node:crypto";
+import {daemonPolicy,validateSubmission} from "./daemonPolicy.mjs";
 import { join } from "node:path";
 import { detectOpenFoamInstall, runMockOpenFoamPipeline, runRealOpenFoamPipeline } from "./foamRunner.mjs";
 import { extractTarSafely, packDirectoryToTar } from "./tarExtractor.mjs";
 
-const PORT = Number(process.env.OPENFOAM_DAEMON_PORT || 7842);
-const HOST = process.env.OPENFOAM_DAEMON_HOST || "127.0.0.1";
+const policy=daemonPolicy();
+const {host:HOST,port:PORT}=policy;
 const FORCE_MOCK = process.argv.includes("--mock") || process.env.OPENFOAM_DAEMON_MOCK === "1";
 const WORK_ROOT = process.env.OPENFOAM_WORK_ROOT || join(os.tmpdir(), "g3d-openfoam-jobs");
-const ALLOWED_SOLVERS = new Set([
-  "simpleFoam",
-  "pimpleFoam",
-  "buoyantBoussinesqSimpleFoam",
-  "rhoPimpleFoam",
-  "interFoam",
-]);
-
 mkdirSync(WORK_ROOT, { recursive: true });
 const foamInfo = detectOpenFoamInstall();
 const jobs = new Map();
 
-function applyCors(res) {
-  res.setHeader("Access-Control-Allow-Origin", "*");
+function applyCors(res,origin) {
+  if(origin&&policy.origins.has(origin)){res.setHeader("Access-Control-Allow-Origin",origin);res.setHeader("Vary","Origin");}
   res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
-  res.setHeader("Access-Control-Allow-Headers", "Content-Type, X-Case-Name, X-Solver, X-Num-Procs, X-Mock-Mode");
+  res.setHeader("Access-Control-Allow-Headers", "Content-Type, X-Case-Name, X-Solver, X-Num-Procs, X-Mock-Mode, X-Daemon-Token");
   // Required so browser tabs running with COOP/COEP cross-origin isolation can fetch localhost cleanly
   res.setHeader("Cross-Origin-Resource-Policy", "cross-origin");
 }
 
 function sendJson(res, status, obj) {
-  applyCors(res);
   res.writeHead(status, { "Content-Type": "application/json; charset=utf-8" });
   res.end(JSON.stringify(obj));
 }
@@ -59,8 +52,10 @@ function resolveExtractedCaseDir(jobRoot) {
 }
 
 const server = http.createServer(async (req, res) => {
-  applyCors(res);
-  if (req.method === "OPTIONS") { res.writeHead(204); res.end(); return; }
+  const origin=req.headers.origin;
+  applyCors(res,origin);
+  if (req.method === "OPTIONS") {if(!origin||!policy.origins.has(origin))return sendJson(res,403,{error:"Origin not authorized."});res.writeHead(204);res.end();return;}
+  const auth=policy.authorize(req.headers);if(auth!==200)return sendJson(res,auth,{error:"Local daemon authorization required."});
 
   const url = new URL(req.url || "/", `http://${HOST}:${PORT}`);
   const path = url.pathname;
@@ -74,29 +69,32 @@ const server = http.createServer(async (req, res) => {
         cpuCount: os.cpus().length,
         openFoamDetected: foamInfo.detected,
         openFoamVersion: foamInfo.version,
-        openFoamBashrc: foamInfo.bashrc,
-        mockMode: FORCE_MOCK || !foamInfo.detected,
+        openFoamBashrc: null,
+        mockMode: FORCE_MOCK,
         activeJobs: [...jobs.values()].filter((j) => !["completed", "failed", "cancelled"].includes(j.stage)).length,
       });
     }
 
     if (req.method === "POST" && path === "/api/jobs") {
-      const tarBuf = await readRawBody(req);
-      const caseName = String(req.headers["x-case-name"] || "cfd_case").replace(/[^A-Za-z0-9_-]/g, "_");
-      const solver = String(req.headers["x-solver"] || "simpleFoam");
-      if (!ALLOWED_SOLVERS.has(solver)) {
-        return sendJson(res, 400, { error: `Unsupported solver "${solver}".` });
-      }
-      const numProcs = Math.max(1, Math.min(os.cpus().length, Number(req.headers["x-num-procs"] || 1)));
-      const reqMock = req.headers["x-mock-mode"] === "1";
-      const jobId = `job_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+      let inputs;
+      try{inputs=validateSubmission(req.headers);}catch(err){return sendJson(res,400,{error:err.message});}
+      const {caseName,solver,numProcs,reqMock}=inputs;
+      if([...jobs.values()].some(j=>!["completed","failed","cancelled"].includes(j.stage)))return sendJson(res,429,{error:"One active job at a time."});
+      if(jobs.size>=20)return sendJson(res,429,{error:"Local daemon job limit reached. Restart explicitly."});
+      if(!reqMock&&typeof process.getuid==="function"&&process.getuid()===0)return sendJson(res,403,{error:"Live solver must run unprivileged."});
+      if(!reqMock&&(FORCE_MOCK||!foamInfo.detected))return sendJson(res,503,{error:"Real OpenFOAM unavailable. No implicit mock fallback."});
+      const tarBuf=await readRawBody(req);
+      if([...jobs.values()].some(j=>!["completed","failed","cancelled"].includes(j.stage)))return sendJson(res,429,{error:"One active job at a time."});
+      if(jobs.size>=20)return sendJson(res,429,{error:"Local daemon job limit reached."});
+      if(!reqMock&&!policy.trustedArchive(tarBuf))return sendJson(res,403,{error:"Real solve requires an owner-approved exact case SHA-256 on the local daemon."});
+      const jobId="job_"+randomUUID();
       const jobRoot = join(WORK_ROOT, jobId);
 
       extractTarSafely(tarBuf, jobRoot);
       const caseDir = resolveExtractedCaseDir(jobRoot);
 
       const job = {
-        jobId, caseName, solver, numProcs, caseDir, stage: "queued",
+        jobId, caseName, solver, numProcs, caseDir, stage: "queued",mode:reqMock?"mock":"real",caseSha256:createHash("sha256").update(tarBuf).digest("hex"),
         events: [], listeners: new Set(), slicePath: null, cancelFn: null,
       };
       jobs.set(jobId, job);
@@ -108,13 +106,13 @@ const server = http.createServer(async (req, res) => {
         for (const listener of job.listeners) listener(frame, ev.type === "done" || ev.type === "error");
       };
 
-      const useMock = FORCE_MOCK || reqMock || !foamInfo.detected;
+      const useMock = reqMock;
       const runner = useMock
         ? runMockOpenFoamPipeline(job, emit)
         : runRealOpenFoamPipeline(job, foamInfo.bashrc, emit);
       job.cancelFn = runner.cancel;
 
-      return sendJson(res, 201, { jobId, caseName, stage: job.stage });
+      return sendJson(res, 201, { jobId, caseName, stage: job.stage,mode:job.mode,caseSha256:job.caseSha256 });
     }
 
     const m = /^\/api\/jobs\/([^/]+)(\/[a-z]+)?$/.exec(path);
@@ -124,7 +122,7 @@ const server = http.createServer(async (req, res) => {
       const sub = m[2] || "";
 
       if (req.method === "GET" && sub === "") {
-        return sendJson(res, 200, { jobId: job.jobId, caseName: job.caseName, stage: job.stage, hasSlice: Boolean(job.slicePath) });
+        return sendJson(res, 200, { jobId: job.jobId, caseName: job.caseName, stage: job.stage, mode:job.mode,caseSha256:job.caseSha256,hasSlice: Boolean(job.slicePath) });
       }
 
       if (req.method === "GET" && sub === "/stream") {
@@ -157,6 +155,7 @@ const server = http.createServer(async (req, res) => {
       }
 
       if (req.method === "GET" && sub === "/archive") {
+        if(!["completed","failed","cancelled"].includes(job.stage))return sendJson(res,409,{error:"Job still active."});
         const tar = packDirectoryToTar(job.caseDir, `${job.caseName}_solved`);
         res.writeHead(200, {
           "Content-Type": "application/x-tar",

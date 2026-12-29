@@ -24,6 +24,7 @@ export function packOpenFoamCaseToTar(bundle: OpenFoamCaseBundle): Uint8Array {
   for (const file of bundle.files) {
     const contentBytes = encoder.encode(file.content);
     const fullName = `${rootPrefix}/${file.path.replace(/^\/+/, "")}`;
+    if(encoder.encode(fullName).length>100||file.path.split(/[\\/]/).includes(".."))throw Error("Invalid or overlong case path.");
     const isExec = file.path === "Allrun";
 
     const header = new Uint8Array(512);
@@ -32,7 +33,7 @@ export function packOpenFoamCaseToTar(bundle: OpenFoamCaseBundle): Uint8Array {
     writeOctal(header, 108, 0, 8);
     writeOctal(header, 116, 0, 8);
     writeOctal(header, 124, contentBytes.byteLength, 12);
-    writeOctal(header, 136, Math.floor(Date.now() / 1000), 12);
+    writeOctal(header, 136, 0, 12);
 
     // Checksum placeholder = 8 ASCII spaces (0x20)
     for (let i = 148; i < 156; i += 1) header[i] = 0x20;

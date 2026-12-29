@@ -15,6 +15,7 @@ jobs:
       - run: npm run typecheck:src && npm run typecheck:test
       - run: npm test -- --reporter=basic
       - run: npm run build && npm run check:dist
+      - run: npm run check:daemon
       - run: npm install --no-save --package-lock=false playwright@1.51.1
       - run: npx playwright install --with-deps chromium
       - name: Actual packaged browser review and candidate worker
