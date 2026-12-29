@@ -2,14 +2,16 @@ import type { PipeElementStressResult } from "@g3d/core-contracts";
 
 export function B313UtilizationChart({ elements }: { elements: PipeElementStressResult[] }) {
   if (elements.length === 0) return null;
-  const maxR = Math.max(1.15, ...elements.flatMap((e) => [e.susRatio, e.expRatio, e.occRatio]));
+  if(elements.some(e=>e.susRatio===null||e.expRatio===null||e.occRatio===null))return <p>Code utilization not evaluated.</p>;
+  const rows=elements as Array<PipeElementStressResult&{susRatio:number;expRatio:number;occRatio:number}>;
+  const maxR = Math.max(1.15, ...rows.flatMap((e) => [e.susRatio, e.expRatio, e.occRatio]));
   return (
     <div className="space-y-1.5 rounded border border-slate-800 bg-slate-950/80 p-2.5 font-mono text-[10px]">
       <div className="flex items-center justify-between">
         <span className="font-semibold text-amber-300">ASME B31.3 Stress Utilization (SUS / EXP / OCC)</span>
         <span className="text-slate-400">Limit = 100%</span>
       </div>
-      {elements.map((e) => (
+      {rows.map((e) => (
         <div key={e.elementId} className="space-y-0.5">
           <div className="flex justify-between text-slate-300">
             <span>{e.elementId} <span className="text-slate-500">({e.fittingKind}, i={e.sifIi.toFixed(2)})</span></span>

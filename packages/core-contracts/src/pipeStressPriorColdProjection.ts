@@ -1,4 +1,4 @@
-import type {NonlinearPipeSupportSpec,PipeStressElementSpec,PipeStressRigidBodySpec,PipeStressKinematicLinkSpec} from "./pipeStressContracts";
+import type {NonlinearPipeStressSpec,NonlinearPipeSupportSpec,PipeStressElementSpec,PipeStressRigidBodySpec,PipeStressKinematicLinkSpec} from "./pipeStressContracts";
 import type {Vec3} from "./math3d";
 import type {PriorEvidenceInventory} from "./pipeStressPriorEvidence";
 import {buildPriorChordReference} from "./pipeStressChordReference";
@@ -73,4 +73,18 @@ export function preparePriorColdProjection(evidence:unknown,inventory:PriorEvide
  const dofMap:Record<string,number>={x:0,y:2,z:1,rx:3,ry:5,rz:4};for(const c of rows(s.constraints)){const term=rows(c.terms)[0],dof=dofMap[text(term.dof,"zero mask")];need(dof!==undefined&&c.value===0,"unsupported nonzero mask");addSupport(text(c.id,"mask id"),{kind:"fixed_dof",nodeIndex:index(term.nodeId),dof});}
  for(const [id,v] of Object.entries(row(s.nodeOverrides))){const loads=row(row(v).loads);addSupport("H:"+id,{kind:"spring_hanger",nodeIndex:index(id),coldLoadN:num(loads.z,"source H"),springRateNm:0});}
  return{sourceSha256:inventory.sourceSha256,inputSha256:inventory.inputSha256,caseFormula:inventory.caseFormula!,nodeIds,nodesM,elements,supports,supportIds,rigidBodies,kinematicLinks,mechanicalMaterial,massKg,rigidMassKg,sourceMembers:members.length,sourceMemberIds:members.map(m=>text(m.id,"member id")),sourceMaterials,arcChildren,warnings};
+}
+
+
+/** Assemble a separate mechanical-only reference spec. Caller must retain the source preview/accept gate.
+ * Does not solve; no fabricated code allowable or expansion coefficient is inserted.
+ */
+export function buildPriorColdMechanicalSpec(p:PriorColdMechanicalProjection,s:import("./pipeStressPriorSchedule").PriorColdScheduleReceipt):NonlinearPipeStressSpec{
+ need(p.sourceSha256===s.sourceSha256&&p.inputSha256===s.inputSha256,"stale source and prior schedule");
+ const first=p.mechanicalMaterial[p.elements[0]?.id];need(first&&p.elements.length>0,"no reviewed elastic source properties");
+ return {
+  name:"Reviewed prior cold mechanical reference",referenceCase:{id:s.caseId,formula:p.caseFormula,authority:"OWNER_BENCHMARK_REFERENCE",evidenceRef:"Canonical source "+p.inputSha256+" · prior accepted receipt "+s.receiptSha256,verified:true,beamTheory:"EULER_BERNOULLI_SOURCE_REFERENCE",loadFractions:[...s.fractions]},
+  supportStabilityProfile:"EXACT_NORMAL_REFERENCE",nodesM:p.nodesM.map(x=>[...x] as Vec3),elements:structuredClone(p.elements),supports:structuredClone(p.supports),rigidBodies:structuredClone(p.rigidBodies),kinematicLinks:structuredClone(p.kinematicLinks),mechanicalReferenceMaterialByElement:structuredClone(p.mechanicalMaterial),
+  ...first,reviewedSource:{networkId:"prior-cold:"+p.inputSha256,nodeIds:[...p.nodeIds],supportRecordIds:[...p.supportIds],priorCanonical:{sourceSha256:p.sourceSha256,inputSha256:p.inputSha256,priorResultSha256:s.priorResultSha256,scheduleReceiptSha256:s.receiptSha256,precisionManifestSha256:s.precisionManifestSha256,coordinateTransform:"X_Z_MINUS_Y_MM_TO_M",sourceMemberIds:[...p.sourceMemberIds],materialBasisByMember:{...p.sourceMaterials}}}
+ };
 }

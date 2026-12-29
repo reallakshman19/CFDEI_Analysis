@@ -3,7 +3,7 @@ type Row=Record<string,unknown>;
 const row=(v:unknown):Row=>v&&typeof v==="object"&&!Array.isArray(v)?v as Row:{};
 const list=(v:unknown):Row[]=>Array.isArray(v)?v.map(row):[];
 const hex=(x:unknown)=>typeof x==="string"&&/^[a-f0-9]{64}$/.test(x);
-export interface PriorColdScheduleReceipt {caseId:string;fractions:number[];priorResultSha256:string;receiptSha256:string;integrityBasis:"SELF_DIGEST_AND_PAIRED_RECEIPT"|"PAIRED_RAW_RESULT_DIGEST";precisionManifestSha256:string;}
+export interface PriorColdScheduleReceipt {sourceSha256:string;inputSha256:string;caseId:string;fractions:number[];priorResultSha256:string;receiptSha256:string;integrityBasis:"SELF_DIGEST_AND_PAIRED_RECEIPT"|"PAIRED_RAW_RESULT_DIGEST";precisionManifestSha256:string;}
 /** Exact matching paired accepted source references; never relax or infer a prior Auto schedule. */
 export async function verifyPriorColdSchedule(evidence:unknown,scheduleEvidence:unknown,pairedEvidence:unknown,inventory:PriorEvidenceInventory,digestText:(s:string)=>Promise<string>):Promise<PriorColdScheduleReceipt>{
  const fail=(m:string):never=>{throw Error("Prior schedule HOLD: "+m);};
@@ -19,5 +19,5 @@ export async function verifyPriorColdSchedule(evidence:unknown,scheduleEvidence:
  else if(Array.isArray(r.attempts)){const q=list(r.attempts);if(inventory.caseFormula!=="W"||r.status!=="GRAVITY_CONTACT_REFERENCE_CALCULATED"||r.solverStatus!=="CALCULATED"||r.terminalContactConverged!==true||r.terminalMechanicalFactor!==1||inventory.bilinearLaws!==0||q.some(x=>typeof x.mechanicalFactor!=="number"||x.converged!==true||x.thermalFactor!==0))fail("W source raw-result receipt or convergence failed");fractions=q.map(x=>Number(x.mechanicalFactor));caseId=String(r.lastConvergedStep);integrityBasis="PAIRED_RAW_RESULT_DIGEST";}
  else return fail("unknown prior receipt schema");
  if(!caseId||caseId==="undefined"||!fractions.length||fractions.length>256||fractions.at(-1)!==1||fractions.some((x,i)=>!Number.isFinite(x)||x<=0||x>1||i>0&&x<=fractions[i-1]))return fail("invalid accepted monotonic fractions");
- return{caseId,fractions,priorResultSha256:String(resultSha256),receiptSha256,integrityBasis,precisionManifestSha256:String(r.precisionManifestSha256)};
+ return{sourceSha256:inventory.sourceSha256,inputSha256:inventory.inputSha256,caseId,fractions,priorResultSha256:String(resultSha256),receiptSha256,integrityBasis,precisionManifestSha256:String(r.precisionManifestSha256)};
 }

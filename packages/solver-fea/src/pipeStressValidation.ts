@@ -12,8 +12,9 @@ export function validatePipeStressSpec(s: NonlinearPipeStressSpec): void {
   if (s.nodesM.length < 2 || !s.elements.length || !s.nodesM.every(v3)) fail("invalid nodes or empty system.");
   const idx = (i: number) => Number.isInteger(i) && i >= 0 && i < s.nodesM.length;
   if (!pos(s.youngsModulusPa) || !n(s.poissonsRatio) || s.poissonsRatio < 0 || s.poissonsRatio >= .5 ||
-    !pos(s.metalDensityKgM3) || !n(s.thermalAlphaPerK) || !pos(s.allowableScPa) || !pos(s.allowableShPa) ||
+    !pos(s.metalDensityKgM3) || (!s.mechanicalReferenceMaterialByElement&&(!n(s.thermalAlphaPerK) || !pos(s.allowableScPa) || !pos(s.allowableShPa))) ||
     (s.cyclicFactorF !== undefined && !pos(s.cyclicFactorF))) fail("invalid material or allowable.");
+  if(s.mechanicalReferenceMaterialByElement){const m=s.mechanicalReferenceMaterialByElement,ids=new Set(s.elements.map(e=>e.id));if(s.referenceCase?.beamTheory!=="EULER_BERNOULLI_SOURCE_REFERENCE"||s.supportStabilityProfile!=="EXACT_NORMAL_REFERENCE"||s.materialByElement||s.thermalAlphaPerK!==undefined||s.allowableScPa!==undefined||s.allowableShPa!==undefined||Object.keys(m).length!==ids.size||Object.entries(m).some(([id,x])=>!ids.has(id)||!pos(x.youngsModulusPa)||!nonneg(x.poissonsRatio)||x.poissonsRatio>=.5||!pos(x.metalDensityKgM3)||Object.keys(x).some(k=>!["youngsModulusPa","poissonsRatio","metalDensityKgM3"].includes(k))))fail("incomplete mechanical-only source material authority");}
   if(s.materialByElement){
     const ids=new Set(s.elements.map(e=>e.id));if(Object.keys(s.materialByElement).some(id=>!ids.has(id)))fail("material references unknown member.");
     for(const el of s.elements){const m=s.materialByElement[el.id];if(!m||!pos(m.youngsModulusPa)||!nonneg(m.poissonsRatio)||m.poissonsRatio>=.5||!pos(m.metalDensityKgM3)||!n(m.thermalAlphaPerK)||!pos(m.allowableScPa)||!pos(m.allowableShPa))fail("missing/invalid per-member material: "+el.id);}

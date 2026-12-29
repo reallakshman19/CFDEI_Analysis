@@ -126,7 +126,7 @@ export function PipeStressModal({ open, pipeStressPort, savedSpec, unitSystem = 
 
   const activeSpec = useMemo(() => {
     const base = customSpec ?? buildPipeStressPreset(preset, deltaTempC, pressureBar, frictionMu, guideGapMm, occForceKn);
-    if (base.reviewedSource) return base;
+    if (base.reviewedSource||base.mechanicalReferenceMaterialByElement) return base;
     return {
       ...base,
       youngsModulusPa: evalAsme.youngsModulusPa,
@@ -207,7 +207,7 @@ export function PipeStressModal({ open, pipeStressPort, savedSpec, unitSystem = 
               <option value="expansion_loop_guide">3D Expansion Loop + Bilateral Gap Guides</option>
             </select>
 
-            {customSpec?.reviewedSource ? <div className="rounded border border-sky-700 p-2 text-sky-200">Reviewed source material locked: {activeSpec.materialByElement?Object.keys(activeSpec.materialByElement).length+" per-member property sets; uniform fallback is not used. ":""}E={fmtModulus(activeSpec.youngsModulusPa, unitSystem, 1)} · Sc={fmtStress(activeSpec.allowableScPa, unitSystem, 1)} · Sh={fmtStress(activeSpec.allowableShPa, unitSystem, 1)} · α={(activeSpec.thermalAlphaPerK*1e6).toFixed(2)}µ. Return to source review to change.</div> : <div className="space-y-1">
+            {customSpec?.mechanicalReferenceMaterialByElement ? <div className="rounded border border-sky-700 p-2 text-sky-200">Reviewed source mechanical properties locked: {Object.keys(customSpec.mechanicalReferenceMaterialByElement).length} exact member property sets. α, Sc and Sh not supplied or evaluated. No material substitution.</div>:customSpec?.reviewedSource ? <div className="rounded border border-sky-700 p-2 text-sky-200">Reviewed source material locked: {activeSpec.materialByElement?Object.keys(activeSpec.materialByElement).length+" per-member property sets; uniform fallback is not used. ":""}E={fmtModulus(activeSpec.youngsModulusPa, unitSystem, 1)} · Sc={activeSpec.allowableScPa===undefined?"Not evaluated":fmtStress(activeSpec.allowableScPa, unitSystem, 1)} · Sh={activeSpec.allowableShPa===undefined?"Not evaluated":fmtStress(activeSpec.allowableShPa, unitSystem, 1)} · α={activeSpec.thermalAlphaPerK===undefined?"Not evaluated":(activeSpec.thermalAlphaPerK*1e6).toFixed(2)}µ. Return to source review to change.</div> : <div className="space-y-1">
               <select value={matGradeId} onChange={(e) => { setMatGradeId(e.target.value); setWasmRes(null); }} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono text-[11px] text-emerald-300">
                 {ASME_MATERIALS_DB.map((g) => <option key={g.id} value={g.id}>{g.specName} (ASME II-D)</option>)}
               </select>
@@ -255,7 +255,7 @@ export function PipeStressModal({ open, pipeStressPort, savedSpec, unitSystem = 
               <div className="space-y-1">
                 <button type="button" onClick={() => onDisplayInViewport(activeSpec, shown, deformScale, true)}
                   className="w-full rounded bg-sky-600 py-1.5 font-semibold text-white hover:bg-sky-500">
-                  Render Deformed 3D Pipe in Viewport ({deformScale}×)
+                  Render Deformed 3D Pipe in Viewport ({deformScale}×){shown.referenceCase?" · neutral reference colors":""}
                 </button>
                 <input type="range" min={1} max={100} value={deformScale} onChange={(e) => {
                   const sc = Number(e.target.value); setDeformScale(sc);
@@ -294,9 +294,9 @@ export function PipeStressModal({ open, pipeStressPort, savedSpec, unitSystem = 
                   </div>
                 ))}
                 <div className="grid grid-cols-4 gap-1.5 rounded border border-slate-800 bg-slate-950/80 p-2 font-mono text-[10px]">
-                  {!shown.referenceCase&&<><div>Max SUS: <span className={shown.maxSusRatio > 1 ? "text-rose-300" : "text-sky-300"}>{(shown.maxSusRatio * 100).toFixed(1)}%</span></div>
-                  <div>Max EXP: <span className={shown.maxExpRatio > 1 ? "text-rose-300" : "text-amber-300"}>{(shown.maxExpRatio * 100).toFixed(1)}%</span></div>
-                  <div>Max OCC: <span className={shown.maxOccRatio > 1 ? "text-rose-300" : "text-emerald-300"}>{(shown.maxOccRatio * 100).toFixed(1)}%</span></div></>}
+                  {!shown.referenceCase&&<><div>Max SUS: <span className={(shown.maxSusRatio??0) > 1 ? "text-rose-300" : "text-sky-300"}>{shown.maxSusRatio===null?"Not evaluated":(shown.maxSusRatio * 100).toFixed(1)}%</span></div>
+                  <div>Max EXP: <span className={(shown.maxExpRatio??0) > 1 ? "text-rose-300" : "text-amber-300"}>{shown.maxExpRatio===null?"Not evaluated":(shown.maxExpRatio * 100).toFixed(1)}%</span></div>
+                  <div>Max OCC: <span className={(shown.maxOccRatio??0) > 1 ? "text-rose-300" : "text-emerald-300"}>{shown.maxOccRatio===null?"Not evaluated":(shown.maxOccRatio * 100).toFixed(1)}%</span></div></>}
                   <div>Max Disp: <span className="text-slate-200">{shown.maxOpeDispMm.toFixed(1)} mm</span></div>
                 </div>
 

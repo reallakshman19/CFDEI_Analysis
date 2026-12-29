@@ -13,6 +13,7 @@ export async function solvePipeStressWasmCandidate(spec: NonlinearPipeStressSpec
       junctions:(spec.junctions??[]).map(j=>({id:j.id,start_node:j.startNode,end_node:j.endNode,axis:j.axis,plane_normal:j.planeNormal,stiffness:j.stiffness,evidence_ref:j.evidenceRef})),
       kinematic_links:(spec.kinematicLinks??[]).map(l=>({id:l.id,start_node:l.startNode,end_node:l.endNode,evidence_ref:l.evidenceRef})),
       rigid_bodies:(spec.rigidBodies??[]).map(b=>({id:b.id,start_node:b.startNode,end_node:b.endNode,mass_kg:b.massKg,cog_m:b.cogM,zero_thermal_strain_reviewed:b.zeroThermalStrainReviewed})),
+      mechanical_reference_material_by_element:spec.mechanicalReferenceMaterialByElement?Object.fromEntries(Object.entries(spec.mechanicalReferenceMaterialByElement).map(([id,m])=>[id,{youngs_modulus_pa:m.youngsModulusPa,poissons_ratio:m.poissonsRatio,metal_density_kg_m3:m.metalDensityKgM3}])):null,
       material_by_element:spec.materialByElement?Object.fromEntries(Object.entries(spec.materialByElement).map(([id,m])=>[id,{youngs_modulus_pa:m.youngsModulusPa,poissons_ratio:m.poissonsRatio,metal_density_kg_m3:m.metalDensityKgM3,thermal_alpha_per_k:m.thermalAlphaPerK,allowable_sc_pa:m.allowableScPa,allowable_sh_pa:m.allowableShPa}])):null,
       elements: spec.elements.map((e) => ({
         id: e.id, start_node: e.startNode, end_node: e.endNode,
@@ -37,8 +38,8 @@ export async function solvePipeStressWasmCandidate(spec: NonlinearPipeStressSpec
       ),
       occasional_forces: (spec.occasionalForces ?? []).map((f) => ({ node_index: f.nodeIndex, force_n: f.forceN })),
       youngs_modulus_pa: spec.youngsModulusPa, poissons_ratio: spec.poissonsRatio,
-      metal_density_kg_m3: spec.metalDensityKgM3, thermal_alpha_per_k: spec.thermalAlphaPerK,
-      allowable_sc_pa: spec.allowableScPa, allowable_sh_pa: spec.allowableShPa,
+      metal_density_kg_m3: spec.metalDensityKgM3, thermal_alpha_per_k: spec.thermalAlphaPerK??null,
+      allowable_sc_pa: spec.allowableScPa??null, allowable_sh_pa: spec.allowableShPa??null,
       cyclic_factor_f: spec.cyclicFactorF ?? 1.0, use_liberal_allowable: spec.useLiberalAllowable !== false,
       num_modes: spec.numModes ?? 4, seismic_accel_g: spec.seismicAccelG ?? null, extra_thermal_scale_cases: spec.extraThermalScaleCases ?? null,
     });
@@ -49,8 +50,8 @@ export async function solvePipeStressWasmCandidate(spec: NonlinearPipeStressSpec
       caseResults: (raw.case_results ?? []).map((r: any)=>({caseId:r.case_id,...(r.kinematic_link_loads?.length?{kinematicLinkLoads:r.kinematic_link_loads.map((l:any)=>({id:l.id,startNode:l.start_node,endNode:l.end_node,start:{forceN:l.start.force_n,momentNm:l.start.moment_nm},end:{forceN:l.end.force_n,momentNm:l.end.moment_nm}}))}:{}),junctionResults:(r.junction_results??[]).map((j:any)=>({id:j.id,relativeLocalDof:j.relative_local_dof,localWrench:j.local_wrench,energyNm:j.energy_nm,evidenceRef:j.evidence_ref})),rigidBodyPortLoads:(r.rigid_body_port_loads??[]).map((b:any)=>({bodyId:b.body_id,startNode:b.start_node,endNode:b.end_node,massKg:b.mass_kg,cogM:b.cog_m,start:{forceN:b.start.force_n,momentNm:b.start.moment_nm},end:{forceN:b.end.force_n,momentNm:b.end.moment_nm},gravity:{forceN:b.gravity.force_n,momentNm:b.gravity.moment_nm},forceRelative:b.force_relative,momentRelative:b.moment_relative})),nodeDofs:r.node_dofs,supportReactions:r.support_reactions.map((q:any)=>({supportIndex:q.support_index,nodeIndex:q.node_index,status:q.status,forceN:q.force_n,momentNm:q.moment_nm})),memberEndForces:r.member_end_forces.map((q:any)=>({elementId:q.element_id,localEndForces:q.local_end_forces})),equilibrium:{forceN:r.equilibrium.force_n,momentNm:r.equilibrium.moment_nm,forceRelative:r.equilibrium.force_relative,momentRelative:r.equilibrium.moment_relative}})),
       caseHistory: (raw.case_history ?? []).map((s: Record<string,unknown>)=>({caseId:s.case_id as string, fraction:s.fraction as number, accepted:Boolean(s.accepted), residual:s.residual as number|null, iterations:s.iterations as number, reason:(s.reason??undefined) as string|undefined,...(Array.isArray(s.exact_contacts)?{exactContacts:(s.exact_contacts as any[]).map(c=>({supportIndex:c.support_index,nodeIndex:c.node_index,status:c.status,normalForceN:c.normal_force_n,frictionN:c.friction_n,clearanceM:c.clearance_m,relativeTangentM:c.relative_tangent_m,committedReferenceM:c.committed_reference_m,frictionLimitN:c.friction_limit_n,normalClosureResidualM:c.normal_closure_residual_m,coulombResidualN:c.coulomb_residual_n,slipOppositionResidualN:c.slip_opposition_residual_n,...(c.bilinear_yield_force_n==null?{}:{bilinearYieldForceN:c.bilinear_yield_force_n,bilinearYieldMarginN:c.bilinear_yield_margin_n,bilinearLawStatus:c.bilinear_law_status})}))}:{})})),
       dofCount: raw.dof_count, susConverged: Boolean(raw.sus_converged), opeConverged: Boolean(raw.ope_converged),
-      occConverged: Boolean(raw.occ_converged), maxSusRatio: raw.max_sus_ratio, maxExpRatio: raw.max_exp_ratio,
-      maxOccRatio: raw.max_occ_ratio, passesB313: raw.reference_case?null:Boolean(raw.sus_converged && raw.ope_converged && raw.occ_converged && raw.passes_b313),
+      occConverged: Boolean(raw.occ_converged), maxSusRatio: raw.max_sus_ratio??null, maxExpRatio: raw.max_exp_ratio??null,
+      maxOccRatio: raw.max_occ_ratio??null, passesB313: raw.reference_case?null:Boolean(raw.sus_converged && raw.ope_converged && raw.occ_converged && raw.passes_b313),
       liftedSupportCountOpe: raw.lifted_support_count_ope, maxOpeDispMm: raw.max_ope_disp_mm,
       coldModesHz: raw.cold_modes_hz ?? [], hotOperatingModesHz: raw.hot_operating_modes_hz ?? [],
       supportReactions: (raw.support_reactions ?? []).map((r: Record<string, unknown>) => ({
@@ -63,9 +64,9 @@ export async function solvePipeStressWasmCandidate(spec: NonlinearPipeStressSpec
         physicalLengthM:(e.physical_length_m??undefined) as number|undefined,stressRecoveryBasis:(e.stress_recovery_basis??undefined) as string|undefined,
         elementId: e.element_id as string, fittingKind: e.fitting_kind as PipeFittingKind,
         flexibilityK: e.flexibility_k as number, sifIi: e.sif_ii as number, sifIo: e.sif_io as number,
-        susStressMpa: e.sus_stress_mpa as number, susAllowableMpa: e.sus_allowable_mpa as number, susRatio: e.sus_ratio as number,
-        expStressMpa: e.exp_stress_mpa as number, expAllowableMpa: e.exp_allowable_mpa as number, expRatio: e.exp_ratio as number,
-        occStressMpa: e.occ_stress_mpa as number, occAllowableMpa: e.occ_allowable_mpa as number, occRatio: e.occ_ratio as number,
+        susStressMpa: e.sus_stress_mpa as number, susAllowableMpa: (e.sus_allowable_mpa??null) as number|null, susRatio: (e.sus_ratio??null) as number|null,
+        expStressMpa: (e.exp_stress_mpa??null) as number|null, expAllowableMpa: (e.exp_allowable_mpa??null) as number|null, expRatio: (e.exp_ratio??null) as number|null,
+        occStressMpa: (e.occ_stress_mpa??null) as number|null, occAllowableMpa: (e.occ_allowable_mpa??null) as number|null, occRatio: (e.occ_ratio??null) as number|null,
       })),
       opeDispM: raw.ope_disp_m ?? [],
     };

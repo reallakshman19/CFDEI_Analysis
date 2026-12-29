@@ -151,8 +151,8 @@ export class MultiPhysicsOverlayLayer {
       if (len < 1e-5) return;
 
       const st = result.elementStresses[idx];
-      const ratio = st ? Math.max(st.susRatio, st.expRatio, st.occRatio) : 0;
-      const colorHex = ratio > 1.0 ? 0xef4444 : ratio > 0.7 ? 0xf59e0b : 0x10b981;
+      const ratio = !result.referenceCase&&st&&st.susRatio!==null&&st.expRatio!==null&&st.occRatio!==null?Math.max(st.susRatio,st.expRatio,st.occRatio):null;
+      const colorHex = ratio===null?0x94a3b8:ratio > 1.0 ? 0xef4444 : ratio > 0.7 ? 0xf59e0b : 0x10b981;
       const radiusM = Math.max(0.03, (el.outerDiameterMm * 0.001) * 0.5);
 
       const cyl = new THREE.Mesh(

@@ -1,7 +1,7 @@
 import {readFileSync} from "node:fs";
 import {createHash} from "node:crypto";
 import {it,expect} from "vitest";
-import {auditPriorColdEvidence,canonicalPriorEvidenceJson,verifyPriorColdSchedule} from "@g3d/core-contracts";
+import {auditPriorColdEvidence,canonicalPriorEvidenceJson,verifyPriorColdSchedule,buildPriorColdMechanicalSpec} from "@g3d/core-contracts";
 import {preparePriorColdProjection} from "@g3d/solver-fea";
 const read=(name:string)=>readFileSync(new URL("./fixtures/pipe-stress/"+name,import.meta.url));
 const sha=(v:string|Buffer)=>createHash("sha256").update(v).digest("hex"),digest=async(v:string)=>sha(v);
@@ -23,6 +23,7 @@ it("holds stale and nonrepresented source fields rather than silently projecting
 });
 it("checks prior paired raw result receipt and refuses any altered schedule",async()=>{
  const i=audit(source),p=await verifyPriorColdSchedule(source,undefined,peer,i,digest);expect(p.fractions).toEqual([.1,1]);expect(p.integrityBasis).toBe("PAIRED_RAW_RESULT_DIGEST");
+ const preview=preparePriorColdProjection(source,i),spec=buildPriorColdMechanicalSpec(preview,p);expect(spec.mechanicalReferenceMaterialByElement).toEqual(preview.mechanicalMaterial);expect(spec.thermalAlphaPerK).toBeUndefined();expect(spec.allowableScPa).toBeUndefined();expect(spec.allowableShPa).toBeUndefined();expect(spec.reviewedSource?.priorCanonical?.inputSha256).toBe(i.inputSha256);expect(()=>buildPriorColdMechanicalSpec(preview,{...p,inputSha256:sha("other")})).toThrow(/stale source/);
  const peer2=structuredClone(peer);peer2.attempts[0].mechanicalFactor=.2;await expect(verifyPriorColdSchedule(source,undefined,peer2,i,digest)).rejects.toThrow(/must match/);
  const bad=structuredClone(source);bad.resultReceipt.attempts[0].mechanicalFactor="0.1";await expect(verifyPriorColdSchedule(bad,undefined,bad.resultReceipt,i,digest)).rejects.toThrow(/convergence failed/);
 });

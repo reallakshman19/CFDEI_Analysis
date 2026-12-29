@@ -53,6 +53,7 @@ export interface OccasionalNodalForceSpec {
   forceN: Vec3;
 }
 
+export interface PipeStressMechanicalMaterialSpec {youngsModulusPa:number;poissonsRatio:number;metalDensityKgM3:number;}
 export interface PipeStressMaterialSpec {
   youngsModulusPa:number; poissonsRatio:number; metalDensityKgM3:number; thermalAlphaPerK:number; allowableScPa:number; allowableShPa:number;
 }
@@ -72,7 +73,8 @@ export interface NonlinearPipeStressSpec {
   kinematicLinks?:PipeStressKinematicLinkSpec[];
   name?: string;
   materialByElement?: Record<string,PipeStressMaterialSpec>;
-  reviewedSource?: { networkId: string; nodeIds: string[]; supportRecordIds: string[]; excludedVisualMarkerIds?: string[]; reviewedArcProjectionIds?:string[]; reviewedTeeProjectionIds?:string[]; reviewedOutletProjectionIds?:string[]; reviewedCiiIdentityProjectionIds?:string[]; reviewedCiiSectionProjectionIds?:string[]; reviewedMaterialBySegment?:Record<string,ReviewedMaterialReceipt>; excludedGraphicAnchorId?:string; originalOperatingBySegment?:Record<string,{pressurePa:number;deltaTempC:number}>; originalSpringPreloadByRecord?:Record<string,number> };
+  mechanicalReferenceMaterialByElement?:Record<string,PipeStressMechanicalMaterialSpec>;
+  reviewedSource?: { networkId: string; nodeIds: string[]; supportRecordIds: string[]; priorCanonical?:{sourceSha256:string;inputSha256:string;priorResultSha256:string;scheduleReceiptSha256:string;precisionManifestSha256:string;coordinateTransform:"X_Z_MINUS_Y_MM_TO_M";sourceMemberIds:string[];materialBasisByMember:Record<string,string>}; excludedVisualMarkerIds?: string[]; reviewedArcProjectionIds?:string[]; reviewedTeeProjectionIds?:string[]; reviewedOutletProjectionIds?:string[]; reviewedCiiIdentityProjectionIds?:string[]; reviewedCiiSectionProjectionIds?:string[]; reviewedMaterialBySegment?:Record<string,ReviewedMaterialReceipt>; excludedGraphicAnchorId?:string; originalOperatingBySegment?:Record<string,{pressurePa:number;deltaTempC:number}>; originalSpringPreloadByRecord?:Record<string,number> };
   nodesM: Vec3[];
   elements: PipeStressElementSpec[];
   supports: NonlinearPipeSupportSpec[];
@@ -80,9 +82,9 @@ export interface NonlinearPipeStressSpec {
   youngsModulusPa: number;
   poissonsRatio: number;
   metalDensityKgM3: number;
-  thermalAlphaPerK: number;
-  allowableScPa: number;
-  allowableShPa: number;
+  thermalAlphaPerK?: number;
+  allowableScPa?: number;
+  allowableShPa?: number;
   cyclicFactorF?: number;
   useLiberalAllowable?: boolean;
   numModes?: number;
@@ -120,14 +122,14 @@ export interface PipeElementStressResult {
   sifIi: number;
   sifIo: number;
   susStressMpa: number;
-  susAllowableMpa: number;
-  susRatio: number;
-  expStressMpa: number;
-  expAllowableMpa: number;
-  expRatio: number;
-  occStressMpa: number;
-  occAllowableMpa: number;
-  occRatio: number;
+  susAllowableMpa: number|null;
+  susRatio: number|null;
+  expStressMpa: number|null;
+  expAllowableMpa: number|null;
+  expRatio: number|null;
+  occStressMpa: number|null;
+  occAllowableMpa: number|null;
+  occRatio: number|null;
   physicalLengthM?: number;
   stressRecoveryBasis?: string;
 }
@@ -159,9 +161,9 @@ export interface NonlinearPipeStressResult {
   susConverged: boolean;
   opeConverged: boolean;
   occConverged: boolean;
-  maxSusRatio: number;
-  maxExpRatio: number;
-  maxOccRatio: number;
+  maxSusRatio: number|null;
+  maxExpRatio: number|null;
+  maxOccRatio: number|null;
   passesB313: boolean|null;
   liftedSupportCountOpe: number;
   maxOpeDispMm: number;

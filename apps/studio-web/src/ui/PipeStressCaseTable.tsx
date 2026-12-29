@@ -17,14 +17,14 @@ export function PipeStressCaseTable({ spec, cases, stresses }: { spec:NonlinearP
     tab==="rigid"?["Body","Action ON body · global","Node","FX (N)","FY (N)","FZ (N)","MX (Nm)","MY (Nm)","MZ (Nm)","Force residual","Moment residual"]:
     tab==="links"?["Kinematic link","Action ON node · global","Node","FX (N)","FY (N)","FZ (N)","MX (Nm)","MY (Nm)","MZ (Nm)"]:
     tab==="junctions"?["Junction","Source evidence","Relative UX (m)","UY (m)","UZ (m)","RX (rad)","RY (rad)","RZ (rad)","Local FX (N)","FY (N)","FZ (N)","MX (Nm)","MY (Nm)","MZ (Nm)","Energy (Nm)"]:
-    spec.referenceCase?["Member","Mechanical reference stress (MPa)"]:["Member","SUS (MPa)","EXP (MPa)","OCC (MPa)","SUS ratio","EXP ratio","OCC ratio"];
+    spec.referenceCase?["Member","Source member","Source start station (m)","Source end station (m)","Mechanical reference stress (MPa)"]:["Member","SUS (MPa)","EXP (MPa)","OCC (MPa)","SUS ratio","EXP ratio","OCC ratio"];
   const rows:Array<Array<string|number>>=tab==="nodes"?c.nodeDofs.map((v,i)=>[node(i),...v]):
     tab==="supports"?c.supportReactions.map(q=>[support(q.supportIndex),node(q.nodeIndex),q.status,...q.forceN,...q.momentNm]):
     tab==="members"?c.memberEndForces.flatMap(q=>[[q.elementId,"I",...q.localEndForces.slice(0,6)],[q.elementId,"J",...q.localEndForces.slice(6)]]):
     tab==="rigid"?(c.rigidBodyPortLoads??[]).flatMap(b=>[[b.bodyId,"Start",node(b.startNode),...b.start.forceN,...b.start.momentNm,b.forceRelative,b.momentRelative],[b.bodyId,"End",node(b.endNode),...b.end.forceN,...b.end.momentNm,b.forceRelative,b.momentRelative],[b.bodyId,"Gravity about start",node(b.startNode),...b.gravity.forceN,...b.gravity.momentNm,b.forceRelative,b.momentRelative]]):
     tab==="links"?(c.kinematicLinkLoads??[]).flatMap(l=>[[l.id,"Start",node(l.startNode),...l.start.forceN,...l.start.momentNm],[l.id,"End",node(l.endNode),...l.end.forceN,...l.end.momentNm]]):
     tab==="junctions"?(c.junctionResults??[]).map(j=>[j.id,j.evidenceRef,...j.relativeLocalDof,...j.localWrench,j.energyNm]):
-    spec.referenceCase?stresses.map(q=>[q.elementId,q.susStressMpa]):stresses.map(q=>[q.elementId,q.susStressMpa,q.expStressMpa,q.occStressMpa,q.susRatio,q.expRatio,q.occRatio]);
+    spec.referenceCase?stresses.map(q=>{const c=spec.elements.find(e=>e.id===q.elementId)?.sourceChord;return[q.elementId,c?.sourceMemberId??q.elementId,c?.startStationM??"",c?.endStationM??"",q.susStressMpa];}):stresses.map(q=>[q.elementId,q.susStressMpa,q.expStressMpa??"Not evaluated",q.occStressMpa??"Not evaluated",q.susRatio??"Not evaluated",q.expRatio??"Not evaluated",q.occRatio??"Not evaluated"]);
   const download=()=>triggerTextDownload(`pipe-stress-${tab}-${c.caseId}.csv`,[["Case",...columns].map(quote).join(","),...rows.map(r=>[tab==="stress"&&!spec.referenceCase?"SUS/EXP/OCC":c.caseId,...r].map(quote).join(","))].join("\n"),"text/csv;charset=utf-8");
   return <details className="space-y-1 rounded border border-slate-700 p-2">
     <summary className="font-semibold text-sky-300">Accepted signed case results / CSV</summary>

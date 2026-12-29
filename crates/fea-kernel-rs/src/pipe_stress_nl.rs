@@ -119,6 +119,9 @@ pub struct OccasionalNodalForce {
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct PipeStressMechanicalMaterialSpec {pub youngs_modulus_pa:f64,pub poissons_ratio:f64,pub metal_density_kg_m3:f64}
+#[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct PipeStressMaterialSpec {pub youngs_modulus_pa:f64,pub poissons_ratio:f64,pub metal_density_kg_m3:f64,pub thermal_alpha_per_k:f64,pub allowable_sc_pa:f64,pub allowable_sh_pa:f64}
 #[derive(Debug,Clone,Deserialize,Serialize)]
 pub struct PipeStressReferenceCase{pub id:String,pub formula:String,pub authority:String,pub evidence_ref:String,pub verified:bool,#[serde(default,skip_serializing_if="Option::is_none")]pub load_fractions:Option<Vec<f64>>,#[serde(default,skip_serializing_if="Option::is_none")]pub beam_theory:Option<String>}
@@ -132,6 +135,7 @@ pub struct NonlinearPipeStressConfig {
     #[serde(default)]pub rigid_bodies:Vec<PipeStressRigidBodySpec>,
     #[serde(default)]pub kinematic_links:Vec<PipeStressKinematicLinkSpec>,
     #[serde(default)]pub material_by_element:Option<std::collections::HashMap<String,PipeStressMaterialSpec>>,
+    #[serde(default)]pub mechanical_reference_material_by_element:Option<std::collections::HashMap<String,PipeStressMechanicalMaterialSpec>>,
     /// 3D coordinates [[x, y, z], ...] (m), with +Y vertical up
     pub nodes_m: Vec<[f64; 3]>,
     pub elements: Vec<PipeStressElementSpec>,
@@ -142,11 +146,11 @@ pub struct NonlinearPipeStressConfig {
     pub poissons_ratio: f64,
     pub metal_density_kg_m3: f64,
     /// Thermal expansion coefficient alpha (1/K, e.g. 12e-6 carbon steel, 17e-6 stainless)
-    pub thermal_alpha_per_k: f64,
+    #[serde(default)]pub thermal_alpha_per_k: Option<f64>,
     /// ASME B31.3 cold allowable stress S_c (Pa, e.g. 138e6 for A106 Gr.B)
-    pub allowable_sc_pa: f64,
+    #[serde(default)]pub allowable_sc_pa: Option<f64>,
     /// ASME B31.3 hot allowable stress S_h (Pa, e.g. 138e6)
-    pub allowable_sh_pa: f64,
+    #[serde(default)]pub allowable_sh_pa: Option<f64>,
     /// Cyclic stress range reduction factor f (ASME B31.3 Table 302.3.5, default 1.0 for <= 7000 cycles)
     #[serde(default)]
     pub cyclic_factor_f: Option<f64>,
@@ -202,14 +206,14 @@ pub struct PipeElementStressResult {
     pub sif_ii: f64,
     pub sif_io: f64,
     pub sus_stress_mpa: f64,
-    pub sus_allowable_mpa: f64,
-    pub sus_ratio: f64,
-    pub exp_stress_mpa: f64,
-    pub exp_allowable_mpa: f64,
-    pub exp_ratio: f64,
-    pub occ_stress_mpa: f64,
-    pub occ_allowable_mpa: f64,
-    pub occ_ratio: f64,
+    pub sus_allowable_mpa: Option<f64>,
+    pub sus_ratio: Option<f64>,
+    pub exp_stress_mpa: Option<f64>,
+    pub exp_allowable_mpa: Option<f64>,
+    pub exp_ratio: Option<f64>,
+    pub occ_stress_mpa: Option<f64>,
+    pub occ_allowable_mpa: Option<f64>,
+    pub occ_ratio: Option<f64>,
     pub physical_length_m: Option<f64>,
     pub stress_recovery_basis: Option<String>,
 }
@@ -241,9 +245,9 @@ pub struct NonlinearPipeStressResult {
     pub sus_converged: bool,
     pub ope_converged: bool,
     pub occ_converged: bool,
-    pub max_sus_ratio: f64,
-    pub max_exp_ratio: f64,
-    pub max_occ_ratio: f64,
+    pub max_sus_ratio: Option<f64>,
+    pub max_exp_ratio: Option<f64>,
+    pub max_occ_ratio: Option<f64>,
     pub passes_b313: Option<bool>,
     pub lifted_support_count_ope: usize,
     pub max_ope_disp_mm: f64,
@@ -478,12 +482,13 @@ fn build_prepared_elem(
     let j_tors = 2.0 * i_bend;
 
     let material=cfg.material_by_element.as_ref().and_then(|m|m.get(&el.id));
-    let e_mod=material.map_or(cfg.youngs_modulus_pa,|m|m.youngs_modulus_pa);
-    let nu=material.map_or(cfg.poissons_ratio,|m|m.poissons_ratio);
-    let density=material.map_or(cfg.metal_density_kg_m3,|m|m.metal_density_kg_m3);
-    let alpha=material.map_or(cfg.thermal_alpha_per_k,|m|m.thermal_alpha_per_k);
-    let sc_mpa=material.map_or(cfg.allowable_sc_pa,|m|m.allowable_sc_pa)/1e6;
-    let sh_mpa=material.map_or(cfg.allowable_sh_pa,|m|m.allowable_sh_pa)/1e6;
+    let mm=cfg.mechanical_reference_material_by_element.as_ref().and_then(|m|m.get(&el.id));
+    let e_mod=mm.map_or(material.map_or(cfg.youngs_modulus_pa,|m|m.youngs_modulus_pa),|m|m.youngs_modulus_pa);
+    let nu=mm.map_or(material.map_or(cfg.poissons_ratio,|m|m.poissons_ratio),|m|m.poissons_ratio);
+    let density=mm.map_or(material.map_or(cfg.metal_density_kg_m3,|m|m.metal_density_kg_m3),|m|m.metal_density_kg_m3);
+    let alpha=material.map_or(cfg.thermal_alpha_per_k.unwrap_or(0.),|m|m.thermal_alpha_per_k);
+    let sc_mpa=material.map_or(cfg.allowable_sc_pa.unwrap_or(0.),|m|m.allowable_sc_pa)/1e6;
+    let sh_mpa=material.map_or(cfg.allowable_sh_pa.unwrap_or(0.),|m|m.allowable_sh_pa)/1e6;
     let g_mod = e_mod / (2.0 * (1.0 + nu));
 
     let mut factors = asme_b31j_full_factors(
@@ -874,7 +879,8 @@ fn validate_pipe_config(cfg: &NonlinearPipeStressConfig) -> Result<(), String> {
     let nonneg = |x:f64| x.is_finite() && x>=0.0;
     let invalid = |why:&str| Err(format!("Pipe stress HOLD: {why}"));
     if n<2 || cfg.elements.is_empty() || !cfg.nodes_m.iter().flatten().all(|&x| finite(x)) { return invalid("invalid geometry"); }
-    if !pos(cfg.youngs_modulus_pa) || !nonneg(cfg.poissons_ratio) || cfg.poissons_ratio>=0.5 || !pos(cfg.metal_density_kg_m3) || !finite(cfg.thermal_alpha_per_k) || !pos(cfg.allowable_sc_pa) || !pos(cfg.allowable_sh_pa) || !pos(cfg.cyclic_factor_f.unwrap_or(1.0)) { return invalid("invalid material"); }
+    if !pos(cfg.youngs_modulus_pa) || !nonneg(cfg.poissons_ratio) || cfg.poissons_ratio>=0.5 || !pos(cfg.metal_density_kg_m3) || (cfg.mechanical_reference_material_by_element.is_none()&&(!cfg.thermal_alpha_per_k.is_some_and(finite)||!cfg.allowable_sc_pa.is_some_and(pos)||!cfg.allowable_sh_pa.is_some_and(pos))) || !pos(cfg.cyclic_factor_f.unwrap_or(1.0)) { return invalid("invalid material"); }
+    if let Some(materials)=&cfg.mechanical_reference_material_by_element{if cfg.reference_case.as_ref().and_then(|r|r.beam_theory.as_deref())!=Some("EULER_BERNOULLI_SOURCE_REFERENCE")||cfg.support_stability_profile.as_deref()!=Some("EXACT_NORMAL_REFERENCE")||cfg.material_by_element.is_some()||cfg.thermal_alpha_per_k.is_some()||cfg.allowable_sc_pa.is_some()||cfg.allowable_sh_pa.is_some()||materials.len()!=cfg.elements.len()||cfg.elements.iter().any(|e|materials.get(&e.id).is_none_or(|m|!pos(m.youngs_modulus_pa)||!nonneg(m.poissons_ratio)||m.poissons_ratio>=0.5||!pos(m.metal_density_kg_m3))){return invalid("incomplete mechanical-only source material authority");}}
     if let Some(materials)=&cfg.material_by_element{
       if materials.keys().any(|id|!cfg.elements.iter().any(|e|&e.id==id)){return invalid("material references unknown member");}
       for e in &cfg.elements{
@@ -1318,14 +1324,14 @@ pub fn solve_nonlinear_pipe_stress(
             sif_ii: ii,
             sif_io: io,
             sus_stress_mpa: sus_mpa,
-            sus_allowable_mpa: sh_mpa,
-            sus_ratio: r_sus,
-            exp_stress_mpa: exp_mpa,
-            exp_allowable_mpa: sa_allow,
-            exp_ratio: r_exp,
-            occ_stress_mpa: occ_mpa,
-            occ_allowable_mpa: occ_allow_mpa,
-            occ_ratio: r_occ,
+            sus_allowable_mpa: if cfg.reference_case.is_some(){None}else{Some(sh_mpa)},
+            sus_ratio: if cfg.reference_case.is_some(){None}else{Some(r_sus)},
+            exp_stress_mpa: if cfg.reference_case.is_some(){None}else{Some(exp_mpa)},
+            exp_allowable_mpa: if cfg.reference_case.is_some(){None}else{Some(sa_allow)},
+            exp_ratio: if cfg.reference_case.is_some(){None}else{Some(r_exp)},
+            occ_stress_mpa: if cfg.reference_case.is_some(){None}else{Some(occ_mpa)},
+            occ_allowable_mpa: if cfg.reference_case.is_some(){None}else{Some(occ_allow_mpa)},
+            occ_ratio: if cfg.reference_case.is_some(){None}else{Some(r_occ)},
         });
     }
 
@@ -1373,9 +1379,9 @@ pub fn solve_nonlinear_pipe_stress(
         sus_converged: sus_ok,
         ope_converged: ope_ok,
         occ_converged: occ_ok,
-        max_sus_ratio: max_sus_r,
-        max_exp_ratio: max_exp_r,
-        max_occ_ratio: max_occ_r,
+        max_sus_ratio: if cfg.reference_case.is_some(){None}else{Some(max_sus_r)},
+        max_exp_ratio: if cfg.reference_case.is_some(){None}else{Some(max_exp_r)},
+        max_occ_ratio: if cfg.reference_case.is_some(){None}else{Some(max_occ_r)},
         passes_b313: if cfg.reference_case.is_some(){None}else{Some(sus_ok && ope_ok && occ_ok && max_sus_r <= 1.0 && max_exp_r <= 1.0 && max_occ_r <= 1.0)},
         lifted_support_count_ope: lifted_cnt,
         max_ope_disp_mm,

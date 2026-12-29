@@ -50,7 +50,7 @@ export function solveNonlinearPipeStressTs(spec: NonlinearPipeStressSpec): Nonli
   const solveFixed=rigid?.fixed??fixedMask;
   const stabilityProfile=spec.supportStabilityProfile==="ACTIVE_RIGID_MODE_RANK",unanchoredGroups=stabilityProfile?supportRigidGroups(spec):[],useBoundaryTangent=stabilityProfile;
   const prepared = spec.elements.map((el) => {
-    const mat=spec.materialByElement?.[el.id]??spec;
+    const mat=spec.mechanicalReferenceMaterialByElement?.[el.id]??spec.materialByElement?.[el.id]??spec;const ancillary=spec.materialByElement?.[el.id]??spec,alpha=ancillary.thermalAlphaPerK??0;
     const eMod=mat.youngsModulusPa,nu=mat.poissonsRatio,gMod=eMod/(2*(1+nu));
     const { r3, len } = beamFrameTs(spec.nodesM[el.startNode], spec.nodesM[el.endNode]);
     const od = el.outerDiameterMm * 0.001;
@@ -104,16 +104,16 @@ export function solveNonlinearPipeStressTs(spec: NonlinearPipeStressSpec): Nonli
       0.5 * wx * len, 0.5 * wy * len, 0.5 * wz * len, 0, -wz * l2 / 12, wy * l2 / 12,
       0.5 * wx * len, 0.5 * wy * len, 0.5 * wz * len, 0, wz * l2 / 12, -wy * l2 / 12,
     ]);
-    const fThAx = ea * mat.thermalAlphaPerK * el.deltaTempC;
+    const fThAx = ea * alpha * el.deltaTempC;
     let fThermLoc:Float64Array = Float64Array.from([-fThAx, 0, 0, 0, 0, 0, fThAx, 0, 0, 0, 0, 0]);
     const fPAx = el.pressurePa * aFluid * (1 - 2 * nu);
     let fPressLoc:Float64Array = Float64Array.from([-fPAx, 0, 0, 0, 0, 0, fPAx, 0, 0, 0, 0, 0]);
 
-    const taper=el.physicalTaper?preparePhysicalTaper(spec.nodesM[el.startNode],spec.nodesM[el.endNode],el.physicalTaper,od,tNom,eMod,gMod,mat.metalDensityKgM3,el.fluidDensityKgM3,el.insulationMassKgM??0,mat.thermalAlphaPerK*el.deltaTempC,r3):null;
-    const physical=taper??(el.physicalArc?preparePhysicalArc(spec.nodesM[el.startNode],spec.nodesM[el.endNode],el.physicalArc,od,tNom,eMod,gMod,[0,wY,0],mat.thermalAlphaPerK*el.deltaTempC,fPAx/ea,r3):null);
+    const taper=el.physicalTaper?preparePhysicalTaper(spec.nodesM[el.startNode],spec.nodesM[el.endNode],el.physicalTaper,od,tNom,eMod,gMod,mat.metalDensityKgM3,el.fluidDensityKgM3,el.insulationMassKgM??0,alpha*el.deltaTempC,r3):null;
+    const physical=taper??(el.physicalArc?preparePhysicalArc(spec.nodesM[el.startNode],spec.nodesM[el.endNode],el.physicalArc,od,tNom,eMod,gMod,[0,wY,0],alpha*el.deltaTempC,fPAx/ea,r3):null);
     if(physical){kl=physical.kl;fGravLoc=physical.gravity;fThermLoc=physical.thermal;fPressLoc=physical.pressure;}
     return {
-      el, mat, r3, len, aMetal, zMod, od, tEff, factors, kl, physical,taper, tNom, gravity:[0,wY,0] as Vec3,
+      el, mat:ancillary, r3, len, aMetal, zMod, od, tEff, factors, kl, physical,taper, tNom, gravity:[0,wY,0] as Vec3,
       kg: physical?.kg??rotate12x12Ts(kl, r3), mg: rotate12x12Ts(ml, r3),
       fGravLoc, fGravG: toGlobal12Ts(fGravLoc, r3), fThermLoc, fThermG: toGlobal12Ts(fThermLoc, r3),
       fPressLoc, fPressG: toGlobal12Ts(fPressLoc, r3),
@@ -336,7 +336,7 @@ export function solveNonlinearPipeStressTs(spec: NonlinearPipeStressSpec): Nonli
   let maxSusR = 0, maxExpR = 0, maxOccR = 0;
 
   const elementStresses: PipeElementStressResult[] = prepared.map((pe) => {
-    const scMpa=pe.mat.allowableScPa/1e6,shMpa=pe.mat.allowableShPa/1e6,occAllow=1.33*shMpa;
+    const scMpa=(pe.mat.allowableScPa??0)/1e6,shMpa=(pe.mat.allowableShPa??0)/1e6,occAllow=1.33*shMpa;
     const flS = elemLocalF(pe, sus.u, false, true);
     const flO = elemLocalF(pe, ope.u, true, true);
     const flC = elemLocalF(pe, occ.u, false, true);
@@ -368,14 +368,14 @@ export function solveNonlinearPipeStressTs(spec: NonlinearPipeStressSpec): Nonli
     }
     const saAllow = fCyc * (1.25 * scMpa + 0.25 * shMpa) + (spec.useLiberalAllowable !== false ? fCyc * Math.max(0, shMpa - susMpa) : 0);
 
-    const rS = susMpa / shMpa, rE = expMpa / saAllow, rO = occMpa / occAllow;
+    const rS = spec.referenceCase?0:susMpa / shMpa, rE = spec.referenceCase?0:expMpa / saAllow, rO = spec.referenceCase?0:occMpa / occAllow;
     maxSusR = Math.max(maxSusR, rS); maxExpR = Math.max(maxExpR, rE); maxOccR = Math.max(maxOccR, rO);
     return {
       physicalLengthM: pe.el.sourceChord?.physicalLengthM??pe.physical?.lengthM, stressRecoveryBasis: sourceNominal?"SOURCE_NOMINAL_EXTREME_FIBER_NOT_CODE_CHECK":pe.taper?"PHYSICAL_TAPER_129_STATION_DIAGNOSTIC_NOT_CERTIFIED":pe.physical ? "PHYSICAL_ARC_129_STATION_DIAGNOSTIC_NOT_CERTIFIED" : undefined,
       elementId: pe.el.id, fittingKind: pe.el.fittingKind, flexibilityK: pe.factors.flexibilityK, sifIi: ii, sifIo: io,
-      susStressMpa: susMpa, susAllowableMpa: shMpa, susRatio: rS,
-      expStressMpa: expMpa, expAllowableMpa: saAllow, expRatio: rE,
-      occStressMpa: occMpa, occAllowableMpa: occAllow, occRatio: rO,
+      susStressMpa: susMpa, susAllowableMpa: spec.referenceCase?null:shMpa, susRatio: spec.referenceCase?null:rS,
+      expStressMpa: spec.referenceCase?null:expMpa, expAllowableMpa: spec.referenceCase?null:saAllow, expRatio: spec.referenceCase?null:rE,
+      occStressMpa: spec.referenceCase?null:occMpa, occAllowableMpa: spec.referenceCase?null:occAllow, occRatio: spec.referenceCase?null:rO,
     };
   });
 
@@ -404,7 +404,7 @@ export function solveNonlinearPipeStressTs(spec: NonlinearPipeStressSpec): Nonli
     referenceCase:spec.referenceCase,codeAssessmentStatus:spec.referenceCase?"NOT_EVALUATED_REFERENCE_CASE":undefined,
     modalStatus: spec.referenceCase?"HOLD: named mechanical reference only; modal case not evaluated":modalHeld?"HOLD: physical member consistent mass/modal qualification pending":undefined,
     caseResults, caseHistory, dofCount, susConverged: sus.converged, opeConverged: ope.converged, occConverged: occ.converged,
-    maxSusRatio: maxSusR, maxExpRatio: maxExpR, maxOccRatio: maxOccR,
+    maxSusRatio: spec.referenceCase?null:maxSusR, maxExpRatio: spec.referenceCase?null:maxExpR, maxOccRatio: spec.referenceCase?null:maxOccR,
     passesB313: spec.referenceCase?null:sus.converged && ope.converged && occ.converged && maxSusR <= 1 && maxExpR <= 1 && maxOccR <= 1,
     liftedSupportCountOpe: liftedCnt, maxOpeDispMm, coldModesHz, hotOperatingModesHz,
     supportReactions, elementStresses, opeDispM,
