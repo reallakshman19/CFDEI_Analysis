@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo } from "react";
 import { PipeStressArcPreview } from "./PipeStressArcPreview";
-import { reviewNetworkForPipeStress, projectReviewedVisualMarkers, reviewSourceArcs, reviewSourceFittings, reviewTwoPortFittings, projectReviewedArcs,projectReviewedTees,projectReviewedOutlets,validPipeStressReferenceCase,type PipeStressReferenceCase, type PipeStressReviewInput, type PipingNetworkSpec, type NonlinearPipeSupportSpec, type Vec3 } from "@g3d/core-contracts";
+import { reviewNetworkForPipeStress, projectReviewedVisualMarkers, reviewSourceArcs, reviewSourceFittings, reviewTwoPortFittings, projectReviewedArcs,projectReviewedTees,projectReviewedOutlets,validPipeStressReferenceCase,reviewCiiSupportProposals,type PipeStressReferenceCase, type PipeStressReviewInput, type PipingNetworkSpec, type NonlinearPipeSupportSpec, type Vec3 } from "@g3d/core-contracts";
 type Props = { network: PipingNetworkSpec; onTransfer: (r: PipeStressReviewInput) => void; onSelect: (kind: "node" | "segment", id: string) => void };
 const materialFields = [
   ["youngsModulusPa", "Young's modulus (Pa)"], ["poissonsRatio", "Poisson ratio"],
@@ -16,6 +16,7 @@ export function PipeStressReviewPanel({ network, onTransfer, onSelect }: Props) 
   const [liberal, setLiberal] = useState("");
   const [perMemberMaterial,setPerMemberMaterial]=useState(false);
   const [rankProfile,setRankProfile]=useState(false);
+  const [selectedCiiSupports,setSelectedCiiSupports]=useState<string[]>([]),[reviewZeroCiiGap,setReviewZeroCiiGap]=useState(false);
   const [refFormula,setRefFormula]=useState(""),[refAuthority,setRefAuthority]=useState(""),[refId,setRefId]=useState(""),[refEvidence,setRefEvidence]=useState(""),[refVerified,setRefVerified]=useState(false);
   const [selectedTwoPorts,setSelectedTwoPorts]=useState<string[]>([]),[zeroStrainReviewed,setZeroStrainReviewed]=useState<string[]>([]);
   const [accepted, setAccepted] = useState(false);
@@ -23,7 +24,7 @@ export function PipeStressReviewPanel({ network, onTransfer, onSelect }: Props) 
   const [outletSelected,setOutletSelected]=useState<string[]>([]),[outletPreview,setOutletPreview]=useState<string[]|null>(null),[outletApplied,setOutletApplied]=useState<string[]>([]),[offsetReviewed,setOffsetReviewed]=useState<string[]>([]),[neckReviewed,setNeckReviewed]=useState<string[]>([]);
   const [teeSelected,setTeeSelected]=useState<string[]>([]),[teePreview,setTeePreview]=useState<string[]|null>(null),[teeApplied,setTeeApplied]=useState<string[]>([]);
   const [selected,setSelected]=useState<string[]>([]),[preview,setPreview]=useState<string[]|null>(null),[applied,setApplied]=useState<string[]>([]);
-  useEffect(()=>{setFields({});setLiberal("");setAccepted(false);setPerMemberMaterial(false);setRankProfile(false);setRefFormula("");setRefAuthority("");setRefId("");setRefEvidence("");setRefVerified(false);setSelectedTwoPorts([]);setZeroStrainReviewed([]);setSelected([]);setPreview(null);setApplied([]);setArcSelected([]);setArcPreview(null);setArcApplied([]);setTeeSelected([]);setTeePreview(null);setTeeApplied([]);setOutletSelected([]);setOutletPreview(null);setOutletApplied([]);setOffsetReviewed([]);setNeckReviewed([]);},[network]);
+  useEffect(()=>{setFields({});setLiberal("");setAccepted(false);setPerMemberMaterial(false);setRankProfile(false);setSelectedCiiSupports([]);setReviewZeroCiiGap(false);setRefFormula("");setRefAuthority("");setRefId("");setRefEvidence("");setRefVerified(false);setSelectedTwoPorts([]);setZeroStrainReviewed([]);setSelected([]);setPreview(null);setApplied([]);setArcSelected([]);setArcPreview(null);setArcApplied([]);setTeeSelected([]);setTeePreview(null);setTeeApplied([]);setOutletSelected([]);setOutletPreview(null);setOutletApplied([]);setOffsetReviewed([]);setNeckReviewed([]);},[network]);
   const topology=useMemo(()=>projectReviewedVisualMarkers(network),[network]);
   const markerWorking=useMemo(()=>projectReviewedVisualMarkers(network,applied).network,[network,applied]);
   const arcOptions=useMemo(()=>projectReviewedArcs(markerWorking),[markerWorking]);
@@ -44,16 +45,20 @@ export function PipeStressReviewPanel({ network, onTransfer, onSelect }: Props) 
   const material = Object.fromEntries(materialFields.map(([k]) => [k, val("m:" + k)])) as unknown as PipeStressReviewInput["material"];
   material.useLiberalAllowable = liberal === "yes";
   const operatingBySegment = Object.fromEntries(arcWorking.network.segments.map(seg => [seg.id, Object.fromEntries(operatingFields.map(([k]) => [k, val(seg.id + ":" + k)]))])) as PipeStressReviewInput["operatingBySegment"];
+  const ciiProposals=useMemo(()=>reviewCiiSupportProposals(outletWorking.network),[outletWorking.network]);
+  const ciiById=new Map(ciiProposals.map(p=>[p.id,p]));
   const supportsByRecord: Record<string, NonlinearPipeSupportSpec> = {};
   const records = network.nodes.flatMap((n, nodeIndex) => (n.supports ?? []).map(s => ({ n, nodeIndex, s })));
   for (const { s, nodeIndex } of records) {
     const f = s.family.toUpperCase().replace(/[_ -]/g, ""), k = s.id;
     const gapM = val(k + ":gap") / 1000, stiffnessNm = val(k + ":stiff"), direction = ["x", "y", "z"].map(a => val(k + ":" + a)) as Vec3;
-    if (f === "ANCHOR") supportsByRecord[k] = { kind: "anchor", nodeIndex };
-    else if (f === "REST") supportsByRecord[k] = { kind: "rest_y", nodeIndex, gapM, stiffnessNm, frictionMu: val(k + ":mu") };
-    else if (f === "GUIDE") supportsByRecord[k] = { kind: "guide_gap", nodeIndex, gapM, direction, stiffnessNm };
-    else if (f === "LINESTOP" || f === "LIMITSTOP") supportsByRecord[k] = { kind: "limit_stop", nodeIndex, posGapM: gapM, negGapM: fields[k + ":negative"]?.trim() ? val(k + ":negative") / 1000 : undefined, direction, stiffnessNm };
-    else if (["SPRING", "SPRINGCAN", "SPRINGHANGER"].includes(f)) supportsByRecord[k] = { kind: "spring_hanger", nodeIndex, coldLoadN: val(k + ":cold"), springRateNm: val(k + ":rate") };
+    const cii=ciiById.get(k),kind=cii?.kind??(f==="ANCHOR"?"anchor":f==="REST"?"rest_y":f==="GUIDE"?"guide_gap":f==="LINESTOP"||f==="LIMITSTOP"?"limit_stop":["SPRING","SPRINGCAN","SPRINGHANGER"].includes(f)?"spring_hanger":null);
+    if(cii?.reason)continue;
+    if (kind === "anchor") supportsByRecord[k] = { kind:"anchor",nodeIndex };
+    else if (kind === "rest_y") supportsByRecord[k] = {kind:"rest_y",nodeIndex,gapM,stiffnessNm,frictionMu:val(k+":mu")};
+    else if (kind === "guide_gap") supportsByRecord[k] = {kind:"guide_gap",nodeIndex,gapM,direction,stiffnessNm};
+    else if (kind === "limit_stop") supportsByRecord[k] = {kind:"limit_stop",nodeIndex,posGapM:gapM,negGapM:fields[k+":negative"]?.trim()?val(k+":negative")/1000:undefined,direction,stiffnessNm};
+    else if (kind === "spring_hanger") supportsByRecord[k] = {kind:"spring_hanger",nodeIndex,coldLoadN:val(k+":cold"),springRateNm:val(k+":rate")};
   }
   const arcFactorsByComponent=Object.fromEntries(arcWorking.applied.map(p=>[p.geometry.componentId,Object.fromEntries(arcFactorKeys.map(k=>[k,val(p.id+":"+k)]))])) as PipeStressReviewInput["arcFactorsByComponent"];
   const referenceCase=refFormula?{id:refId,formula:refFormula,authority:refAuthority,evidenceRef:refEvidence,verified:refVerified} as PipeStressReferenceCase:undefined;
@@ -181,13 +186,25 @@ export function PipeStressReviewPanel({ network, onTransfer, onSelect }: Props) 
         {operatingFields.filter(([k])=>!rigidIds.has(seg.id)||k==="pressurePa"||k==="deltaTempC").map(([k,label])=>input(seg.id+":"+k,label,sourceValues?.[k]!==undefined?String(sourceValues[k]):k==="pressurePa"?String(seg.operatingPressurePa):k==="fluidDensityKgM3"?String(seg.fluidDensityKgM3):undefined))}
       </details>;
     })}</details>
-    <details><summary>Review explicit restraint records ({records.length})</summary>{records.map(({ s, n }, i) => <details key={i}><summary>{s.id} · {s.family} · {n.label}</summary>
+    {ciiProposals.length>0&&<details><summary>CII restraint source review ({ciiProposals.length} exact source rows)</summary>
+      <p>Review original CII restraint codes, exact source directions and stiffness N/cm→N/m. Staging fills only selected review inputs; no model mutation or calculation. Unspecified directional gaps remain blank unless explicitly reviewed as zero.</p>
+      <button type="button" onClick={()=>setSelectedCiiSupports(ciiProposals.filter(p=>!p.reason&&p.kind!=="anchor").map(p=>p.id))}>Select eligible CII rows</button>
+      <div className="max-h-56 overflow-auto">{ciiProposals.map(p=><label className="block" key={p.id}><input type="checkbox" disabled={!!p.reason||p.kind==="anchor"} checked={selectedCiiSupports.includes(p.id)} onChange={e=>setSelectedCiiSupports(v=>e.target.checked?[...v,p.id]:v.filter(x=>x!==p.id))}/> {p.id} · CII {p.sourceCode} · {p.kind} {p.direction?"["+p.direction.map(x=>x.toFixed(3)).join(", ")+"]":""} {p.stiffnessNm!==undefined?p.stiffnessNm+" N/m":""} · {p.gapUnspecified?"gap unspecified":p.gapMm===undefined?"no gap field":p.gapMm+" mm"} {p.reason&&<span className="text-amber-200">HOLD: {p.reason}</span>}</label>)}</div>
+      <label className="block"><input type="checkbox" checked={reviewZeroCiiGap} onChange={e=>setReviewZeroCiiGap(e.target.checked)}/> Explicitly review selected unspecified CII gaps as 0 mm for this reference (not inferred from source)</label>
+      <button type="button" disabled={!selectedCiiSupports.length} onClick={()=>{const updates:Record<string,string>={};for(const p of ciiProposals.filter(p=>selectedCiiSupports.includes(p.id)&&!p.reason)){
+        if(p.stiffnessNm!==undefined)updates[p.id+":stiff"]=String(p.stiffnessNm);
+        if(p.frictionMu!==undefined)updates[p.id+":mu"]=String(p.frictionMu);
+        if(p.direction)p.direction.forEach((v,i)=>updates[p.id+":"+["x","y","z"][i]]=String(v));
+        const gap=p.gapMm??(reviewZeroCiiGap?0:undefined);if(gap!==undefined){updates[p.id+":gap"]=String(gap);if(p.kind==="limit_stop"&&p.bilateral)updates[p.id+":negative"]=String(gap);}
+      }setFields(f=>({...f,...updates}));setAccepted(false);}}>Stage selected CII review values</button>
+    </details>}
+    <details><summary>Review explicit restraint records ({records.length})</summary>{records.map(({ s, n }, i) => {const p=ciiById.get(s.id),kind=p?.kind;return <details key={i}><summary>{s.id} · {s.family} · {n.label}</summary>
       <p>Source: {s.axis ?? "direction not supplied"} · {s.gapMm === undefined ? "gap not supplied" : s.gapMm + " mm"}</p>
       {s.family.toUpperCase() !== "ANCHOR" && <>
         {/SPRING/i.test(s.family) ? <>{input(s.id + ":cold", "Cold load (N)")}{input(s.id + ":rate", "Spring rate (N/m)")}</> :
-          <>{input(s.id + ":gap", "Gap (mm)")}{input(s.id + ":stiff", "Stiffness (N/m)")}{/REST/i.test(s.family) ? input(s.id + ":mu", "Friction μ") : <>{["x", "y", "z"].map(a => input(s.id + ":" + a, "Direction " + a))}{/STOP/i.test(s.family) && input(s.id + ":negative", "Opposite gap (mm, blank for one-way)")}</>}</>}
+          <>{input(s.id + ":gap", "Gap (mm)")}{input(s.id + ":stiff", "Stiffness (N/m)")}{(kind==="rest_y"||!kind&&/REST/i.test(s.family)) ? input(s.id + ":mu", "Friction μ") : <>{["x", "y", "z"].map(a => input(s.id + ":" + a, "Direction " + a))}{(kind==="limit_stop"||!kind&&/STOP/i.test(s.family)) && input(s.id + ":negative", "Opposite gap (mm, blank for one-way)")}</>}</>}
       </>}
-    </details>)}</details>
+    </details>;})}</details>
     <label className="block"><input type="checkbox" checked={accepted} onChange={e => setAccepted(e.target.checked)} /> I reviewed all entered properties against source and accept this bounded candidate calculation.</label>
     <button type="button" disabled={!result.spec || !accepted || !liberal} onClick={() => onTransfer(review)} className="w-full rounded bg-orange-700 p-1 disabled:opacity-40">Transfer reviewed model to solver</button>
   </section>;

@@ -132,6 +132,11 @@ function buildNetworkFromRawUxml(doc: ParsedUxmlDocument, fileName: string): Uxm
     if (!host) {
       unresolvedSupportCount += 1;
       diagnostics.push({ severity: "warning", code: "UNRESOLVED_SUPPORT", recordId: supId, message: `Support ${supId} lacks host segment candidate.` });
+      const aId=strVal(sup.supportAnchorId);
+      if(anchorById.has(aId)){
+        const n=ensureNodeForAnchor(aId,nKind,supId),rows=extractUxmlSupportRecords(sup,compMap.get(supId),supId,doc.axes.storedUp).map(r=>({...r,sourceAttrs:{...r.sourceAttrs,sourceSupportAnchorId:aId}}));
+        const merged=[...(n.supports??[])];for(const r of rows)if(!merged.some(q=>q.id===r.id))merged.push(r);n.supports=merged;
+      }
       continue;
     }
     const hostSegId = strVal(host.segmentId);
@@ -272,6 +277,25 @@ function buildNetworkFromRawUxml(doc: ParsedUxmlDocument, fileName: string): Uxm
       }
       pushSeg(comp, prevNode, endNode, splitIdx > 1 ? `[${splitIdx}]` : "", {componentId:compId,segmentId:strVal(s.id),startAnchorId:startA,endAnchorId:endA,startStationMm:prevStationMm,endStationMm:totalMm});
     } else {
+      // CII rigid/fitting segments also have explicit source endpoint restraints.
+      // Preserve them at the named exact endpoint, rather than silently dropping
+      // every non-PIPE_AXIS host record (or inventing a new graphical anchor).
+      for(const st of stations){
+        const target=Math.abs(st.stationMm)<1e-6?startNode:Math.abs(st.stationMm-totalMm)<1e-6?endNode:undefined;
+        const targetAnchor=target===startNode?aAnchor:target===endNode?bAnchor:undefined;
+        const rs=st.extra?.supports??[];
+        const exact=!!targetAnchor&&rs.length>0&&rs.every(r=>{
+          const a=anchorById.get(strVal(r.sourceAttrs?.sourceSupportAnchorId));
+          return !!a&&Math.hypot(a.pt.x-targetAnchor.pt.x,a.pt.y-targetAnchor.pt.y,a.pt.z-targetAnchor.pt.z)*doc.unitScaleToM*1000<1e-6;
+        });
+        if(target&&exact){if(st.kind==="anchor"||target.kind==="free")target.kind=st.kind;mergeSupports(target,st.extra);}
+        else{
+          unresolvedSupportCount++;
+          diagnostics.push({severity:"warning",code:"STRUCTURAL_UNRESOLVED_FITTING_SUPPORT",recordId:st.id,message:"Non-pipe host support station or source endpoint mismatch; explicit source review required."});
+          // Preserve every unresolved record at its source anchor for a graphical review.
+          for(const r of rs){const aId=strVal(r.sourceAttrs?.sourceSupportAnchorId);if(anchorById.has(aId)){const n=ensureNodeForAnchor(aId,st.kind,st.label);mergeSupports(n,{supports:[r]});}}
+        }
+      }
       pushSeg(comp, startNode, endNode, "", {componentId:compId,segmentId:strVal(s.id),startAnchorId:startA,endAnchorId:endA,startStationMm:0,endStationMm:totalMm});
     }
   }

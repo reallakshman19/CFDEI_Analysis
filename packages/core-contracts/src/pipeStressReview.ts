@@ -1,5 +1,6 @@
 import type { NonlinearPipeStressSpec, NonlinearPipeSupportSpec, PipeStressElementSpec, PipeStressPhysicalArc, PipeStressMaterialSpec,PipeStressRigidBodySpec,PipeStressPhysicalTaper,PipeStressJunctionSpec } from "./pipeStressContracts";
 import type { Vec3 } from "./math3d";
+import {exactCiiStiffnessNm,sourceSupportPhysicalDirection} from "./pipeStressCiiSupportReview";
 import {validPipeStressReferenceCase,type PipeStressReferenceCase} from "./pipeStressReferenceCase";
 import { projectReviewedOutlets } from "./pipeStressOutletProjection";
 import { projectReviewedTees } from "./pipeStressTeeProjection";
@@ -228,6 +229,15 @@ function validReviewedLaw(record: PipingSupportRecordSpec, law: NonlinearPipeSup
   const raw=record.sourceAttrs??{}, mu=raw.frictionCoefficient;
   const approx=(v:number,x:unknown)=>typeof x!=="number"||Math.abs(v-x)<=1e-8*Math.max(1,Math.abs(x));
   const sameMu=(v:number)=>approx(v,mu);
+  const sourceK=exactCiiStiffnessNm(raw),sameK=(k:number|undefined)=>positive(k)&&(sourceK!==undefined?Math.abs(k-sourceK)<=1e-10*Math.max(1,Math.abs(sourceK)):!number(raw.ciiRestraintCode));
+  const cii=number(raw.ciiRestraintCode);
+  const sourceDir=cii?sourceSupportPhysicalDirection(network,nodeId,record):null;
+  const sourceDirectionOk=(d:Vec3,oneWay:boolean)=>{
+    if(!cii)return true;
+    if(!sourceDir)return false;
+    const l=Math.hypot(...d),dot=d.reduce((s,v,i)=>s+v*sourceDir[i],0)/l;
+    return oneWay?dot>1-1e-8:Math.abs(dot)>1-1e-8;
+  };
   // A source axial/lateral restraint must be resolved against its exact bound physical host.
   const hostDirection=()=>{
     const host=network.segments.find(s=>(s.sourceBinding?.segmentId===record.hostSegmentId||s.id===record.hostSegmentId)&&(s.startNodeId===nodeId||s.endNodeId===nodeId));
@@ -247,8 +257,8 @@ function validReviewedLaw(record: PipingSupportRecordSpec, law: NonlinearPipeSup
     return false;
   };
   if (law.kind === "anchor") return f === "ANCHOR";
-  if (law.kind === "rest_y") return f === "REST" && (!axis || axis === "Y") && sign !== "-" && sameGap(law.gapM) && raw.unilateral !== false && sameMu(law.frictionMu) && nonnegative(law.gapM) && nonnegative(law.frictionMu) && positive(law.stiffnessNm);
-  if (law.kind === "guide_gap") return f === "GUIDE" && !sign && sameGap(law.gapM) && vec(law.direction) && aligned(law.direction) && localDirectionOk(law.direction) && raw.unilateral!==true && sameMu(0) && Math.hypot(...law.direction) > 0 && nonnegative(law.gapM) && positive(law.stiffnessNm);
-  if (law.kind === "limit_stop") return ["LINESTOP", "LIMITSTOP"].includes(f) && !sign && sameGap(law.posGapM) && vec(law.direction) && aligned(law.direction) && localDirectionOk(law.direction) && sameMu(0) && (raw.unilateral===false?law.negGapM!==undefined && sameGap(law.negGapM):raw.unilateral===true?law.negGapM===undefined:true) && Math.hypot(...law.direction) > 0 && nonnegative(law.posGapM) && (law.negGapM === undefined || nonnegative(law.negGapM)) && positive(law.stiffnessNm);
+  if (law.kind === "rest_y") return f === "REST" && (!axis || axis === "Y") && sign !== "-" && sameGap(law.gapM) && raw.unilateral !== false && sameMu(law.frictionMu) && nonnegative(law.gapM) && nonnegative(law.frictionMu) && sameK(law.stiffnessNm);
+  if (law.kind === "guide_gap") return (f==="GUIDE"||cii&&raw.unilateral===false&&["REST","RESTRAINT"].includes(f)) && (!sign||raw.unilateral===false) && sameGap(law.gapM) && vec(law.direction) && aligned(law.direction) && localDirectionOk(law.direction) && sourceDirectionOk(law.direction,false) && raw.unilateral!==true && sameMu(0) && Math.hypot(...law.direction)>0 && nonnegative(law.gapM) && sameK(law.stiffnessNm);
+  if (law.kind === "limit_stop") return (["LINESTOP","LIMITSTOP"].includes(f)||cii&&f==="RESTRAINT") && (!sign||cii) && sameGap(law.posGapM) && vec(law.direction) && aligned(law.direction) && localDirectionOk(law.direction) && sourceDirectionOk(law.direction,raw.unilateral===true) && sameMu(0) && (raw.unilateral===false?law.negGapM!==undefined&&sameGap(law.negGapM):raw.unilateral===true?law.negGapM===undefined:true) && Math.hypot(...law.direction)>0 && nonnegative(law.posGapM) && (law.negGapM===undefined||nonnegative(law.negGapM)) && sameK(law.stiffnessNm);
   return ["SPRING", "SPRINGHANGER", "SPRINGCAN"].includes(f) && (!axis || axis==="Y") && sign !== "-" && nonnegative(law.coldLoadN) && nonnegative(law.springRateNm) && approx(law.coldLoadN,raw.coldLoadN) && approx(law.springRateNm/1000,raw.springRateNPerMm);
 }

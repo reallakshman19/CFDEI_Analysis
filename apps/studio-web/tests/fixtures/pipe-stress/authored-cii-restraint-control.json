@@ -1,0 +1,86 @@
+{
+  "id": "cii-restraint-control",
+  "name": "Fabricated CII source restraint control",
+  "nodes": [
+    {
+      "id": "A",
+      "label": "A",
+      "kind": "anchor",
+      "positionM": [
+        0,
+        0,
+        0
+      ],
+      "supports": [
+        {
+          "id": "A1",
+          "family": "ANCHOR"
+        }
+      ]
+    },
+    {
+      "id": "B",
+      "label": "B",
+      "kind": "free",
+      "positionM": [
+        2,
+        0,
+        0
+      ],
+      "supports": [
+        {
+          "id": "R1",
+          "family": "RESTRAINT",
+          "axis": "+Z",
+          "sign": "+",
+          "sourceAttrs": {
+            "kind": "RESTRAINT",
+            "frame": "GLOBAL",
+            "direction": "Y-",
+            "unilateral": true,
+            "gap": null,
+            "stiffness": null,
+            "ciiRigidStiffnessNPerCm": 1751270000000,
+            "frictionCoefficient": 0,
+            "ciiRestraintCode": 2
+          }
+        },
+        {
+          "id": "R2",
+          "family": "REST",
+          "axis": "Y",
+          "gapMm": 2,
+          "sourceAttrs": {
+            "kind": "REST",
+            "frame": "GLOBAL",
+            "direction": "Z",
+            "unilateral": false,
+            "gap": 2,
+            "stiffness": null,
+            "ciiRigidStiffnessNPerCm": 1751270000000,
+            "frictionCoefficient": 0,
+            "ciiRestraintCode": 14
+          }
+        }
+      ]
+    }
+  ],
+  "segments": [
+    {
+      "id": "E1",
+      "label": "CII source pipe",
+      "startNodeId": "A",
+      "endNodeId": "B",
+      "outerDiameterMm": 219.1,
+      "wallThicknessMm": 8.18,
+      "npsLabel": "8",
+      "schedule": "40",
+      "fluidPhase": "gas",
+      "fluidDensityKgM3": 0,
+      "fluidVelocityMs": 0,
+      "speedOfSoundMs": 420,
+      "operatingPressurePa": 0,
+      "supportClass": "medium"
+    }
+  ]
+}
