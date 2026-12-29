@@ -1,3 +1,5 @@
+import {solveReviewedForceSpectrum} from "./reviewedForceSpectrum";
+import type {ReviewedForceHistorySpec} from "@g3d/core-contracts";
 import {solveElbowPlugMomentum} from "./elbowPlugMomentum";
 import type {ElbowPlugMomentumSpec} from "@g3d/core-contracts";
 import type {
@@ -402,6 +404,7 @@ export function evaluatePipeSpanModalTs(spec: PipeSpanModalSpec): PipeSpanModalR
 }
 
 export class FluidDynamicsEngine implements FluidDynamicsPort {
+  solveReviewedForceSpectrum(spec:ReviewedForceHistorySpec){return solveReviewedForceSpectrum(spec);}
   solveElbowPlugMomentum(spec:ElbowPlugMomentumSpec){return solveElbowPlugMomentum(spec);}
   solveAcousticTmm(spec: AcousticTmmSpec): AcousticTmmResult { return solveAcousticTmmTs(spec); }
   solveWaterHammerMoc(spec: WaterHammerMocSpec): WaterHammerMocResult { return solveWaterHammerMocTs(spec); }

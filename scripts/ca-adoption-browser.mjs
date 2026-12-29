@@ -167,6 +167,19 @@ try{
  assert(Math.abs(Math.max(...plugReceipt.samples.map(s=>s.momentumForceN[0]))-1000*Math.PI*.05**2*4)<1e-8);
  evidence.elbowPlugMomentum=plugReceipt;await shot("prescribed-plug-momentum-source");
  await plug.getByLabel("Plug length (m)",{exact:true}).fill("0.5");await plug.getByText(/Result stale/).waitFor();
+
+ await fluid.getByRole("button",{name:"FIT force spectrum",exact:true}).click();
+ const spectral=fluid.getByRole("region",{name:"Reviewed synchronous force spectrum"});
+ await spectral.getByRole("button",{name:"Load synthetic phased-force benchmark"}).click();
+ await spectral.getByRole("button",{name:"Compute reviewed force spectrum"}).click();await spectral.getByRole("alert").waitFor();
+ await spectral.getByRole("checkbox",{name:/Reviewed full, synchronized record/}).check();
+ await spectral.getByRole("button",{name:"Compute reviewed force spectrum"}).click();await spectral.getByText("HOLD_STRUCTURAL_TRANSFER",{exact:true}).waitFor();
+ const spectrumEv=page.waitForEvent("download");await spectral.getByRole("link",{name:"Download force spectrum receipt"}).click();const spectrumFile=await spectrumEv;
+ const spectrum=JSON.parse(await readFile(await spectrumFile.path(),"utf8"));
+ for(const [actual,ref] of spectrum.integratedAutoPsdN2.map((a,i)=>[a,[2,4.5,16][i]]))assert(Math.abs(actual-ref)<1e-9);
+ assert(Math.abs(spectrum.bins[8].crossImagN2Hz[0]-2)<1e-9);assert(spectrum.relativeParsevalError<1e-9);
+ evidence.reviewedForceSpectrum=spectrum;await shot("reviewed-force-cross-spectrum");
+ await spectral.getByLabel("Force source ID / version",{exact:true}).fill("changed");await spectral.getByText(/Result stale/).waitFor();
  await fluid.getByRole("button",{name:"Close",exact:true}).click();
  evidence.workers=workers;assert.equal(errors.length,0,errors);
 }catch(err){

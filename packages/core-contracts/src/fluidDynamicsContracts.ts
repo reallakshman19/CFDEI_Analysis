@@ -132,6 +132,7 @@ export interface PipeSpanModalResult {
 }
 
 export interface FluidDynamicsPort {
+  solveReviewedForceSpectrum?(spec:ReviewedForceHistorySpec):ReviewedForceSpectrumResult;
   solveElbowPlugMomentum?(spec:ElbowPlugMomentumSpec):ElbowPlugMomentumResult;
   solveAcousticTmm(spec: AcousticTmmSpec): AcousticTmmResult;
   solveWaterHammerMoc(spec: WaterHammerMocSpec): WaterHammerMocResult;
@@ -158,4 +159,30 @@ export interface ElbowPlugMomentumResult {
   status:"HOLD_TOTAL_FORCE_AND_STRUCTURAL_TRANSFER";
   bendLengthM:number;
   samples:{timeS:number;liquidArcLengthM:number;momentumForceN:[number,number,number];excessOverGasN:[number,number,number]}[];
+}
+
+export interface ReviewedForceHistorySpec {
+  sourceId:string;
+  frameId:string;
+  pointOrPatchId:string;
+  antiAliasAndFullRecordReviewed:boolean;
+  samples:{timeS:number;forceN:[number,number,number]}[];
+  /** Exact power-of-two segment length; whole synchronized source must be retained. */
+  segmentSamples:number;
+  /** 0 or half segment, for a whole-record Welch partition. */
+  overlapSamples:number;
+}
+export interface ReviewedForceSpectrumResult {
+  method:"SYNCHRONOUS_SIGNED_WELCH_FORCE_CSD";
+  status:"HOLD_STRUCTURAL_TRANSFER";
+  source:ReviewedForceHistorySpec;
+  sampleRateHz:number;
+  frequencyResolutionHz:number;
+  segmentCount:number;
+  /** Mean-square response of demeaned windowed records, normalized by window energy. */
+  windowedVarianceN2:[number,number,number];
+  integratedAutoPsdN2:[number,number,number];
+  relativeParsevalError:number;
+  /** Cross convention Sij = Xi conjugate(Xj), one-sided; cross terms XY/XZ/YZ. */
+  bins:{frequencyHz:number;autoN2Hz:[number,number,number];crossRealN2Hz:[number,number,number];crossImagN2Hz:[number,number,number];coherence:[number|null,number|null,number|null]}[];
 }
