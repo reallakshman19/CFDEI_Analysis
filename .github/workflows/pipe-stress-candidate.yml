@@ -464,3 +464,102 @@ jobs:
           path: |
             dynamic-browser-evidence
             preview.log
+  dynamic-fatigue-qualification:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - name: Generate actual dense source deck and signed dynamic weld-line benchmark
+        run: CA_E_OUTPUT="$PWD/ca-e-evidence" npm test -- apps/studio-web/tests/caDynamicFatigueQualification.test.ts
+      - name: Actual v2512 dense source, same mesh and physics
+        run: |
+          image=opencfd/openfoam-default@sha256:1cf4efd92bfc8d5429bb924e7992e6fe481cdd7ee5974dd49ec36313cdb6cfc1
+          docker pull "$image"
+          docker run --rm --network none --user "$(id -u):$(id -g)" --entrypoint /bin/bash -v "$PWD/ca-e-evidence:/cases:rw" -w /cases/transient_bodyfit_rans "$image" -c '
+            set +e
+            source /usr/lib/openfoam/openfoam2512/etc/bashrc
+            set -e
+            echo "$WM_PROJECT_VERSION" > solver-version.txt
+            blockMesh > log.blockMesh 2>&1
+            checkMesh -allTopology -allGeometry > log.checkMesh 2>&1
+            grep -F "Mesh OK" log.checkMesh
+            pimpleFoam > log.pimpleFoam 2>&1
+            echo FLOW_EXECUTED > qualification-status.txt
+          '
+          python3 scripts/prepare_ca_surface_traction.py ca-e-evidence --total --single-history-case
+          CA_E_SOURCE="$PWD/ca-e-evidence/transient_bodyfit_rans/surface-traction-history.json" CA_E_OUTPUT="$PWD/ca-e-evidence" npm test -- apps/studio-web/tests/caDynamicFatigueQualification.test.ts
+      - name: Actual packaged dry eigenproblem and transient signed gauge
+        run: node scripts/ca-e-modal-weldline-wasm.mjs ca-e-evidence
+      - name: Independent actual CalculiX dynamic and independent axial modal matrices
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y calculix-ccx
+          dpkg-query -W calculix-ccx > ca-e-evidence/weldline/solver-version.txt
+          python3 -m venv "$RUNNER_TEMP/ca-e-numpy"
+          "$RUNNER_TEMP/ca-e-numpy/bin/pip" install numpy==2.2.6
+          OPENBLAS_NUM_THREADS=1 "$RUNNER_TEMP/ca-e-numpy/bin/python" scripts/verify_ca_e_modal_weldline.py ca-e-evidence
+          OPENBLAS_NUM_THREADS=1 "$RUNNER_TEMP/ca-e-numpy/bin/python" scripts/verify_ca_e_sampling.py ca-e-evidence
+      - name: Actual signed toe history, independent rainflow and Miner damage
+        run: CA_E_OUTPUT="$PWD/ca-e-evidence" npm test -- apps/studio-web/tests/dynamicFatigueActualReceipt.test.ts
+      - name: Retain precise raw source fields and solver evidence separately
+        if: always()
+        run: |
+          mkdir -p ca-e-source-raw
+          cd ca-e-evidence/transient_bodyfit_rans
+          tar -czf ../../ca-e-source-raw/raw-fields.tar.gz constant/polyMesh system/controlDict case-input.json physicalBoundaryForceSource.json postProcessing log.* solver-version.txt qualification-status.txt */force */moment
+          cd ../..
+          split -b 20m ca-e-source-raw/raw-fields.tar.gz ca-e-source-raw/raw-fields.part-
+          rm ca-e-source-raw/raw-fields.tar.gz
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ca-e-dynamic-fatigue-qualification
+          path: |
+            ca-e-evidence/weldline
+            ca-e-evidence/sampling.json
+            ca-e-evidence/sampling-independent.json
+            ca-e-evidence/sampling-history.json
+            ca-e-evidence/actual-shell-history.json
+            ca-e-evidence/actual-shell-settings.json
+            ca-e-evidence/actual-shell-config.json
+            ca-e-evidence/transient_bodyfit_rans/surface-traction-history-comparison.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ca-e-dense-source-raw
+          path: ca-e-source-raw
+  dynamic-fatigue-browser:
+    needs: [dynamic-fatigue-qualification]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: actions/download-artifact@v4
+        with:
+          name: ca-e-dynamic-fatigue-qualification
+          path: ca-e-evidence
+      - run: |
+          npm ci
+          npm run build && npm run check:dist
+          npm install --no-save --package-lock=false playwright@1.51.1
+          npx playwright install --with-deps chromium
+      - run: |
+          npm --workspace=@g3d/studio-web run preview -- --host 127.0.0.1 --port 4188 > preview.log 2>&1 &
+          for i in $(seq 1 60); do curl -sf http://127.0.0.1:4188/ >/dev/null && break; sleep 1; done
+          PIPE_STRESS_BROWSER_URL=http://127.0.0.1:4188/ node scripts/ca-e-dynamic-fatigue-browser.mjs ca-e-evidence
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ca-e-dynamic-fatigue-browser
+          path: |
+            ca-e-browser-evidence
+            preview.log

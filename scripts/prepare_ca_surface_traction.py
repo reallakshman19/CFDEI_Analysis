@@ -40,7 +40,7 @@ def sha(files):
  return h.hexdigest()
 ledger=[]
 # The 8/12/16 steady geometry passed earlier and both transient grids are 8.
-for case in [root/n for n in ["bodyfit_elbow_8","bodyfit_elbow_12","bodyfit_elbow_16","transient_bodyfit_laminar","transient_bodyfit_rans"]]:
+for case in [root/n for n in (["transient_bodyfit_rans"] if "--single-history-case" in sys.argv else ["bodyfit_elbow_8","bodyfit_elbow_12","bodyfit_elbow_16","transient_bodyfit_laminar","transient_bodyfit_rans"])]:
  spec=json.loads((case/"case-input.json").read_text());meta=json.loads((case/"physicalBoundaryForceSource.json").read_text());patch=meta["patches"]["wall"];rho=spec["fluidDensityKgM3"]
  assert (case/"qualification-status.txt").read_text().strip()=="FLOW_EXECUTED"
  mesh=case/"constant/polyMesh";np,ptext=list_data(mesh/"points");points=[list(map(float,x.split())) for x in re.findall(r"\(([^()]*)\)",ptext)];assert len(points)==np
