@@ -71,7 +71,7 @@ def analyse(root):
     g=ref["geometry"];T=g["durationS"];jl=g["superficialLiquidMs"];jg=g["superficialGasMs"];um=jl+jg
     status=(root/"qualification-status.txt").read_text().strip()
     if status!="FLOW_EXECUTED" or "Mesh OK" not in (root/"log.checkMesh").read_text():
-        raise ValueError("No completed actual 3D solver run with checked mesh")
+        raise ValueError(f"No completed actual 3D solver run with checked mesh: {status}")
     log=(root/"log.interFoam").read_text()
     if not re.search(r"(?m)^End\s*$",log):raise ValueError("Solver End marker absent")
     stations=ref["stationsM"];times=[series(root,f"station{i}","volFieldValue") for i in range(len(stations))]
@@ -145,6 +145,11 @@ if __name__=="__main__":
             result=analyse(root)
         except Exception as e:
             result={"status":"HOLD_SOLVER_OR_DATA","numericalCompletion":False,"reason":repr(e)}
+            log=root/"log.interFoam"; receipt=root/"qualification-status.txt"
+            if receipt.exists():result["executionStatus"]=receipt.read_text().strip()
+            if log.exists():
+                times=re.findall(r"(?m)^Time = ([-+\d.eE]+)\s*$",log.read_text())
+                if times:result["lastLoggedTimeS"]=float(times[-1])
         (root/"slug-comparison.json").write_text(json.dumps(result,indent=2)+"\n")
         print(json.dumps(result,indent=2))
         if not result["numericalCompletion"]:sys.exit(1)

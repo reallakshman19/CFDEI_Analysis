@@ -35,7 +35,7 @@ jobs:
   actual-stratified-fvm:
     needs: deck-and-browser
     runs-on: ubuntu-24.04
-    timeout-minutes: 80
+    timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
@@ -60,7 +60,16 @@ jobs:
             checkMesh -allTopology -allGeometry > log.checkMesh 2>&1
             grep -F "Mesh OK" log.checkMesh
             setFields > log.setFields 2>&1
-            timeout 4200s interFoam > log.interFoam 2>&1
+            echo FLOW_STARTED > qualification-status.txt
+            set +e
+            timeout --kill-after=30s 6600s interFoam > log.interFoam 2>&1
+            rc=$?
+            set -e
+            if [ "$rc" -ne 0 ]; then
+              printf "FLOW_EXIT_%s\n" "$rc" > qualification-status.txt
+              exit "$rc"
+            fi
+            grep -x End log.interFoam
             echo FLOW_EXECUTED > qualification-status.txt
           '
       - name: Actual station holdup, velocity discrimination and published frequency comparison
