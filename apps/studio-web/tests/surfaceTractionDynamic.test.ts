@@ -23,7 +23,9 @@ it("preserves simultaneous signed vectors, reference moments and every sample; r
 });
 it("exports exact coupon and actual retained force history for native qualification",()=>{
  const root=process.env.CA_TRANSIENT_OUTPUT;if(!root)return;mkdirSync(root,{recursive:true});
- const {h,s}=coupon();function save(name:string,h:SurfaceTractionHistory,s:SurfaceTractionDynamicSettings){const dir=resolve(root!,name);mkdirSync(dir,{recursive:true});writeFileSync(resolve(dir,"history.json"),JSON.stringify(h));writeFileSync(resolve(dir,"settings.json"),JSON.stringify(s));writeFileSync(resolve(dir,"config.json"),JSON.stringify(prepareSurfaceTractionDynamic(h,s).config));}
+ const {h,s}=coupon();function save(name:string,h:SurfaceTractionHistory,s:SurfaceTractionDynamicSettings){const dir=resolve(root!,name);mkdirSync(dir,{recursive:true});writeFileSync(resolve(dir,"history.json"),JSON.stringify(h));writeFileSync(resolve(dir,"settings.json"),JSON.stringify(s));const c=prepareSurfaceTractionDynamic(h,s).config;writeFileSync(resolve(dir,"config.json"),JSON.stringify(c));
+ const csv=(name:string,rows:number[][])=>writeFileSync(resolve(dir,name),rows.map(row=>row.join(",")).join("\n")+"\n");
+ csv("coords.csv",[c.node_coords]);csv("quads.csv",[c.quad_conn]);csv("supports.csv",[c.supports.map(x=>x.node_index)]);csv("loads.csv",c.loads_6dof);csv("gauges.csv",[c.gauge_nodes]);csv("settings.csv",[[c.thickness_m,c.youngs_modulus_pa,c.poissons_ratio,c.density_kg_m3,c.dt_s,c.substeps,c.rayleigh_alpha_per_s,c.rayleigh_beta_s]]);}
  save("coupon",h,s);save("coupon_fine",h,{...s,substeps:4});
  const input=process.env.CA_TRANSIENT_SOURCE;if(!input)return;
  const actual=JSON.parse(readFileSync(input,"utf8")) as SurfaceTractionHistory;
