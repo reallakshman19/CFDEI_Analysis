@@ -1,0 +1,62 @@
+name: CA-G alpha norm diagnostic
+on:
+  push:
+    branches: [dot/ca-g-alpha-norm-diagnostic-20261230]
+jobs:
+  scale-control:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {case: liquid_control, mode: scaled_log}
+          - {case: reentrant_coarse, mode: scaled_log}
+          - {case: liquid_control, mode: absolute}
+          - {case: reentrant_coarse, mode: absolute}
+          - {case: reentrant_fine, mode: absolute}
+          - {case: bubbly_fine, mode: absolute}
+          - {case: bubbly_fine, mode: absolute_strict}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: CA_G_VENTURI_OUTPUT="$PWD/ca-g-norm" npm test -- apps/studio-web/tests/caGVenturiCavitation.test.ts apps/studio-web/tests/archBoundaries.test.ts
+      - run: python3 scripts/prepare_ca_g_alpha_norm.py ca-g-norm/${{matrix.case}} ${{matrix.mode}}
+      - name: Actual 2512 FVM alpha normalization diagnostics
+        run: |
+          image=opencfd/openfoam-default@sha256:1cf4efd92bfc8d5429bb924e7992e6fe481cdd7ee5974dd49ec36313cdb6cfc1
+          docker pull "$image"
+          docker run --rm --network none --user "$(id -u):$(id -g)" --entrypoint /bin/bash -v "$PWD/ca-g-norm/${{matrix.case}}:/cases:rw" -w /cases "$image" -c '
+            set +e
+            source /usr/lib/openfoam/openfoam2512/etc/bashrc
+            set -e
+            echo "$WM_PROJECT_VERSION" > solver-version.txt
+            blockMesh > log.blockMesh 2>&1
+            checkMesh -allTopology -allGeometry > log.checkMesh 2>&1
+            grep -F "Mesh OK" log.checkMesh
+            if timeout 1740s interPhaseChangeFoam > log.interPhaseChangeFoam 2>&1; then
+              grep -x "End" log.interPhaseChangeFoam
+            else
+              rc=$?; tail -30 log.interPhaseChangeFoam; echo "$rc" > execution-exit-code.txt; exit "$rc"
+            fi
+          '
+      - name: Reconstruct actual raw alpha residual and report holds
+        if: always()
+        run: python3 scripts/verify_ca_g_alpha_norm.py ca-g-norm/${{matrix.case}}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: alpha-norm-${{matrix.case}}-${{matrix.mode}}
+          path: |
+            ca-g-norm/${{matrix.case}}/venturiBenchmark.json
+            ca-g-norm/${{matrix.case}}/alphaNormDiagnostic.json
+            ca-g-norm/${{matrix.case}}/alpha-norm-audit.json
+            ca-g-norm/${{matrix.case}}/postProcessing
+            ca-g-norm/${{matrix.case}}/log.*
+            ca-g-norm/${{matrix.case}}/solver-version.txt
+            ca-g-norm/${{matrix.case}}/execution-exit-code.txt
+            ca-g-norm/${{matrix.case}}/system
