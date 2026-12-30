@@ -14,7 +14,7 @@ import {
 import { type PipingDrawCommit, createPinnedProbeFromHit, type FeaAnimationMode, type PinnedFeaProbe, type PipingPickHit, type ViewportPickHit } from "@g3d/viewport-gpu";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { historyManager, PersistenceClient, useSceneStore } from "./state";
-import { buildDemoPreset, type DemoPresetId } from "./ui/demoModels";
+import type { DemoPresetId } from "./ui/demoModels";
 import { buildEiDemoNetwork } from "./ui/eiDemoNetworks";
 import type { EmpiricalHandoffSeed } from "./ui/empirical/useEmpiricalPersistence";
 import type { FeaDisplayControls } from "./ui/FeaLegendHud";
@@ -25,8 +25,10 @@ import type { SimulationActions } from "./ui/SimulateInspector";
 import type {EiPrototypeTool} from "./ui/piping/eiPrototypeControlCatalog";
 import type { StudioModalFlags } from "./ui/StudioEngineeringModals";
 import { buildMeshPreviewOverlay, buildModalOverlay, buildStaticViewportStyle, extractActiveScalarArray } from "./ui/studioHelpers";
-import { StudioRibbon, type StudioWorkspaceMode } from "./ui/StudioRibbon";
-import { StudioLeftSidebar, StudioRightSidebar } from "./ui/StudioSidePanels";
+import type { StudioWorkspaceMode } from "./ui/StudioRibbon";
+const StudioRibbon=lazy(()=>import("./ui/StudioRibbon").then(m=>({default:m.StudioRibbon})));
+const StudioLeftSidebar=lazy(()=>import("./ui/StudioSidePanels").then(m=>({default:m.StudioLeftSidebar})));
+const StudioRightSidebar=lazy(()=>import("./ui/StudioSidePanels").then(m=>({default:m.StudioRightSidebar})));
 import { addModifierCommand, createBooleanCommand, createPrimitiveCommand, createSketchCommand, deleteNodeCommand, importCadFileCommand } from "./ui/useCadActions";
 import { commitEmpiricalState, commitEngineeringPatch, handoffAcousticForcesToPipeStress, handoffEiNetworkToPipeStress, handoffPriorColdMechanicalReference, handoffEiNodeToTeeSubmodel, handoffSurgeThrustsToPipeStress, startPanelResize } from "./ui/useEngineeringCoupling";
 import { useSimulationController } from "./ui/useSimulationController";
@@ -188,8 +190,8 @@ export function App({
     () => (activeMesh && !activeResult && !activeModal && !activeThermal ? buildMeshPreviewOverlay(study.id, activeMesh) : null),
     [activeMesh, activeResult, activeModal, activeThermal, study.id]
   );
-  const handleLoadDemo = (id: DemoPresetId) => {
-    const demo = buildDemoPreset(id);
+  const handleLoadDemo = async (id: DemoPresetId) => {
+    const demo = (await import("./ui/demoModels")).buildDemoPreset(id);
     loadDocument(demo.document, 0); setStudy(demo.study); invalidateMeshCache();
     setActiveMesh(null); setActiveResult(null); setActiveModal(null); setActiveThermal(null);
     setLinearization(null); setActiveSlice(null); setSliceState((s) => ({ ...s, enabled: false }));
@@ -251,7 +253,7 @@ export function App({
   const saveProject=async()=>{ await persistence.flushPendingDeltas(doc.id, true); const m = await persistence.saveProjectToLocalFile(prepareProjectSave(doc,study)); markSaved(); setStatus(`Saved via ${m}`); };
   return (
     <div className="flex h-screen w-screen flex-col overflow-hidden bg-slate-950 text-slate-100">
-      {!workbench && <StudioRibbon onStudioPiping={enterWorkbench}
+      {!workbench && <Suspense fallback={null}><StudioRibbon onStudioPiping={enterWorkbench}
         appName={APP_NAME} workspace={workspace} displayUnit={doc.displayUnit} dirty={dirty}
         canBoolean={selectedNodeIds.length >= 2} hasSelection={Boolean(selectedNodeIds[0] || selectedHit?.nodeId)}
         analysisType={study.analysisType} simRunning={simRunning} hasMesh={Boolean(activeMesh)} meshCached={meshCached} diagnosticsOpen={diagnosticsOpen}
@@ -286,7 +288,7 @@ export function App({
         onUndo={() => historyManager.undo()} onRedo={() => historyManager.redo()}
         onSave={saveProject}
         onToggleDiagnostics={() => setDiagnosticsOpen((v) => !v)} onOpenLicences={() => setModal("licences", true)}
-      />}
+      /></Suspense>}
       {workspace === "empirical" ? (
         <Suspense fallback={<div className="flex flex-1 items-center justify-center bg-slate-950 text-xs text-slate-400">Loading EI Empirical Workbench...</div>}>
           <EmpiricalWorkspace
@@ -303,7 +305,7 @@ export function App({
           {!workbench && !canvasFocused && (
             <>
               <aside style={{ width: leftWidthPx }} className="flex shrink-0 flex-col border-r border-slate-800 bg-slate-900/80">
-                <StudioLeftSidebar
+                <Suspense fallback={null}><StudioLeftSidebar
                   workspace={workspace} doc={doc} selectedNodeIds={selectedNodeIds} study={study}
                   activeMesh={activeMesh} activeResult={activeResult} activeModal={activeModal} activeThermal={activeThermal} activeModeIndex={activeModeIndex}
                   pipingNet={pipingNet} pipingReport={pipingReport} pipingSel={pipingSel}
@@ -318,7 +320,7 @@ export function App({
                   onTriggerPcfImport={() => pcfInputRef.current?.click()} onTriggerEitImport={() => eitInputRef.current?.click()} onTriggerUxmlImport={() => uxmlInputRef.current?.click()} onTriggerJsonNetImport={() => jsonNetInputRef.current?.click()}
                   onPushPipingToStress={(review) => { const receipt = handoffEiNetworkToPipeStress(doc, pipingNet, review); setStatus(receipt.message); if (receipt.ok) setModal("pipeStress", true); }} onPushPriorPipingToStress={(p,s)=>{const receipt=handoffPriorColdMechanicalReference(doc,p,s);setStatus(receipt.message);if(receipt.ok)setModal("pipeStress",true);}}
                   onFitViewport={() => setTimeout(() => viewportRef.current?.fitToScene(), 50)}
-                />
+                /></Suspense>
               </aside>
               <div onMouseDown={(e) => startResize("left", e.clientX)} className="w-1 cursor-col-resize bg-slate-900 hover:bg-sky-600/60" />
             </>
@@ -376,7 +378,7 @@ export function App({
             )}
           </main>
           {workbench && <Suspense fallback={<div>Loading piping tools…</div>}>
-            <ModelWorkbench key={pipingNet.id} doc={doc} net={pipingNet} report={pipingReport} rows={schedules} sel={pipingSel}
+            <ModelWorkbench engines={{beam:pipeStressPort,tee:teeSubmodelPort,acoustic:acousticNetPort}} viewport={viewportRef} key={pipingNet.id} doc={doc} net={pipingNet} report={pipingReport} rows={schedules} sel={pipingSel}
               dirty={dirty} commit={setPipingNet} pick={setPipingSel} draw={drawRoute} focused={canvasFocused}
               status={status} save={saveProject} open={()=>fileInputRef.current?.click()}
               exit={()=>{setModelFirst(false);setCanvasFocused(false);}} fit={fitPiping}
@@ -390,7 +392,7 @@ export function App({
             <>
               <div onMouseDown={(e) => startResize("right", e.clientX)} className="w-1 cursor-col-resize bg-slate-900 hover:bg-sky-600/60" />
               <aside style={{ width: rightWidthPx }} className="flex shrink-0 flex-col border-l border-slate-800 bg-slate-900/80">
-            <StudioRightSidebar
+            <Suspense fallback={null}><StudioRightSidebar
               workspace={workspace} doc={doc} selectedHit={selectedHit} selectedNodeIds={selectedNodeIds}
               study={study} simRunning={simRunning} simProgress={simProgress} simError={simError} meshCached={meshCached}
               activeMesh={activeMesh} activeResult={activeResult} activeModal={activeModal} activeThermal={activeThermal}
@@ -410,7 +412,7 @@ export function App({
                 setCfdSeed(spec); setModal("openFoamDaemon", true); setStatus(`Prepared internal CFD "${spec.caseName}" (${spec.solver})`);
               }}
               onExportUxml={() => setStatus(exportPipingUxmlDownload(pipingNet, pipingEngine))}
-            /></aside></>)}
+            /></Suspense></aside></>)}
         </div>
       )}
       <div role="status" aria-label="Studio status" className="shrink-0 truncate bg-slate-950 px-3 py-0.5 font-mono text-[10px] text-slate-300" title={status}>{status}</div>

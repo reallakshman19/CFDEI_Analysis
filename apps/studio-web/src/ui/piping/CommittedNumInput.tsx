@@ -25,7 +25,7 @@ export function CommittedNumInput({ syncKey, value, min, title, placeholder, cla
       inputMode="decimal"
       title={title}
       placeholder={placeholder}
-      value={raw}
+      value={focused ? raw : String(value)}
       className={className}
       onFocus={() => setFocused(true)}
       onChange={(e) => {

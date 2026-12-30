@@ -40,7 +40,10 @@ export function changeKind(net:Net,id:string,kind:PipingNodeKind):Net {
   if(canvasSourceProtected(net))return net;
   return {...net,nodes:net.nodes.map(n=>{
     if(n.id!==id)return n;
-    const attachments=n.supports?.filter(s=>!["ANCHOR","GUIDE"].includes(s.family));
+    if(kind===n.kind)return n;
+    const paired=n.supports?.find(s=>s.localGuide);
+    const keepPair=paired&&kind!=="anchor"&&kind!=="guide"&&n.kind!=="guide";
+    const attachments=keepPair?n.supports:n.supports?.filter(s=>s.id!==n.id+"_rest"&&!["ANCHOR","GUIDE"].includes(s.family));
     const supports=kind==="anchor"||kind==="guide"
       ? [...(attachments??[]),{id:n.id+"_"+kind,family:kind.toUpperCase(),tag:n.label}]:attachments;
     const host=net.segments.find(s=>s.endNodeId===id);
@@ -50,7 +53,7 @@ export function changeKind(net:Net,id:string,kind:PipingNodeKind):Net {
       branchIdMm:host.outerDiameterMm-2*host.wallThicknessMm,
       chamferedEntrance:n.deadLeg?.chamferedEntrance??false,hostSegmentId:host.id
     }:undefined;
-    return {...n,kind,deadLeg,supports:supports?.length?supports:undefined};
+    return {...n,kind,installed:kind===n.kind?n.installed:undefined,deadLeg,supports:supports?.length?supports:undefined};
   })};
 }
 
@@ -105,5 +108,12 @@ export function setGuideGap(net:Net,id:string,gap:number):Net {
     throw Error("Guide source is ambiguous or differs from the projection.");
   records[0].gapMm=gap;
   laws[0].gap=gap;
+  records[0].sourceAttrs={...records[0].sourceAttrs,gap};
+  const parts=id.match(/^(.*)#([0-9]+)$/);
+  if(parts){
+    const parent=next.nodes.flatMap(n=>n.supports??[]).find(s=>s.id===parts[1]);
+    const child=(parent?.sourceAttrs as Law|undefined)?.additionalRestraints?.[Number(parts[2])-2];
+    if(child?.kind==="GUIDE")child.gap=gap;
+  }
   return next;
 }

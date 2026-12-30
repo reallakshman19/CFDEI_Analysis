@@ -1,0 +1,123 @@
+import {useEffect,useState,type MutableRefObject} from "react";
+import {type PipeStressCaseResult,type Vec3,plus,times} from "@g3d/core-contracts";
+import type {ViewportCanvasHandle} from "../../viewport/ViewportCanvas";
+import {triggerTextDownload} from "../eiReportExporter";
+import {ChannelField} from "./ChannelField";
+import type {Level} from "./meshStudies";
+
+type Beam=Extract<Level,{kind:"beam"|"branch"}>;
+type Props={
+  level:Level;viewport:MutableRefObject<ViewportCanvasHandle|null>;
+  revision:number;selected?:string;pick:(id:string)=>void;
+};
+const fmt=(v?:number|null)=>v!=null&&Number.isFinite(v)?Number(v.toPrecision(6)).toString():"unavailable";
+export const measure=(l:Level)=>{
+  if(l.kind==="channel")return fmt(l.result.at(-1)?.channelMeanVelocityMs)+" m/s";
+  if(l.kind==="tee")return l.result.quadCount+" quads · "+fmt(l.result.maxHeaderHotspotMpa)+" MPa";
+  if(l.kind==="acoustic")return fmt(l.result.peakFrequencyHz)+" Hz · "+fmt(l.result.peakPulsationPpPa)+" Pa p-p";
+  return l.deck.elements.length+" elements · "+fmt(l.result.coldModesHz[0])+" Hz";
+};
+export function signed(s:PipeStressCaseResult["supportReactions"][number],onSupport:boolean){
+  return [...s.forceN,...s.momentNm].map(x=>onSupport?-x:x);
+}
+function BeamProbe({level:l,viewport,revision,selected,pick}:Omit<Props,"level">&{level:Beam}){
+  const [key,choose]=useState("SUS"),[onSupport,reverse]=useState(false),[scale,setScale]=useState(1);
+  const [component,setComponent]=useState(1);
+  const c=l.result.caseResults?.find(x=>x.caseId===key)??l.result.caseResults?.[0];
+  const nodeId=(i:number)=>l.deck.reviewedSource?.nodeIds[i];
+  const active=c?.supportReactions.find(r=>nodeId(r.nodeIndex)===selected)??c?.supportReactions[0];
+  const direction=onSupport?"on support":"on pipe",values=active?signed(active,onSupport):[];
+  const axes=["Fx","Fy","Fz","Mx","My","Mz"];
+  const probe=values[component];
+  useEffect(()=>{
+    if(!c)return;
+    const view=viewport.current;
+    const translations=c.nodeDofs.map(row=>row.slice(0,3) as Vec3);
+    view?.setPipeStressOverlay(l.deck,{...l.result,opeDispM:translations},scale);
+    if(active){
+      const pos=plus(l.deck.nodesM[active.nodeIndex],times(translations[active.nodeIndex],scale));
+      view?.studyArrow(pos,[0,1,2].map(i=>i===component%3?Math.sign(probe):0) as Vec3,component>=3);
+    }
+    return ()=>{view?.setPipeStressOverlay(null,null);view?.studyArrow(null,[0,0,0],false);};
+  },[l,c,scale,active,probe,component,viewport]);
+  useEffect(()=>{viewport.current?.fitToScene();return ()=>viewport.current?.fitToScene();},[l,viewport]);
+
+  const download=()=>{
+    if(!c)return;
+    const lines=c.supportReactions.map(r=>[revision,l.n,c.caseId,direction,r.supportIndex+1,r.nodeIndex+1,...signed(r,onSupport)]);
+    triggerTextDownload("signed-reactions.csv",["Revision,Level,Case,Action,Support,Node,Fx_N,Fy_N,Fz_N,Mx_Nm,My_Nm,Mz_Nm",...lines.map(a=>a.join(","))].join("\n"),"text/csv");
+  };
+  const [member,setMember]=useState(0);
+  const selectedMember=l.deck.elements.findIndex(e=>e.id.split("::")[0]===selected);
+  useEffect(()=>{if(selectedMember>=0)setMember(selectedMember);},[selectedMember]);
+  const idx=member;
+  if(!c)return <p>No signed cases returned.</p>;
+  const stress=l.result.elementStresses[Math.max(0,idx)];
+  return <>
+    <h3>Signed reactions</h3>
+    <div className="mf-grid"><label>Load case<select aria-label="Load case" value={c.caseId} onChange={e=>choose(e.target.value)}>
+      {l.result.caseResults?.map(k=><option key={k.caseId}>{k.caseId}</option>)}</select></label>
+      <label>Probe<select aria-label="Probe" value={component} onChange={e=>setComponent(+e.target.value)}>
+        {axes.map((a,i)=><option key={a} value={i}>{a}</option>)}</select></label></div>
+    <div className="mf-grid"><button aria-pressed={!onSupport} onClick={()=>reverse(false)}>On pipe</button>
+      <button aria-pressed={onSupport} onClick={()=>reverse(true)}>On support</button></div>
+    <p className="mf-note" data-testid="signed-probe">Global {axes[component]} {direction} · {fmt(probe)} {component<3?"N":"N·m"}</p>
+    {c.supportReactions.map(r=>{
+      const v=signed(r,onSupport);
+      return <button key={r.supportIndex} aria-pressed={r===active} onClick={()=>{const id=nodeId(r.nodeIndex);if(id)pick(id);}}>
+        S{r.supportIndex+1} · node {r.nodeIndex+1} · {r.status}<br/>
+        F (N) {v.slice(0,3).map(fmt).join(" / ")}<br/>M (N·m) {v.slice(3).map(fmt).join(" / ")}
+      </button>;
+    })}
+    <button onClick={download}>Export signed reactions</button>
+    <label>Deformation scale<input type="number" value={scale} onChange={e=>setScale(+e.target.value)}/></label>
+    <button onClick={()=>setScale(0)}>Undeformed</button>
+    <p>Arrow shows global component direction only. Moment arrows mark the right-hand axis. Displacement is for {c.caseId}.</p>
+    <label>Member<select value={idx} onChange={e=>setMember(+e.target.value)}>
+      {l.deck.elements.map((el,i)=><option key={el.id} value={i}>{i+1} · {el.id}</option>)}</select></label>
+    {c.memberEndForces?.[idx]&&<p>Local end forces · N, N·m<br/>{c.memberEndForces[idx].localEndForces.map(fmt).join(" / ")}</p>}
+    {l.kind==="beam"&&stress&&<p>{stress.elementId} · SUS {fmt(stress.susStressMpa)} MPa · EXP {fmt(stress.expStressMpa)} MPa</p>}
+    <p>Color · maximum calculated utilization across cases. Green ≤ 0.7, amber ≤ 1, red above 1. Gray indicates unavailable ratios.</p>
+    <p>Cold modes (Hz) · {l.result.coldModesHz.map(fmt).join(" / ")||"unavailable"}<br/>
+      Operating (Hz) · {l.result.hotOperatingModesHz.map(fmt).join(" / ")||"unavailable"}</p>
+    {l.refHz&&<div className="mf-note">
+      Euler–Bernoulli comparison · paired bending frequencies
+      {[l.refHz,l.refHz*(4.694091132974/1.875104068712)**2].map((reference,i)=>{
+        const frequency=l.result.coldModesHz[2*i];
+        const error=100*(frequency/reference-1);
+        return <p key={i}>Pair {i+1} · {fmt(reference)} Hz reference · {fmt(error)}% error</p>;
+      })}
+      {l.n===1&&<p>One element can overpredict the second bending pair. Check finer meshes. Pair order assumes a uniform tube. Mode shapes unavailable.</p>}
+    </div>}
+    <p>End translation · global X / Y / Z (mm) · {c.nodeDofs[l.deck.elements.at(-1)!.endNode].slice(0,3).map(v=>fmt(v*1000)).join(" / ")}</p>
+    <p>Convergence · SUS {l.result.susConverged?"yes":"no"} · OPE {l.result.opeConverged?"yes":"no"} · OCC {l.result.occConverged?"yes":"no"}. PSD unavailable.</p>
+    <p>Equilibrium · relative force {fmt(c.equilibrium.forceRelative)} · moment {fmt(c.equilibrium.momentRelative)}</p>
+    <details><summary>Residual history</summary>
+      {l.result.caseHistory?.length?l.result.caseHistory.map((h,i)=><p key={i}>{h.caseId} · {h.iterations} iterations · {fmt(h.residual)} · {h.accepted?"accepted":"rejected"}</p>):"No residual history reported."}
+    </details>
+  </>;
+}
+
+export function LevelResult(props:Props){
+  const {level:l,viewport}=props;
+  useEffect(()=>{
+    if(l.kind!=="tee")return;
+    const view=viewport.current;
+    view?.setShellSubmodel({...l.result,deformScale:0});view?.fitToScene();
+    return ()=>{view?.setShellSubmodel(null);view?.fitToScene();};
+  },[l,viewport]);
+  if(l.kind==="tee")return <><h3>Local shell · MPa</h3>
+    <p>Header hoop {fmt(l.result.barlowHoopMpa)} · header hotspot {fmt(l.result.maxHeaderHotspotMpa)} · branch hotspot {fmt(l.result.maxBranchHotspotMpa)}</p>
+    <p>Maximum von Mises {fmt(l.result.maxVonMisesMpa)} MPa · displacement {fmt(l.result.maxDispMm)} mm. Local mesh shown undeformed. No residual trace returned.</p></>;
+  if(l.kind==="channel")return <ChannelField frames={l.result}/>;
+  if(l.kind==="acoustic"){
+    const length=l.deck.pipes.reduce((s,p)=>s+p.lengthOverrideM!,0);
+    return <><h3>Pressure response</h3><p>Developed length {fmt(length)} m · c/4L {fmt(l.deck.speedOfSoundMs/(4*length))} Hz</p>
+      <p>Sweep peak {fmt(l.result.peakFrequencyHz)} Hz · {fmt(l.result.peakPulsationPpPa)} Pa p-p. No structural transfer or PSD inferred.</p>
+      <svg viewBox="0 0 300 96" aria-label="Pressure sweep in pascals peak to peak" width="100%">
+        <polyline fill="none" stroke="#56dfc3" strokeWidth="2" points={l.result.spectrum.map((p,i)=>
+          (i*298/Math.max(1,l.result.spectrum.length-1))+","+(94-90*p.maxPulsationPpPa/(l.result.peakPulsationPpPa||1))).join(" ")}/>
+      </svg><p>{l.deck.freqMinHz} – {l.deck.freqMaxHz} Hz</p></>;
+  }
+  return <BeamProbe {...props} level={l}/>;
+}

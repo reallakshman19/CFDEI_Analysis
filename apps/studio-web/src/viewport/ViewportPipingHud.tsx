@@ -20,7 +20,7 @@ export function ViewportPipingHud(p: ViewportPipingHudProps) {
   if (!node && !seg) return null;
 
   return (
-    <div className="pointer-events-auto absolute bottom-10 left-1/2 z-20 flex max-w-[94%] -translate-x-1/2 flex-wrap items-center gap-1 rounded-lg border border-sky-600/60 bg-slate-950/92 px-2 py-1 font-mono text-[10px] text-slate-100 shadow-xl backdrop-blur">
+    <div className="piping-actions pointer-events-auto absolute bottom-10 left-1/2 z-20 flex max-w-[94%] -translate-x-1/2 flex-wrap items-center gap-1 rounded-lg border border-sky-600/60 bg-slate-950/92 px-2 py-1 font-mono text-[10px] text-slate-100 shadow-xl backdrop-blur">
       {node && (
         <>
           <span className="max-w-[140px] truncate font-semibold text-sky-300" title={node.label}>{node.label}</span>

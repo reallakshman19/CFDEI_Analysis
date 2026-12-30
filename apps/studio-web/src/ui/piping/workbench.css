@@ -39,3 +39,9 @@
 .mf-wide h3{margin-top:6px}
 @media(max-width:1000px){.mf-legend{display:none}}
 .mf-preview{display:block;color:#63e5cc;font:11px/1.5 ui-monospace,monospace;margin-bottom:4px}
+.mf .mf-part {padding:8px;border:1px solid #3b566d;border-radius:6px;margin:7px 0}
+.mf .mf-part summary {cursor:pointer;color:#91e9dd;font-weight:600;padding:5px 0}
+.mf .mf-study {border:0;padding:0;margin:0;min-width:0}
+.mf .mf-scale {height:7px;background:linear-gradient(90deg,#3067eb,#30ebcc,#89eb30,#eb6030)}
+.mf-study-view .piping-actions {display:none}
+.mf-study-view .mf-panel .mf-grid {min-width:0}

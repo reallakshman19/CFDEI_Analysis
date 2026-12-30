@@ -1,3 +1,7 @@
+import {installPiping} from "@g3d/core-contracts";
+import {PartEditor} from "./PartEditor";
+import {ModelTree} from "./ModelTree";
+import type {ViewportCanvasHandle} from "../../viewport/ViewportCanvas";
 import {useEffect,useMemo,useState,type MutableRefObject} from "react";
 import {networkLength,reviewNetworkForPipeStress,stressState,type Generic3dDocument,type PipingScreeningReport,
   type PipingNetworkSpec as Net,type PipeScheduleInfo,type PipeStressReviewInput,type Vec3} from "@g3d/core-contracts";
@@ -11,8 +15,11 @@ import {CommittedNumInput} from "./CommittedNumInput";
 import {triggerTextDownload} from "../eiReportExporter";
 import "./workbench.css";
 
+import {StudyPanel} from "./StudyPanel";
+import type {Engines} from "./meshStudies";
 type Props={
- report:PipingScreeningReport|null;doc:Generic3dDocument;net:Net;rows:readonly PipeScheduleInfo[];sel:Hit|null;dirty:boolean;
+ engines:Engines;
+ viewport:MutableRefObject<ViewportCanvasHandle|null>;report:PipingScreeningReport|null;doc:Generic3dDocument;net:Net;rows:readonly PipeScheduleInfo[];sel:Hit|null;dirty:boolean;
  pick:(h:Hit|null)=>void;commit:(net:Net,label:string)=>void;save:()=>void;open:()=>void;
  exit:()=>void;fit:()=>void;solve:()=>void;exportXml:()=>void;status:string;focused:boolean;
  draw:MutableRefObject<((c:PipingDrawCommit)=>void)|null>;
@@ -37,11 +44,14 @@ function settings(s:Process):Process{
 export default function ModelWorkbench(p:Props) {
  const {net,rows,sel,commit,pick}=p, bound=canvasSourceProtected(net);
  const [tab,show]=useState<typeof tabs[number]>("3D Model");
+ const [lines,simplify]=useState(false);
+ useEffect(()=>{p.viewport.current?.centerlines(lines);return ()=>p.viewport.current?.centerlines(false);},[lines,p.viewport]);
+ const [connect,setConnect]=useState(false);
  const [axis,setAxis]=useState(0),[length,setLength]=useState(""),[target,setTarget]=useState("");
  const [error,warn]=useState(""),[station,setStation]=useState(""),[tree,setTree]=useState(false);
  const [nps,setSize]=useState(""),[sch,setSch]=useState("");
  const [fluid,setFluid]=useState<Process>(screening);
- const [query,search]=useState("");
+ const layout=useMemo(()=>installPiping(net),[net]);
  const node=net.nodes.find(n=>n.id===sel?.id), span=net.segments.find(s=>s.id===sel?.id);
  const start=node??net.nodes.find(n=>n.id===span?.endNodeId)??(net.nodes.length===1?net.nodes[0]:undefined);
  const parent=net.segments.find(s=>s.endNodeId===start?.id)??net.segments.find(s=>s.startNodeId===start?.id);
@@ -70,6 +80,19 @@ export default function ModelWorkbench(p:Props) {
  });
  useEffect(()=>{setTarget("");setStation("");setSize("");setSch("");warn("");},[sel?.id]);
  const selectSection=(v:string)=>{const [n,s]=v.split("/");setSize(n??"");setSch(s??"");};
+ useEffect(()=>{
+   function drop(e:DragEvent){
+     const type=e.dataTransfer?.getData("application/x-cfdei-port") as typeof types[number];
+     if(bound||!types.includes(type)||!(e.target instanceof HTMLCanvasElement))return;
+     e.preventDefault();e.stopPropagation();
+     const hit=p.viewport.current?.pipeAt(e.clientX,e.clientY);
+     if(!hit){warn("Drop onto an existing port or span.");return;}
+     const id=hit.kind==="node"?hit.id:net.segments.find(s=>s.id===hit.id)?.endNodeId;
+     if(id){commit(changeKind(net,id,type),"Drop "+type);focus("node",id);}
+   }
+   document.addEventListener("drop",drop,true);
+   return ()=>document.removeEventListener("drop",drop,true);
+ });
  const selectedIds=new Set(net.nodes.map(n=>n.id));
  const anchorCount=net.nodes.flatMap(n=>n.supports??[]).length;
  const lineLength=networkLength(net);
@@ -84,23 +107,17 @@ export default function ModelWorkbench(p:Props) {
       <button onClick={p.exit}>All tools</button>
     </div>
   </header>
-  {!p.focused&&p.report&&net.segments.length>0&&<div className="mf-legend">
+  {tab!=="Results"&&!p.focused&&p.report&&net.segments.length>0&&<div className="mf-legend">
     <span>EI screening</span> · {p.report.governingMechanism} {p.report.maxLof.toFixed(2)} · {p.report.governingBand}
     <br/><small>Green low · Amber medium · Red high</small>
   </div>}
-  {!p.focused&&<aside className={"mf mf-panel"+(tab==="Analysis"?" mf-wide":"")} aria-label="Piping properties">
+  {!p.focused&&<aside className={"mf mf-panel"+(tab==="Analysis"||tab==="Results"?" mf-wide":"")} aria-label="Piping properties">
     <div className="mf-line"><span>REV {p.doc.engineering?.pipingRevision??0} · {lineLength.toFixed(3)} m</span>
       <button onClick={()=>{setTree(!tree);show("3D Model");}}>{tree?"Properties":"Tree"} ({net.nodes.length})</button></div>
+    {net.segments.length>=500&&<button aria-pressed={lines} onClick={()=>simplify(!lines)}>Centerlines</button>}
     {error&&<p role="alert" className="mf-alert">{error}</p>}
     {["historical","unverified"].includes(freshness)&&<p className="mf-alert">Historical stress inputs · Review again</p>}
-    {tree&&<>
-      <input aria-label="Find model item" placeholder="Find port or span" value={query} onChange={e=>search(e.target.value)}/>
-      {net.nodes.map((n,i)=><button key={n.id} hidden={!n.label.toLowerCase().includes(query.toLowerCase())}
-        className="mf-item" onClick={()=>focus("node",n.id)}>{i+1} · {n.label} / {n.kind}</button>)}
-      <h3>Pipe spans</h3>
-      {net.segments.map((s,i)=><button key={s.id} hidden={!s.label.toLowerCase().includes(query.toLowerCase())}
-        className="mf-item" onClick={()=>focus("segment",s.id)}>{i+1} · {s.label.startsWith(s.npsLabel)?s.label:s.npsLabel+" · "+s.label}</button>)}
-    </>}
+    {tree&&<ModelTree net={net} pick={focus}/>}
     {tab==="Project"&&<>
       <h3>Project files</h3>
       <label>Line name<input key={net.name} defaultValue={net.name} onBlur={e=>{
@@ -110,6 +127,10 @@ export default function ModelWorkbench(p:Props) {
       <button className="mf-primary" onClick={p.open}>Open project or UXML</button>
       <button onClick={()=>{const q=emptyNetwork();apply(q,q.nodes[0].id,"New blank line");}}>New blank line</button>
       <button onClick={p.exportXml}>Export UXML</button>
+      {net.nodes.some(n=>n.installed||n.supports?.some(s=>s.localGuide))&&<p className="mf-alert">Use native Save for dimensioned parts and local frames. UXML is a centerline projection.</p>}
+      <button onClick={()=>triggerTextDownload("installed.json",JSON.stringify({network:net.id,revision:p.doc.engineering?.pipingRevision,
+        bodies:[...layout.bodies.values()],centers:Object.fromEntries(layout.centers),spans:Object.fromEntries(layout.spans),
+        issues:layout.issues,units:"m except fields suffixed Mm",supports:net.nodes.flatMap(n=>(n.supports??[]).map(l=>({...l,node:n.id})))},null,2),"application/json")}>Export installed geometry</button>
       <button onClick={()=>triggerTextDownload(net.id+".json",JSON.stringify(net,null,2),"application/json")}>Export network JSON</button>
       <p>Coordinates in metres · Y up. Cross-sections in mm. Save keeps editable model data and study inputs.</p>
       {bound&&<p className="mf-alert">UXML preserves original source records and reviewed guide gaps. Save other display edits to the native project.</p>}
@@ -128,7 +149,9 @@ export default function ModelWorkbench(p:Props) {
           <CommittedNumInput className="" syncKey={start.id+a} value={start.positionM[i]} onCommit={v=>{
             const pos=[...start.positionM] as Vec3;pos[i]=v;
             commit({...net,nodes:net.nodes.map(n=>n.id===start.id?{...n,positionM:pos}:n)},"Move "+start.label);
-          }}/></label>)}</div></>}
+          }}/></label>)}</div>
+        <PartEditor key={start.id+start.kind+JSON.stringify(start.installed)} node={start} layout={layout}
+          update={(next,label)=>commit({...net,nodes:net.nodes.map(n=>n.id===next.id?next:n)},label)}/></>}
       <label>{span?"Override section":"Next section"} · ASME B36
         <select aria-label="Pipe section" value={nps?nps+"/"+sch:""} onChange={e=>selectSection(e.target.value)}>
           <option value="">{origin?"Use host "+origin.npsLabel+" Sch "+origin.schedule:projectPart?"Class "+projectPart.npsLabel+" Sch "+projectPart.schedule:"Choose NPS and schedule"}</option>
@@ -153,12 +176,18 @@ export default function ModelWorkbench(p:Props) {
           {length&&<output className="mf-preview">End · {start.positionM.map((x,i)=>(x+(i===axis?+length:0)).toFixed(3)).join(" / ")} m</output>}
           <button type="submit" className="mf-primary">Add span ↵</button>
         </form>
-        <details><summary>Connect existing ports</summary>
+        <details onToggle={e=>setConnect(e.currentTarget.open)}><summary>Connect existing ports</summary>
           <select aria-label="Destination" value={target} onChange={e=>setTarget(e.target.value)}><option value="">Choose end port</option>
-            {net.nodes.filter(n=>n.id!==start.id).map(n=><option value={n.id} key={n.id}>{n.label}</option>)}</select>
+            {connect&&net.nodes.filter(n=>n.id!==start.id).map(n=><option value={n.id} key={n.id}>{n.label}</option>)}</select>
           <button disabled={!target} onClick={()=>run(()=>add(start.id,[0,0,0],target))}>Connect ports</button>
         </details>
       </>}
+      <details><summary>Drop components & supports</summary>
+        <p>Drag to a port or span end. Click to apply to the selected end.</p>
+        <div className="mf-grid">{types.slice(1).map(type=><button key={type} draggable
+          onDragStart={e=>e.dataTransfer.setData("application/x-cfdei-port",type)}
+          onClick={()=>start&&commit(changeKind(net,start.id,type),"Set "+type)}>{type}</button>)}</div>
+      </details>
       <details><summary>{origin?"Span":"Initial"} screening properties</summary>
         <p>Editable screening basis, separate from the reviewed stress case.</p>
         <ProcessEditor data={origin??fluid} change={next=>origin?commit(resection(net,origin.id,next),"Screening properties"):setFluid(next)}/>
@@ -167,6 +196,9 @@ export default function ModelWorkbench(p:Props) {
     </>}
     {tab==="Validate"&&<>
       <h3>Model review</h3>
+      {!bound&&<><p>{layout.bodies.size} installed parts · {layout.issues.length} geometry warnings</p>
+        {layout.issues.map((i,k)=><button key={k} className="mf-issue"
+          onClick={()=>focus(selectedIds.has(i.id)?"node":"segment",i.id)}>{i.message}</button>)}</>}
       <p>{net.segments.length} spans · {anchorCount} restraint laws</p>
       {net.nodes.flatMap(n=>(n.supports??[]).filter(s=>s.family==="GUIDE"&&s.gapMm!==undefined&&net.structuralSource).map(s=>
         <label key={s.id}>{s.id} · guide gap (mm)
@@ -178,13 +210,16 @@ export default function ModelWorkbench(p:Props) {
         else warn(i.id+" · "+i.message);
       }}>{i.code} · {i.message}</button>)}
     </>}
-    {tab==="Analysis"&&<ModelStudy key={p.doc.engineering?.pipingRevision} net={net} transfer={p.transfer} pick={focus}/>}
-    {tab==="Results"&&<>
+    {(tab==="Analysis"||tab==="Results")&&<StudyPanel key={p.doc.engineering?.pipingRevision}
+      state={p.doc.engineering??{pipingNetwork:net}} layout={layout} engines={p.engines} viewport={p.viewport} results={tab==="Results"}
+      selected={sel?.id} pick={id=>pick({kind:"node",id})} show={show} saved={<>
       <h3>Stress study</h3><p>Input status · {freshness}</p>
       <p>Numerical results are calculated on demand. Reopening a file requires a new run.</p>
       {freshness!=="none"&&<button onClick={p.solve}>{freshness==="current"?"Open stress solver":"Inspect saved inputs"}</button>}
       <button className="mf-primary" onClick={()=>show("Analysis")}>Review analysis inputs</button>
-    </>}
+    </>}>
+      <ModelStudy net={net} transfer={p.transfer} pick={focus}/>
+    </StudyPanel>}
   </aside>}
  </>;
 }

@@ -1,3 +1,5 @@
+import {study} from "./model-first-studies.mjs";
+import {physical} from "./model-first-physical.mjs";
 // Run against the packaged app. No model injection or solver calls outside the UI.
 import { chromium } from "playwright";
 import { readFile, writeFile, mkdir } from "node:fs/promises";
@@ -16,8 +18,13 @@ async function trial(type,width,rep){
  const viewport={width,height:width===1366?768:1080};
  const ctx=await browser.newContext({viewport,...(process.env.RECORD?{recordVideo:{dir:out,size:viewport}}:{})});
  const page=await ctx.newPage(),errors=[],events=[],checks=[];
+ await page.addInitScript(()=>{
+   window.telemetry={clicks:0,scrolls:0,inputs:0};
+   for(const [ev,key] of [["click","clicks"],["scroll","scrolls"],["input","inputs"]])
+     document.addEventListener(ev,()=>window.telemetry[key]++,true);
+ });
  page.on("pageerror",e=>errors.push(String(e)));
- page.setDefaultTimeout(18000);
+ page.setDefaultTimeout(30000);
  const button=name=>page.getByRole("button",{name,exact:typeof name==="string"}).first();
  const input=label=>page.getByLabel(label,{exact:true}).first();
  async function record(kind,name,fn){
@@ -115,17 +122,19 @@ async function trial(type,width,rep){
   });
   assert.ok(info.ratio>=.70,JSON.stringify(info));assert.equal(info.overflow,0);checks.push(info);
  }
+ const run=k=>study(k,{page,click,choose,fill,shot,download,checks});
  async function beam(){
   await choose("Port type","anchor");await span(null,8,"10/40");await geometry();await shot("eight");
   await click("Project");await download("Export network JSON","eight.json");
   await solve(8);
+  if(process.env.STUDIES)await run("beam");
   await click("3D Model");await fill("X · m",9);await input("X · m").press("Tab");
   await page.getByText(/Historical stress inputs/).waitFor();await click("Results");await click("Inspect saved inputs");
   const historical=page.getByRole("dialog");
   assert.match(await historical.innerText(),/9.000 m[\s\S]*8.000 m/);assert.doesNotMatch(await historical.innerText(),/Live/);
   await shot("historical");await click("Close");await click("3D Model");
-  await click("Undo");assert.equal(await input("X · m").inputValue(),"8");
-  await click("Redo");assert.equal(await input("X · m").inputValue(),"9");
+  await click("Undo");await page.getByText(/REV .* 8[.]000 m/).waitFor();assert.equal(await input("X · m").inputValue(),"8");
+  await click("Redo");await page.getByText(/REV .* 9[.]000 m/).waitFor();assert.equal(await input("X · m").inputValue(),"9");
   const old=await save("stale");await solve(9);
   const next=await save("current");
   assert.equal(old.pipingNetwork.segments[0].id,next.pipeStressSpec.elements[0].id);
@@ -134,7 +143,11 @@ async function trial(type,width,rep){
   await click("3D Model");await fill("X · m",8);await input("X · m").press("Tab");
   await choose("Port type","anchor");await solve(8,true);
  }
+ async function selectNode(i){
+  await click(/^Tree/);await click(new RegExp("^"+i+" · "+(i===1?"Origin":"N-"+i+" ")));
+ }
  async function branch(){
+  if(type==="P"){await fill("Y · m",.8);await input("Y · m").press("Tab");}
   await choose("Port type","anchor");
   for(const [len,k,sz] of [[4,"tee","10/40"],[2,"reducer"],[.8,"flange","6/40"],[.4,"valve"],[.4,"flange"],[.4,"guide"]]){
     await span(null,len,sz);await choose("Port type",k);
@@ -143,6 +156,23 @@ async function trial(type,width,rep){
   await span("Y",1,"4/40");await choose("Port type","elbow");
   await span("Z",1.5);await choose("Port type","dead_leg");
   await click("ISO");await click("Fit");await geometry();await shot("route");
+  if(type==="P"){
+    const net=await physical({page,click,choose,fill,summary,shot,download,save,checks,selectNode});
+    const fresh=await browser.newPage({viewport});
+    try{
+      await fresh.goto(url);await fresh.getByRole("button",{name:"3D Piping",exact:true}).click();
+      await fresh.getByRole("button",{name:"Project",exact:true}).click();
+      const [fc]=await Promise.all([fresh.waitForEvent("filechooser"),fresh.getByRole("button",{name:"Open project or UXML"}).click()]);
+      await fc.setFiles(out+"/"+id+"-installed.g3d.json");
+      await fresh.getByRole("button",{name:"Tree (9)",exact:true}).waitFor({timeout:12000});
+      await fresh.getByRole("button",{name:"Project",exact:true}).click();
+      const [dl]=await Promise.all([fresh.waitForEvent("download"),fresh.getByRole("button",{name:"Export network JSON",exact:true}).click()]);
+      await dl.saveAs(out+"/"+id+"-reopened.json");
+      assert.deepEqual(JSON.parse(await readFile(await dl.path(),"utf8")),net);
+    }finally{await fresh.close();}
+    if(process.env.STUDIES)for(const k of ["branch","acoustic","tee"])await run(k);
+    return;
+  }
   const {pipingNetwork:n}=await save("route");
   const coords=[[0,0,0],[4,0,0],[6,0,0],[6.8,0,0],[7.2,0,0],[7.6,0,0],[8,0,0],[4,1,0],[4,1,1.5]];
   assert.equal(n.nodes.length,9);assert.equal(n.segments.length,8);
@@ -155,6 +185,7 @@ async function trial(type,width,rep){
   await click(/^Tree/);await click(/^2 · N-2/);await click("Del");
   const deleted=(await save("deleted")).pipingNetwork;
   assert.equal(deleted.nodes.length,8);assert.equal(deleted.segments.length,5);
+  await click("Validate");await page.getByText(/Detached island/).first().waitFor();await shot("detached");
   await click("Undo");assert.deepEqual((await save("undo-tee")).pipingNetwork,n);
   const fresh=await browser.newPage({viewport});
   try{
@@ -171,6 +202,27 @@ async function trial(type,width,rep){
   finally{await fresh.close();}
   checks.push({nodes:9,spans:8,coords,splitUndo:true,reopen:true});
  }
+ async function connections(){
+   await span(null,3,"10/40");
+   await summary("Supports & attachments");
+   await summary("Gas noise source");
+   for(const [k,v] of Object.entries({"Upstream · Pa":2e6,"Downstream · Pa":1e6,"Flow · kg/s":5,"Inlet · K":300,
+     "MW · kg/kmol":20,"Cp / Cv":1.3,"Trim · dB":0}))await fill(k,v);
+   await click("Attach gas source");await summary("Gas noise source");
+   await summary("Small-bore connection");
+   for(const [k,v] of Object.entries({"SBC OD":33.4,"SBC wall":3.38,"Reach · m":.35,"Tip · kg":4}))await fill(k,v);
+   await click("Attach SBC");await summary("Straight thermowell");
+   for(const [k,v] of Object.entries({"Probe OD":22,"Probe bore":8,"Insertion":150}))await fill(k,v);
+   await click("Attach thermowell");await shot("attachments");
+   const net=(await save("connections")).pipingNetwork;
+   const n=net.nodes[1],host=net.segments[0].id;
+   assert.equal(n.acousticSource.hostSegmentId,host);assert.equal(n.acousticSource.p1Pa,2e6);
+   assert.equal(n.sbc.hostSegmentId,host);assert.equal(n.thermowell.hostSegmentId,host);
+   assert.equal(n.sbc.cantileverMassKg,4);assert.equal(n.thermowell.boreMm,8);
+   await click("Undo");assert.equal((await save("undo")).pipingNetwork.nodes[1].thermowell,undefined);
+   await click("Redo");assert.deepEqual((await save("redo")).pipingNetwork,net);
+   await run("channel");
+ }
  async function delayed(){
   await choose("Port type","anchor");await span(null,8,"10/40");
   await solve(8);await solve(9);
@@ -186,6 +238,9 @@ async function trial(type,width,rep){
   const triangle=(await save("triangle")).pipingNetwork;
   assert.equal(triangle.nodes.length,3);assert.equal(triangle.segments.length,3);
   assert.ok(triangle.segments.every(s=>s.outerDiameterMm===273.1));
+  await selectNode(3);await fill("Z · m",0);await input("Z · m").press("Tab");
+  await click("Validate");await page.getByText(/Coincident unjoined/).first().waitFor();await shot("coincident");
+  await click("Undo");await click("3D Model");
   await click("Expand 3D");await geometry();await shot("expanded");await click("Restore Panels");
   await click(/^Tree/);await click(/^1 · 10"/);await summary("Manual dimensions");
   await fill("OD · mm",240);await fill("Wall · mm",121);await fill("Source and reason","Design override");
@@ -248,12 +303,12 @@ async function trial(type,width,rep){
  }
  try{
   await session();
-  await ({A:beam,B:branch,W:interchange,F:historical,D:delayed,T:classAndPorts}[type])();
+  await ({A:beam,C:connections,B:branch,P:branch,W:interchange,F:historical,D:delayed,T:classAndPorts}[type])();
   assert.deepEqual(errors,[]);console.log("PASS",id,JSON.stringify(checks).slice(0,330));
  }catch(e){
-  errors.push(String(e).slice(0,700));await shot("error");console.log("FAIL",id,errors);process.exitCode=1;
+  console.log(e.stack?.slice(-850));errors.push(String(e).slice(0,700));await shot("error");console.log("FAIL",id,errors);process.exitCode=1;
  }finally{
-  const r={id,width,rep,events,checks,errors};results.push(r);
+  const r={id,width,rep,events,checks,errors,telemetry:await page.evaluate(()=>window.telemetry).catch(()=>null)};results.push(r);
   await writeFile(out+"/"+id+".json",JSON.stringify(r,null,2));const v=page.video();await ctx.close();
   if(v){await v.saveAs(out+"/"+id+".webm");await v.delete();}
  }

@@ -111,6 +111,7 @@ export type PipingComponentClass =
   | "RIGID";
 
 export interface PipingSupportRecordSpec {
+  localGuide?: {up: Vec3; stiffnessNmm:number; restId:string};
   id: string;
   tag?: string;
   family: string;
@@ -150,6 +151,7 @@ export interface PipingComponentGraphicSpec {
 }
 
 export interface PipingNodeSpec {
+  installed?: import("./installedPiping").InstalledPart;
   id: string;
   label: string;
   positionM: Vec3;
