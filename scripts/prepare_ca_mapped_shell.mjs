@@ -31,6 +31,14 @@ for(const name of cases){
    supports:fixedNodeIds.map(id=>({node_index:index.get(id),fixed_dofs:[true,true,true,true,true,true]})),uniform_pressure_pa:0,nodal_loads:t.nodalLoads.map((n,node_index)=>({node_index,load_6dof:[...n.forceN,...n.coupleNm]}))};
   const target=resolve(out,name+"_"+basis);mkdirSync(target,{recursive:true});
   writeFileSync(resolve(target,"shell-config.json"),JSON.stringify(cfg));
+  // Dependency-free native receipt; shortest round-trip JS number strings retain the
+  // exact f64 values used by the JSON config and independent CalculiX translation.
+  const csv=(name,rows)=>writeFileSync(resolve(target,name),rows.map(r=>r.join(",")).join("\n")+"\n");
+  csv("native-coords.csv",nodeIds.map((_,i)=>cfg.node_coords.slice(3*i,3*i+3)));
+  csv("native-quads.csv",s.targetFaces.map((_,i)=>cfg.quad_conn.slice(4*i,4*i+4)));
+  csv("native-supports.csv",cfg.supports.map(v=>[v.node_index]));
+  csv("native-loads.csv",cfg.nodal_loads.map(v=>[v.node_index,...v.load_6dof]));
+  csv("native-material.csv",[[cfg.thickness_m,cfg.youngs_modulus_pa,cfg.poissons_ratio,cfg.density_kg_m3]]);
   writeFileSync(resolve(target,"source.json"),JSON.stringify({...s,fullPatchReviewed:false}));
   writeFileSync(resolve(target,"settings.json"),JSON.stringify({...settings,reviewConfirmed:false}));
   writeFileSync(resolve(target,"node-ids.json"),JSON.stringify(nodeIds));writeFileSync(resolve(target,"geometry-receipt.json"),JSON.stringify({nominalFluidRadiusM:radius,maxRadiusDeviationM,physicalOffsetM:offset,scope:"Offset actual faceted source geometry using analytic centerline radial direction; synthetic wall/material/clamp."}));console.log(name,basis,nodeIds.length,"clamps",fixedNodeIds.length,"radius deviation m",maxRadiusDeviationM);
