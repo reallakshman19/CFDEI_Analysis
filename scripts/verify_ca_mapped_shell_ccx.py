@@ -26,12 +26,15 @@ def run(case,name,deck):
  r=re.search(r"total force[^\n]*\n\s*\n\s*([^\n]+)",text,flags=re.I);assert r,(case,name)
  rf=list(map(float,r[1].replace("D","E").split()));assert len(rf)==3
  return actual,rf,None
-def compare(ref,actual,rf,force):
+def compare(ref,actual,rf,force,fixed_load):
  assert len(actual)==len(ref)
- bal=100*norm([x+y for x,y in zip(rf,force)])/max(norm(force),1e-30)
+ # CCX RF is the sum of applied forces and constraint reaction at the node.
+ # Subtract exact CLOAD on the fixed node set to recover constraint reaction.
+ reaction=[v-l for v,l in zip(rf,fixed_load)]
+ bal=100*norm([x+y for x,y in zip(reaction,force)])/max(norm(force),1e-30)
  rms=100*math.sqrt(sum((a-b)**2 for i in ref for a,b in zip(ref[i],actual[i]))/sum(v*v for a in actual.values() for v in a))
  umax=max(map(norm,actual.values()));nmax=max(map(norm,ref.values()));maxerr=100*abs(nmax-umax)/umax
- return {"ccxReactionN":rf,"ccxForceBalancePct":bal,"nativeMaxM":nmax,"ccxMaxM":umax,"maxDispErrorPct":maxerr,"fullFieldRmsPct":rms,"status":"WITHIN_DISPLACEMENT_ONLY" if max(bal,maxerr,rms)<=5 else "HOLD_DIFFERENCE"}
+ return {"ccxExternalForceAtFixedN":rf,"appliedForceAtFixedN":fixed_load,"ccxReactionN":reaction,"ccxForceBalancePct":bal,"nativeMaxM":nmax,"ccxMaxM":umax,"maxDispErrorPct":maxerr,"fullFieldRmsPct":rms,"status":"WITHIN_DISPLACEMENT_ONLY" if max(bal,maxerr,rms)<=5 else "HOLD_DIFFERENCE"}
 results=[]
 for name in ["bodyfit_elbow_8_pressure","bodyfit_elbow_8_total","bodyfit_elbow_12_total","bodyfit_elbow_16_total"]:
  case=root/name;cfg=json.loads((case/"shell-config.json").read_text());p=cfg["node_coords"];n=len(p)//3;quad=cfg["quad_conn"];clamps=sorted(v["node_index"]+1 for v in cfg["supports"])
@@ -46,7 +49,8 @@ for name in ["bodyfit_elbow_8_pressure","bodyfit_elbow_8_total","bodyfit_elbow_1
  deck.extend(f"{i},1,6,0" for i in clamps);deck+=setcards("ALLN",list(range(1,n+1)))+setcards("FIX",clamps)
  deck+=["*STEP","*STATIC","*CLOAD"]+[f'{a["node_index"]+1},{j+1},{f(v)}' for a in cfg["nodal_loads"] for j,v in enumerate(a["load_6dof"]) if v!=0]
  deck+=["*NODE PRINT,NSET=ALLN","U","*NODE PRINT,NSET=FIX,TOTALS=YES","RF","*END STEP"]
- actual,rf,hold=run(case,"shell",deck);shell=hold or compare(ref,actual,rf,force)
+ fixed_load=[math.fsum(v["load_6dof"][k] for v in cfg["nodal_loads"] if v["node_index"]+1 in clamps) for k in range(3)]
+ actual,rf,hold=run(case,"shell",deck);shell=hold or compare(ref,actual,rf,force,fixed_load)
  print(json.dumps({"case":name,"reference":"S4","result":shell}),flush=True)
  # Independent physical solid representation: thickness direction is explicit in the
  # source→target paired geometry. Mid-surface nodes are actual thickness-edge midsides.
@@ -81,9 +85,16 @@ for name in ["bodyfit_elbow_8_pressure","bodyfit_elbow_8_total","bodyfit_elbow_1
  deck+=setcards("MID",mid)+setcards("FIX",sorted(fixed))+["*STEP","*STATIC","*CLOAD"]
  deck += [f"{inner[i]},{j+1},{f(v)}" for i,a in enumerate(force_at) for j,v in enumerate(a) if v!=0]
  deck+=["*NODE PRINT,NSET=MID","U","*NODE PRINT,NSET=FIX,TOTALS=YES","RF","*END STEP"]
- actual,rf,hold=run(case,"solid",deck);solid=hold or compare(ref,{i+1:actual[k] for i,k in enumerate(mid)},rf,force)
+ actual,rf,hold=run(case,"solid",deck);solid=hold or compare(ref,{i+1:actual[k] for i,k in enumerate(mid)},rf,force,fixed_load)
  row={"case":name,"shellNodes":n,"solidNodes":len(nodes),"solidElements":len(elems),"sourceForceN":force,"sourceMomentNm":moment,"solidAppliedMomentNm":solid_moment,"independentS4":shell,"independentSolidC3D20R":solid,
  "scope":"Actual inner wall vertex forces and synthetic shell midsurface/solid thickness; C3D20R midsurface displacement, no independent stress or fatigue claim."}
+ if actual is not None:
+  refined_dir=root/(name+"_refined");refined_config=json.loads((refined_dir/"shell-config.json").read_text())
+  # Same source loads, same original positions, only structural subdivision.
+  assert refined_config["node_coords"][:3*n]==p and refined_config["nodal_loads"]==cfg["nodal_loads"]
+  with (refined_dir/"native.csv").open() as file:refined={int(x["id"]):[float(x[k]) for k in ["ux","uy","uz"]] for x in csv.DictReader(file) if int(x["id"])<=n}
+  row["structuralRefinementVsFixedSolid"]=compare(refined,{i+1:actual[k] for i,k in enumerate(mid)},rf,force,fixed_load)
+  row["structuralRefinementVsFixedSolid"]["refinedNodes"]=len(refined_config["node_coords"])//3
  print(json.dumps(row),flush=True);results.append(row)
  (root/"mapped-shell-ccx-comparison.json").write_text(json.dumps(results,indent=2))
 assert len(results)==4

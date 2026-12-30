@@ -1,4 +1,5 @@
 import type {SurfaceTractionSource,SurfaceTractionShellSettings,SurfaceTractionShellResult} from "@g3d/core-contracts";
+import {refineMappedShell} from "./surfaceTractionShellRefinement";
 import {transferSurfaceTraction} from "./surfaceTractionTransfer";
 /** Only a reviewed, explicit clamped shell midsurface; output is candidate stress, not weld qualification. */
 export function buildSurfaceTractionShellConfig(source:SurfaceTractionSource,settings:SurfaceTractionShellSettings){
@@ -18,7 +19,7 @@ export function buildSurfaceTractionShellConfig(source:SurfaceTractionSource,set
  if(visited.size!==nodeIds.length)throw Error("Disconnected shell interface; no automatically invented clamps.");
  const cfg={node_coords,quad_conn,thickness_m:th,youngs_modulus_pa:E,poissons_ratio:nu,density_kg_m3:rho,
  supports:fixed.map(node_index=>({node_index,fixed_dofs:[true,true,true,true,true,true]})),uniform_pressure_pa:0,nodal_loads:t.nodalLoads.map((n,node_index)=>({node_index,load_6dof:[...n.forceN,...n.coupleNm]}))};
- return {cfg,nodeIds};
+ return refineMappedShell(cfg,nodeIds,settings.refinementLevels??0);
 }
 export function solveSurfaceTractionShell(source:SurfaceTractionSource,settings:SurfaceTractionShellSettings):Promise<SurfaceTractionShellResult>{
  const {cfg,nodeIds}=buildSurfaceTractionShellConfig(source,settings);

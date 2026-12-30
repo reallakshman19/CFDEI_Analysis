@@ -5,7 +5,7 @@ use std::{io::Write,fs::File,path::Path};
 #[ignore="actual CFD source and independent CalculiX needed"]
 fn native_mapped_surface_traction_controls(){
  let root=std::env::var("CA_MAPPED_SHELL_OUTPUT").unwrap();
- for name in ["bodyfit_elbow_8_pressure","bodyfit_elbow_8_total","bodyfit_elbow_12_total","bodyfit_elbow_16_total"]{
+ for name in ["bodyfit_elbow_8_pressure","bodyfit_elbow_8_total","bodyfit_elbow_12_total","bodyfit_elbow_16_total","bodyfit_elbow_8_pressure_refined","bodyfit_elbow_8_total_refined","bodyfit_elbow_12_total_refined","bodyfit_elbow_16_total_refined"]{
   let dir=Path::new(&root).join(name);
   let lines=|name:&str|std::fs::read_to_string(dir.join(name)).unwrap().lines().map(|l|l.split(',').map(str::to_string).collect::<Vec<_>>()).collect::<Vec<_>>();
   let node_coords=lines("native-coords.csv").into_iter().flat_map(|v|{assert_eq!(v.len(),3);v.into_iter().map(|s|s.parse::<f64>().unwrap())}).collect();

@@ -28,6 +28,8 @@ export interface SurfaceTractionReceipt {
 export interface SurfaceTractionShellSettings {
  reviewConfirmed:boolean; modelEvidenceRef:string; thicknessM:number; youngsModulusPa:number; poissonsRatio:number; densityKgM3:number;
  fixedNodeIds:string[];
+ /** Optional structural-only subdivision of original paired Q4 faces; no new loads. */
+ refinementLevels?:0|1|2;
 }
 export interface SurfaceTractionShellResult {
  method:"LINEAR_MITC4_MAPPED_TRACTION_STATIC";
