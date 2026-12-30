@@ -1,6 +1,7 @@
 """Score only matching area-integrated CT quantities; no fabricated experimental onset."""
 import json, math, pathlib, sys, re
 import numpy as np
+from ca_g_alpha_balance import raw_alpha_gate
 def liquid_gate(station_max,domain_min_values):
  # Declared numerical control tolerance, not a measured onset criterion.
  if not domain_min_values or not math.isfinite(station_max):return "HOLD_LIQUID_DOMAIN_EVIDENCE_MISSING"
@@ -11,7 +12,18 @@ if sys.argv[1]=="--self-test":
  assert liquid_gate(.01,[.99])=="HOLD_UNEXPECTED_VAPOUR_IN_LIQUID_CONTROL"
  assert liquid_gate(0,[.99])=="HOLD_UNEXPECTED_VAPOUR_IN_LIQUID_CONTROL"
  assert liquid_gate(0,[])=="HOLD_LIQUID_DOMAIN_EVIDENCE_MISSING"
- print("four negative-control classifier falsifiers passed")
+ # Synthetic method falsifiers are separate from actual solver results.
+ d={"norm":"none","rawL1ToleranceM3s":1e-10,"limiterIterations":8,"localStorageRatioLimit":1e-6,"qualification":"CANDIDATE_NUMERICAL_CONTROL_PHYSICAL_HOLD"}
+ f='"alpha.water.*" {MULESCorr yes; nLimiterIter 8; norm none; log 2; tolerance 1e-10; relTol 0;}'
+ log="Normalisation factor = 1\nsmoothSolver: Solving for alpha.water, Initial residual = 1e-4, Final residual = 1e-11, No Iterations 2"
+ mesh="Min volume = 1e-8."
+ assert raw_alpha_gate(log,mesh,f,1e-5,d)["rawBalanceGate"]
+ assert not raw_alpha_gate(log.replace("factor = 1","factor = 1e-12"),mesh,f,1e-5,d)["rawBalanceGate"]
+ assert not raw_alpha_gate(log.replace("Iterations 2","Iterations 1000"),mesh,f,1e-5,d)["rawBalanceGate"]
+ assert not raw_alpha_gate(log,mesh,f.replace("nLimiterIter 8","nLimiterIter 3"),1e-5,d)["rawBalanceGate"]
+ assert not raw_alpha_gate(log.replace("1e-11","1e-8"),mesh,f,1e-5,d)["rawBalanceGate"]
+ assert not raw_alpha_gate(log,"",f,1e-5,d)["rawBalanceGate"]
+ print("ten negative-control and raw-balance classifier falsifiers passed")
  raise SystemExit
 def analyse(case):
  ref=json.loads((case/"venturiBenchmark.json").read_text())
@@ -23,6 +35,12 @@ def analyse(case):
  unresolved=sum(not math.isfinite(float(v)) or float(v)>1e-6 for _,v,_ in solves)
  alpha_audit={"method":alpha_mode,"linearSolves":len(solves),"iterationCapHits":cap,"unresolvedResidualsAbove1e6":unresolved,"worstFinalResidual":max((float(v) for _,v,_ in solves if math.isfinite(float(v))),default=None),"actualMulesCorrectionCount":len(re.findall(r"MULES: (?:Correcting|Solving for) alpha\.water",log_text))}
  alpha_audit["status"]=("HOLD_ALPHA_LINEAR_SOLVER_NONCONVERGENCE" if unresolved or cap or not solves else "WITHIN_LINEAR_RESIDUAL_SCREEN") if alpha_mode=="IMPLICIT_CORRECTED" else ("EXPLICIT_MULES_BOUND_CHECK_ONLY" if alpha_audit["actualMulesCorrectionCount"] else "HOLD_EXPLICIT_MULES_EVIDENCE_MISSING")
+ if ref.get("alphaNumericalMode")=="RAW_L1_LIMITER8":
+  msh=case/"log.checkMesh";fd=case/"system/fvSolution"
+  alpha_audit.update(raw_alpha_gate(log_text,msh.read_text() if msh.exists() else "",fd.read_text() if fd.exists() else "",ref["maxDtS"],ref.get("alphaNumericalControls")))
+  alpha_audit["method"]="RAW_L1_LIMITER8"
+ elif ref.get("alphaNumericalMode") not in (None,"SCALED_DEFAULT"):
+  alpha_audit["status"]="HOLD_UNKNOWN_ALPHA_NUMERICAL_METHOD"
  domain_min=[float(x) for x in re.findall(r"Min\(alpha\.water\)\s*=\s*([+\-0-9.eE]+)",log_text)]
  domain_max=[float(x) for x in re.findall(r"Max\(alpha\.water\)\s*=\s*([+\-0-9.eE]+)",log_text)]
  times=[float(v) for v in re.findall(r"(?m)^Time = ([+\-0-9.eE]+)\s*$",log_text)]

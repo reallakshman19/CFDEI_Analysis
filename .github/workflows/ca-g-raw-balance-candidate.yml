@@ -1,0 +1,91 @@
+name: CA-G full raw balance limiter8 candidate
+on:
+  push:
+    branches: [dot/ca-g-raw-balance-candidate-20261230]
+jobs:
+  actual-venturi:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        case: [bubbly_coarse, bubbly_coarse_time, bubbly_fine, bubbly_long, reentrant_coarse, reentrant_fine, liquid_control]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: CA_G_VENTURI_MODE=RAW_L1_LIMITER8 CA_G_VENTURI_OUTPUT="$PWD/ca-g-venturi" npm test -- apps/studio-web/tests/caGVenturiCavitation.test.ts
+      - name: Actual three-dimensional finite-volume phase-change solve
+        run: |
+          image=opencfd/openfoam-default@sha256:1cf4efd92bfc8d5429bb924e7992e6fe481cdd7ee5974dd49ec36313cdb6cfc1
+          docker pull "$image"
+          docker run --rm --network none --user "$(id -u):$(id -g)" --entrypoint /bin/bash -v "$PWD/ca-g-venturi/${{matrix.case}}:/cases:rw" -w /cases "$image" -c '
+            set +e
+            source /usr/lib/openfoam/openfoam2512/etc/bashrc
+            set -e
+            echo "$WM_PROJECT_VERSION" > solver-version.txt
+            blockMesh > log.blockMesh 2>&1
+            checkMesh -allTopology -allGeometry > log.checkMesh 2>&1
+            grep -F "Mesh OK" log.checkMesh
+            timeout 2400s interPhaseChangeFoam > log.interPhaseChangeFoam 2>&1
+            grep -x "End" log.interPhaseChangeFoam
+          '
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ca-g-venturi-${{matrix.case}}
+          path: |
+            ca-g-venturi/${{matrix.case}}/venturiBenchmark.json
+            ca-g-venturi/${{matrix.case}}/postProcessing
+            ca-g-venturi/${{matrix.case}}/log.*
+            ca-g-venturi/${{matrix.case}}/solver-version.txt
+            ca-g-venturi/${{matrix.case}}/system
+            ca-g-venturi/${{matrix.case}}/constant/transportProperties
+            ca-g-venturi/${{matrix.case}}/0
+  compare:
+    needs: actual-venturi
+    if: always()
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: ca-g-venturi-*
+          path: ca-g-venturi
+      - run: |
+          python3 -m venv "$RUNNER_TEMP/cag"
+          "$RUNNER_TEMP/cag/bin/pip" install numpy==2.2.6
+          # The uploaded directory names retain case identity.
+          for d in ca-g-venturi/ca-g-venturi-*; do mv "$d" "ca-g-venturi/${d##*ca-g-venturi-}"; done
+          "$RUNNER_TEMP/cag/bin/python" scripts/verify_ca_g_venturi.py --self-test
+          "$RUNNER_TEMP/cag/bin/python" scripts/verify_ca_g_venturi.py ca-g-venturi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ca-g-venturi-comparison
+          path: ca-g-venturi/venturi-comparison.json
+  browser-export:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck:src && npm run build && npm run check:dist
+      - run: npm install --no-save --package-lock=false playwright@1.51.1 && npx playwright install --with-deps chromium
+      - run: |
+          npm --workspace=@g3d/studio-web run preview -- --host 127.0.0.1 --port 4188 > preview.log 2>&1 &
+          for i in $(seq 1 60); do curl -sf http://127.0.0.1:4188/ >/dev/null && break; sleep 1; done
+          PIPE_STRESS_BROWSER_URL=http://127.0.0.1:4188/ node scripts/ca-g-venturi-browser.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ca-g-venturi-browser
+          path: |
+            ca-g-browser
+            preview.log
