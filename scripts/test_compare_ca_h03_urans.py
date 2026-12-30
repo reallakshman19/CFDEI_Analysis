@@ -1,16 +1,20 @@
 """Synthetic contract falsifiers only, not actual engineering benchmark results."""
-import hashlib, json, math, tempfile, unittest, zipfile
+import hashlib, json, math, tempfile, unittest, zipfile, subprocess, sys
 from pathlib import Path
 from compare_ca_h03_urans import compare, EXPECTED, shear_probes
 
 class TestH03(unittest.TestCase):
-    def fixture(self,p,tag, *, mismatch=False, torn=False, bad_receipt=False, wrong_source=False, flux_bad=False, invalid_gate=False):
+    def fixture(self,p,tag, *, mismatch=False, torn=False, bad_receipt=False, wrong_source=False, flux_bad=False, invalid_gate=False, hidden_courant=False, missing_residual=False, divergent_k=False):
         tier, dt=EXPECTED[tag]
         mesh=b'fake-wall' if tag=='wall1' else b'fake-guard'
         q=.002948
         rho=998.3
         dynamic=(q/(math.pi*(.05/3)**2/4))**2/2
         k={'wall1':1.02,'guard10':1.0,'guard10_time':.99}[tag]
+        if divergent_k: k *= 3
+        log = f"Courant Number mean: 0.1 max: {1.2 if invalid_gate or hidden_courant else .5}\n" + "".join(
+            f"Solver: Solving for {name}, Initial residual = 0.001, Final residual = 1e-8, No Iterations 8\n"
+            for name in ("p","Ux","Uy","Uz","k","omega") if not (missing_residual and name=="omega")) + "End\n"
         control=dict(tier=tier,dtS=dt,endTimeS=.6,sampleIntervalS=.002,cells=100 if tag=='wall1' else 120,
             radialCells=8 if tag=='wall1' else 10,Qm3s=.003 if wrong_source else q,rhoKgM3=rho,
             nuM2s=1e-6,sourceDoi='10.1016/j.ijmultiphaseflow.2018.04.019',entranceDiameters=40,outletXM=1.5,
@@ -20,7 +24,7 @@ class TestH03(unittest.TestCase):
                  stationarityGate=True,fluxGate=True,CourantGate=not invalid_gate,linearResidualGate=True)
         with zipfile.ZipFile(p,'w') as z:
             for n,data in {'uransControl.json':json.dumps(control),'h03-urans-result.json':json.dumps(rec),'transient-status.txt':'EXECUTED',
-                'log.pimpleFoam':'End\n','log.checkMesh':f"cells: {control['cells']}\nMesh OK\n",'system/blockMeshDict':mesh}.items():z.writestr(n,data)
+                'log.pimpleFoam':log,'log.checkMesh':f"cells: {control['cells']}\nMesh OK\n",'system/blockMeshDict':mesh}.items():z.writestr(n,data)
             for group,file,values in [('P1','surfaceFieldValue.dat',[dynamic*k]),('P2','surfaceFieldValue.dat',[0]),
                 ('Throat','surfaceFieldValue.dat',[-20]),('InletFlux','surfaceFieldValue.dat',[-q]),
                 ('OutletFlux','surfaceFieldValue.dat',[q*1.01 if flux_bad else q]),('wallTaps','p',[dynamic*k,0]),
@@ -67,6 +71,30 @@ class TestH03(unittest.TestCase):
     def test_flow_gate(self):
         self.assertFalse(self.run_variants(flux_bad=True)['allRunNumericalGates'])
     def test_courant_gate(self):
-        self.assertFalse(self.run_variants(invalid_gate=True)['allRunNumericalGates'])
+        r=self.run_variants(invalid_gate=True)
+        self.assertFalse(r['allRunNumericalGates'])
+        self.assertEqual(r['status'],'HOLD_WITHIN_RUN_NUMERICAL_GATES')
+    def test_false_receipt_gate(self):
+        r=self.run_variants(hidden_courant=True)
+        self.assertFalse(r['runs']['guard10_time']['receiptGateAgreement'])
+        self.assertFalse(r['allRunNumericalGates'])
+    def test_missing_residual(self):
+        r=self.run_variants(missing_residual=True)
+        self.assertFalse(r['runs']['guard10_time']['independentlyRecomputedGates']['linearResidualGate'])
+        self.assertFalse(r['allRunNumericalGates'])
+    def test_stationary_but_different(self):
+        r=self.run_variants(divergent_k=True)
+        self.assertTrue(r['allRunNumericalGates'])
+        self.assertEqual(r['crossRunConvergence'],'NOT_ESTABLISHED_PAIRWISE_SENSITIVITY_ONLY')
+        self.assertEqual(r['physicalQualification'],'HOLD')
+        self.assertGreater(r['comparisons']['time_step_same_mesh']['KplaneMean']['absolutePctOfSecond'],50)
+    def test_cli_bad_courant(self):
+        with tempfile.TemporaryDirectory() as d:
+            paths=[]
+            for tag in EXPECTED:
+                p=Path(d)/(tag+".zip");self.fixture(p,tag,invalid_gate=tag=="guard10_time");paths.append(str(p))
+            proc=subprocess.run([sys.executable,str(Path(__file__).with_name("compare_ca_h03_urans.py")),*paths],capture_output=True,text=True)
+            self.assertEqual(proc.returncode,1)
+            self.assertEqual(json.loads(proc.stdout)["status"],"HOLD_WITHIN_RUN_NUMERICAL_GATES")
 
 if __name__=='__main__':unittest.main()

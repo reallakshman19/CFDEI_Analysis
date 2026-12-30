@@ -67,6 +67,23 @@ def shear_probes(shear, start, rho):
                 wallShearOppositeStraightReferenceFraction=opposite,
                 wallShearStraightReferenceSign=sign)
 
+def log_gates(log):
+    """Recompute the pinned solver-log gates; missing values are not a pass."""
+    number = r"[-+\d.eE]+"
+    courant = [float(x) for x in re.findall(r"Courant Number mean:\s*" + number + r"\s+max:\s*(" + number + ")", log)]
+    fields = ("p", "Ux", "Uy", "Uz", "k", "omega")
+    maxima = {}
+    for name in fields:
+        values = [float(x) for x in re.findall(r"Solving for " + name + r", Initial residual = " + number + r", Final residual = (" + number + ")", log)]
+        if values:
+            require(all(math.isfinite(v) and v >= 0 for v in values), "invalid final residual")
+            maxima[name] = max(values[-20:])
+    require(all(math.isfinite(v) and v >= 0 for v in courant), "invalid Courant trace")
+    return dict(maxCourant=max(courant) if courant else None,
+                last20FinalResidualMaximum=maxima,
+                CourantGate=bool(courant) and max(courant) <= .8,
+                linearResidualGate=all(name in maxima and maxima[name] <= (1e-7 if name == "p" else 1e-6) for name in fields))
+
 def review_run(tag, path):
     a = Archive(path)
     try:
@@ -76,7 +93,9 @@ def review_run(tag, path):
         require(r["tier"] == tier and r["dtS"] == dt and r["endTimeS"] == .6 and r["sampleIntervalS"] == .002, "wrong run identity: " + tag)
         require(r["Qm3s"] == .002948 and r["rhoKgM3"] == 998.3 and r["sourceDoi"] == "10.1016/j.ijmultiphaseflow.2018.04.019", "wrong pinned physical source")
         require(a.read("transient-status.txt").decode().strip() == "EXECUTED", "transient incomplete")
-        require(re.search(r"(?m)^End\s*$", a.read("log.pimpleFoam").decode()), "missing actual solver End")
+        log = a.read("log.pimpleFoam").decode()
+        require(re.search(r"(?m)^End\s*$", log), "missing actual solver End")
+        raw_log = log_gates(log)
         mesh = a.read("log.checkMesh").decode()
         require("Mesh OK" in mesh, "mesh not checked")
         require(int(re.search(r"(?m)^\s*cells:\s+(\d+)\s*$", mesh)[1]) == r["cells"], "mesh count mismatch")
@@ -106,11 +125,15 @@ def review_run(tag, path):
             require(math.isclose(block["KplaneMean"],reported["KplaneMean"],rel_tol=1e-10,abs_tol=1e-12), "raw/receipt K disagreement")
         stationarity = max(100*abs(x["KplaneMean"]-y["KplaneMean"])/max(abs(y["KplaneMean"]),1e-12) for x,y in zip(blocks,blocks[1:]))
         flow = max(max(x["maxQErrorPct"],x["maxFluxResidualPct"]) for x in blocks)
-        independent = stationarity <= 2 and flow <= .5
+        independent = dict(stationarityGate=stationarity <= 2, fluxGate=flow <= .5,
+                           CourantGate=raw_log["CourantGate"], linearResidualGate=raw_log["linearResidualGate"])
+        reported = {k:receipt[k] for k in GATES}
+        agree = all(reported[k] is independent[k] for k in GATES)
         return dict(tag=tag, archiveSha256=hashlib.sha256(Path(path).read_bytes()).hexdigest(), control=r,
                     blocks=blocks, KstationarityPct=stationarity, flowGatePct=flow,
-                    independentlyReplayed=True, receiptGates={k:receipt[k] for k in GATES},
-                    numericalGates=independent and all(receipt[k] is True for k in GATES))
+                    archiveComplete=True, independentlyReplayed=True, receiptGates=reported,
+                    independentlyRecomputedGates=independent, rawSolverLogGates=raw_log,
+                    receiptGateAgreement=agree, numericalGates=agree and all(independent.values()))
     finally:
         a.z.close()
 
@@ -138,10 +161,13 @@ def compare(paths):
         differences[label]["zoneYPlusSignedDelta"] = [b-a for a,b in zip(x["yPlusMean"], y["yPlusMean"],strict=True)]
         differences[label]["zoneWallShearPaSignedDelta"] = [b-a for a,b in zip(x["shearPaMean"], y["shearPaMean"],strict=True)]
         differences[label]["wallPointAxialXPaSignedDelta"] = [b-a for a,b in zip(x["wallShearAxialXPaMean"], y["wallShearAxialXPaMean"],strict=True)]
-    return {"status":"NUMERICAL_REVIEW_PHYSICAL_HOLD" if time is not None else "PARTIAL_NUMERICAL_REVIEW_PHYSICAL_HOLD",
+    gates_pass = all(r["numericalGates"] for r in runs.values())
+    status = "PARTIAL_NUMERICAL_REVIEW_PHYSICAL_HOLD" if time is None else ("NUMERICAL_REVIEW_PHYSICAL_HOLD" if gates_pass else "HOLD_WITHIN_RUN_NUMERICAL_GATES")
+    return {"status":status, "archiveCompleteness": "COMPLETE" if time is not None else "PARTIAL",
+            "crossRunConvergence":"NOT_ESTABLISHED_PAIRWISE_SENSITIVITY_ONLY", "physicalQualification":"HOLD",
             "runs":runs,"comparisons":differences,"timeStepComparisonAvailable": time is not None,
-            "allRunNumericalGates": time is not None and all(r["numericalGates"] for r in runs.values()),
-            "availableRunNumericalGates": all(r["numericalGates"] for r in runs.values()),
+            "allRunNumericalGates": time is not None and gates_pass,
+            "availableRunNumericalGates": gates_pass,
             "wallSampling":"Six point probes; raw signed X (downstream-positive coordinate), relative direction versus straight reference only; no assertion of wall-area reversal.",
             "interpretation":"Sensitivity, not a mesh convergence order or measured liquid-only K validation. Wall/radial resolution varies together; time-step comparison requires identical initial field and mesh."}
 
@@ -157,4 +183,5 @@ if __name__ == "__main__":
     out=json.dumps(result,indent=2,allow_nan=False)
     if a.output: a.output.write_text(out+"\n")
     print(out)
+    # Exit 0 means all available three run gates passed, never cross-run or physical convergence.
     if result["status"].startswith(("HOLD_", "PARTIAL_")):raise SystemExit(1)
