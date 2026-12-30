@@ -1,3 +1,4 @@
+import {MultiphaseBenchmarkReceiptPanel} from "./MultiphaseBenchmarkReceiptPanel";
 import {VenturiCavitationFields,VENTURI_EXAMPLE} from "./VenturiCavitationFields";
 import {StratifiedSlugControlFields,WASP_SLUG_EXAMPLE} from "./StratifiedSlugControlFields";
 import {VofPlugControlFields,VOF_PLUG_EXAMPLE} from "./VofPlugControlFields";
@@ -294,6 +295,7 @@ export function OpenFoamDaemonModal({
                   <option value="internal_pipe_bend">Internal 90° Pipe Bend (FIT / Slug)</option>
                   <option value="internal_deadleg_tee">Internal Closed Dead-Leg Tee (FIP)</option>
                 </select></label>
+              {(domainMode==="cavitation_venturi"||domainMode==="stratified_slug_control")&&<MultiphaseBenchmarkReceiptPanel/>}
               {domainMode==="cavitation_venturi"&&<VenturiCavitationFields value={venturi} onChange={v=>{setVenturi(v);setInletUx((v.regime==="reentrant"?13.5:13.7)*(.01667/.05)**2);}}/>}
               {domainMode==="stratified_slug_control"&&<StratifiedSlugControlFields value={slug} onChange={setSlug}/>}
               {domainMode==="vof_plug_control"&&<><VofPlugControlFields value={vof} onChange={setVof}/><p className="text-amber-300 col-span-2">Export-only control: initialization requires setFields before interFoam (included in Allrun). Live daemon path held until separately qualified.</p></>}

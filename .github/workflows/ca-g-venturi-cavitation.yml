@@ -30,7 +30,7 @@ jobs:
             blockMesh > log.blockMesh 2>&1
             checkMesh -allTopology -allGeometry > log.checkMesh 2>&1
             grep -F "Mesh OK" log.checkMesh
-            interPhaseChangeFoam > log.interPhaseChangeFoam 2>&1
+            timeout 2400s interPhaseChangeFoam > log.interPhaseChangeFoam 2>&1
             grep -x "End" log.interPhaseChangeFoam
           '
       - uses: actions/upload-artifact@v4
@@ -47,6 +47,7 @@ jobs:
             ca-g-venturi/${{matrix.case}}/0
   compare:
     needs: actual-venturi
+    if: always()
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -62,6 +63,7 @@ jobs:
           "$RUNNER_TEMP/cag/bin/python" scripts/verify_ca_g_venturi.py --self-test
           "$RUNNER_TEMP/cag/bin/python" scripts/verify_ca_g_venturi.py ca-g-venturi
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: ca-g-venturi-comparison
           path: ca-g-venturi/venturi-comparison.json

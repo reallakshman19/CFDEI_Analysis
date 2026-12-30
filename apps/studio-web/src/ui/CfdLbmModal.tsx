@@ -1,3 +1,4 @@
+import {MultiphaseBenchmarkReceiptPanel} from "./MultiphaseBenchmarkReceiptPanel";
 import {VenturiCavitationFields,VENTURI_EXAMPLE,VENTURI_SPEC} from "./VenturiCavitationFields";
 import {StratifiedSlugControlFields,WASP_SLUG_EXAMPLE,WASP_SLUG_SETTINGS} from "./StratifiedSlugControlFields";
 import {VofPlugControlFields,VOF_PLUG_EXAMPLE} from "./VofPlugControlFields";
@@ -284,6 +285,7 @@ export function CfdLbmModal({ open, caseName, seedFoamSpec, cfdExporter, lbmSolv
                     <option value="internal_deadleg_tee">Internal Closed Dead-Leg Tee (FIP)</option>
                   </select></label>
                 <div className="grid grid-cols-2 gap-2">
+                  {(foamSpec.domainMode==="cavitation_venturi"||foamSpec.domainMode==="stratified_slug_control")&&<MultiphaseBenchmarkReceiptPanel/>}
                   {foamSpec.domainMode==="cavitation_venturi"&&<VenturiCavitationFields value={foamSpec.cavitationVenturi??VENTURI_EXAMPLE} onChange={v=>setFoamSpec({...foamSpec,cavitationVenturi:v,inletVelocityMs:[(v.regime==="reentrant"?13.5:13.7)*(.01667/.05)**2,0,0]})}/>}
                   {foamSpec.domainMode==="stratified_slug_control"&&<StratifiedSlugControlFields value={foamSpec.stratifiedSlugControl??WASP_SLUG_EXAMPLE} onChange={v=>setFoamSpec({...foamSpec,stratifiedSlugControl:v,inletVelocityMs:[v.superficialLiquidMs+v.superficialGasMs,0,0]})}/>}
                   {foamSpec.domainMode==="vof_plug_control"&&<VofPlugControlFields value={foamSpec.vofPlugControl??VOF_PLUG_EXAMPLE} onChange={v=>setFoamSpec({...foamSpec,vofPlugControl:v})}/>}
