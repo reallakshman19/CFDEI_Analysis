@@ -43,7 +43,7 @@ for tag in ["2","1","0p5"]:
   deck+=["*STEP,INC=10000","*DYNAMIC,DIRECT,ALPHA=0",line([dt,(len(loads)-1)*dt]),"*CLOAD,AMPLITUDE=FORCE"]+[line([i,1,v]) for i,v in weights.items()]
   deck+=["*NODE FILE,FREQUENCY=1","U","*EL FILE,FREQUENCY=1","S","*END STEP"]
   (case/"case.inp").write_text("\n".join(deck)+"\n")
-  with (case/"ccx.log").open("w") as log:cp=subprocess.run(["ccx","-i","case"],cwd=case,stdout=log,stderr=subprocess.STDOUT,timeout=480)
+  with (case/"ccx.log").open("w") as log:cp=subprocess.run(["ccx","-i","case"],cwd=case,stdout=log,stderr=subprocess.STDOUT,timeout=1200 if tag=="0p5" and sub==2 else 480)
   if cp.returncode!=0 or "*ERROR" in (case/"ccx.log").read_text():raise RuntimeError(f"Independent solid dynamic failed: {tag}/{sub}")
   hist=parse_frd(case/"case.frd",gs);hist[0.]=[0,0]
   matched=[];native=[];ccx=[]

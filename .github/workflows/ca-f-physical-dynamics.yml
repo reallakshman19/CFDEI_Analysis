@@ -112,13 +112,29 @@ jobs:
           path: ca-f-wet
   dynamic-fillet-native:
     runs-on: ubuntu-24.04
-    timeout-minutes: 35
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - run: python3 scripts/prepare_ca_weld_fillet.py ca-f-weld
       - name: Actual native solid transient on explicit double fillet
         run: CA_F_WELD_OUTPUT="$PWD/ca-f-weld" cargo +stable test --release --locked --manifest-path crates/fea-kernel-rs/Cargo.toml native_dynamic_fillet -- --ignored --nocapture
+      - run: python3 scripts/prepare_ca_f_solid_browser.py ca-f-weld
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ca-f-weld-native-and-setup
+          path: ca-f-weld
+
+  dynamic-fillet-calculix:
+    needs: [dynamic-fillet-native]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: ca-f-weld-native-and-setup
+          path: ca-f-weld
       - name: Actual independent CalculiX dynamic signed gauge histories
         run: |
           sudo apt-get update -qq
@@ -127,7 +143,6 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/ca-f-weld"
           "$RUNNER_TEMP/ca-f-weld/bin/pip" install numpy==2.2.6
           OPENBLAS_NUM_THREADS=1 "$RUNNER_TEMP/ca-f-weld/bin/python" scripts/verify_ca_f_dynamic_fillet.py ca-f-weld
-      - run: python3 scripts/prepare_ca_f_solid_browser.py ca-f-weld
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -156,7 +171,7 @@ jobs:
           cache: npm
       - uses: actions/download-artifact@v4
         with:
-          name: ca-f-weld-dynamic-qualification
+          name: ca-f-weld-native-and-setup
           path: ca-f-weld
       - run: cargo install wasm-pack --version 0.13.1 --locked
       - name: Fresh exact isolated WASM
