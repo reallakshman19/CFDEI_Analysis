@@ -165,6 +165,8 @@ jobs:
           wasm-pack build crates/fea-kernel-rs --release --target web --out-dir "$PWD/ca-f-runtime" -- --features wasm
           cp ca-f-runtime/fea_kernel_rs* packages/solver-fea/src/wasm-shell-candidate/
           npm ci
+          CA_F_WET_OUTPUT="$PWD/ca-f-wet-candidate" npm test -- apps/studio-web/tests/caFWetStraightPipe.test.ts
+          node scripts/ca-f-objective-modal-wasm.mjs ca-f-wet-candidate ca-f-runtime
           npm run build && npm run check:dist
           npm install --no-save --package-lock=false playwright@1.51.1
           npx playwright install --with-deps chromium
@@ -179,6 +181,7 @@ jobs:
           name: ca-f-solid-transient-browser
           path: |
             ca-f-solid-browser-evidence
+            ca-f-wet-candidate/objective-modal-comparison.json
             preview.log
       - uses: actions/upload-artifact@v4
         if: always()

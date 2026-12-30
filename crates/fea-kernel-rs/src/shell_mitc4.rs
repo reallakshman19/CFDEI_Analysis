@@ -222,6 +222,13 @@ pub fn compute_mitc4_element_km(
     nu: f64,
     rho: f64,
 ) -> Result<([[f64; 24]; 24], [[f64; 24]; 24], f64, [f64; 3]), String> {
+    compute_mitc4_element_km_impl(p,t,e_mod,nu,rho,false)
+}
+/// Candidate objective drilling stabilization; existing default remains untouched.
+pub fn compute_mitc4_element_km_objective(p:&[[f64;3];4],t:f64,e_mod:f64,nu:f64,rho:f64)->Result<([[f64;24];24],[[f64;24];24],f64,[f64;3]),String>{
+    compute_mitc4_element_km_impl(p,t,e_mod,nu,rho,true)
+}
+fn compute_mitc4_element_km_impl(p:&[[f64;3];4],t:f64,e_mod:f64,nu:f64,rho:f64,objective_drill:bool)->Result<([[f64;24];24],[[f64;24];24],f64,[f64;3]),String>{
     let (r3, xy) = quad_local_frame(p)?;
     let d_coeff = e_mod / (1.0 - nu * nu);
     let dm = [
@@ -323,6 +330,14 @@ pub fn compute_mitc4_element_km(
                 }
             }
 
+            if objective_drill {
+                // theta_z minus membrane spin, so rigid-body rotation has zero
+                // artificial energy. Same numerical coefficient, no fit to a reference.
+                let mut bd=[0.;24];
+                for a in 0..4{let off=a*6;bd[off]=0.5*dny[a];bd[off+1]=-0.5*dnx[a];bd[off+5]=n[a];}
+                let scale=1e-4*e_mod*t*det_j;
+                for i in 0..24{for j in i..24{let v=scale*bd[i]*bd[j];k_loc[i][j]+=v;if i!=j{k_loc[j][i]+=v;}}}
+            }
             let mt = rho * t * det_j;
             let mr = rho * t3_12 * det_j;
             let m_drill = mr * 0.05;
@@ -349,9 +364,9 @@ pub fn compute_mitc4_element_km(
         }
     }
 
-    let k_drill = 1e-4 * e_mod * t * elem_area;
-    for a in 0..4 {
-        k_loc[a * 6 + 5][a * 6 + 5] += k_drill;
+    if !objective_drill{
+        let k_drill = 1e-4 * e_mod * t * elem_area;
+        for a in 0..4 { k_loc[a * 6 + 5][a * 6 + 5] += k_drill; }
     }
 
     let rotate_24 = |mat: &[[f64; 24]; 24]| -> [[f64; 24]; 24] {
@@ -686,7 +701,9 @@ fn init_subspace(dof_count: usize, q: usize, fixed: &[bool]) -> Mat<f64> {
 /// Extracts lowest or mid-spectrum shifted vibration modes of a 3D MITC4 thin-shell mesh.
 /// When `shift_freq_hz > 0`, uses exact indefinite sparse LU (`faer::sp_lu`) on `(K - sigma*M)`
 /// and projects onto exact unshifted `(K, M)` with Rayleigh-Ritz residual verification!
-pub fn solve_shell_modal(cfg: &ShellModalConfig) -> Result<ShellModalOutput, String> {
+pub fn solve_shell_modal(cfg: &ShellModalConfig) -> Result<ShellModalOutput, String> {solve_shell_modal_impl(cfg,false)}
+pub fn solve_shell_modal_objective(cfg: &ShellModalConfig) -> Result<ShellModalOutput, String> {solve_shell_modal_impl(cfg,true)}
+fn solve_shell_modal_impl(cfg: &ShellModalConfig,objective_drill:bool) -> Result<ShellModalOutput, String> {
     if cfg.node_coords.len() % 3 != 0 || cfg.quad_conn.len() % 4 != 0 || cfg.quad_conn.is_empty() {
         return Err("Invalid shell mesh coordinates or quad connectivity.".into());
     }
@@ -717,7 +734,7 @@ pub fn solve_shell_modal(cfg: &ShellModalConfig) -> Result<ShellModalOutput, Str
                 p[k] = [cfg.node_coords[ni], cfg.node_coords[ni + 1], cfg.node_coords[ni + 2]];
             }
             let t = cfg.elem_thickness_m.as_ref().map(|v| v[q]).unwrap_or(cfg.thickness_m);
-            compute_mitc4_element_km(&p, t, cfg.youngs_modulus_pa, cfg.poissons_ratio, cfg.density_kg_m3)
+            compute_mitc4_element_km_impl(&p, t, cfg.youngs_modulus_pa, cfg.poissons_ratio, cfg.density_kg_m3,objective_drill)
         })
         .collect::<Result<Vec<_>, _>>()?;
 

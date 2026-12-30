@@ -54,6 +54,10 @@ mod weld_gauge_coupon_reference;
 mod weld_fillet_reference;
 #[cfg(test)]
 mod solid_transient_reference;
+#[cfg(test)]
+mod beam_modal_compliance_reference;
+#[cfg(test)]
+mod shell_drilling_reference;
 
 #[cfg(feature = "wasm-threads")]
 pub use wasm_bindgen_rayon::init_thread_pool;
@@ -62,13 +66,13 @@ pub use wasm_bindgen_rayon::init_thread_pool;
 mod wasm_api {
     use crate::acoustic_network::{solve_api618_speed_sweep, solve_branched_acoustic_network, synthesize_compressor_harmonics, AcousticNetworkConfig, Api618SpeedSweepConfig, CompressorCylinderConfig};
     use crate::aiv_3d_psd::{compute_iec60534_8_3_spectrum, run_tee_aiv_3d_psd_fatigue, Iec60534AcousticSpec, TeeAiv3dPsdConfig};
-    use crate::beam_pipe::{solve_pipe_beam_modal, PipeBeamModalConfig};
+    use crate::beam_pipe::{solve_pipe_beam_modal, solve_pipe_beam_modal_stable, PipeBeamModalConfig};
     use crate::contact_mpc::{run_bolted_flange_contact_submodel, run_pipe_shoe_liftoff_submodel, solve_contact_bolt_mpc, BoltedFlangeSubmodelConfig, ContactMpcSolveConfig, PipeShoeContactConfig};
     use crate::dynamics::{solve_modal_harmonic, HarmonicFrequencyPoint, ModalHarmonicConfig, ModalHarmonicOutput};
     use crate::fluid_1d::{solve_acoustic_pulsation_tmm, solve_water_hammer_moc, AcousticTmmConfig, WaterHammerMocConfig};
     use crate::modal_transient::{solve_modal_transient_newmark, ModalTransientConfig};
     use crate::psd::{solve_modal_psd_fatigue, ModalPsdFatigueConfig};
-    use crate::shell_mitc4::{extrapolate_weld_hotspot_stress, run_tee_pressure_submodel, solve_shell_modal, solve_shell_modal_band, solve_shell_static, HotspotExtrapConfig, ShellModalBandConfig, ShellModalConfig, ShellModalOutput, ShellStaticConfig};
+    use crate::shell_mitc4::{extrapolate_weld_hotspot_stress, run_tee_pressure_submodel, solve_shell_modal, solve_shell_modal_objective, solve_shell_modal_band, solve_shell_static, HotspotExtrapConfig, ShellModalBandConfig, ShellModalConfig, ShellModalOutput, ShellStaticConfig};
     use crate::tee_shell_mesh::{generate_conformal_pipe_tee_mesh, TeeShellMeshConfig};
     use crate::fatigue::{evaluate_thermowell_ptc193, evaluate_weld_fatigue, ThermowellConfig, WeldFatigueConfig};
     use crate::modal::{solve_modal, ModalConfig, ModalOutput};
@@ -395,6 +399,13 @@ mod wasm_api {
         let res = solve_pipe_beam_modal(&cfg).map_err(|e| JsValue::from_str(&e))?;
         serde_wasm_bindgen::to_value(&res).map_err(|e| JsValue::from_str(&e.to_string()))
     }
+    #[wasm_bindgen]
+    pub fn run_pipe_beam_modal_stable_wasm(config_js: JsValue) -> Result<JsValue, JsValue> {
+        let cfg: PipeBeamModalConfig = serde_wasm_bindgen::from_value(config_js).map_err(|e| JsValue::from_str(&e.to_string()))?;
+        let res=solve_pipe_beam_modal_stable(&cfg).map_err(|e|JsValue::from_str(&e))?;
+        serde_wasm_bindgen::to_value(&res).map_err(|e|JsValue::from_str(&e.to_string()))
+    }
+
 
     #[wasm_bindgen]
     pub fn run_modal_transient_wasm(config_js: JsValue) -> Result<JsValue, JsValue> {
@@ -437,6 +448,13 @@ mod wasm_api {
         let cfg: ShellModalConfig = serde_wasm_bindgen::from_value(config_js)
             .map_err(|e| JsValue::from_str(&format!("Invalid ShellModalConfig: {e}")))?;
         let inner = solve_shell_modal(&cfg).map_err(|e| JsValue::from_str(&e))?;
+        Ok(WasmShellModalHandle { inner })
+    }
+    #[wasm_bindgen]
+    pub fn run_shell_modal_objective_wasm(config_js: JsValue) -> Result<WasmShellModalHandle, JsValue> {
+        let cfg: ShellModalConfig = serde_wasm_bindgen::from_value(config_js)
+            .map_err(|e| JsValue::from_str(&format!("Invalid ShellModalConfig: {e}")))?;
+        let inner = solve_shell_modal_objective(&cfg).map_err(|e| JsValue::from_str(&e))?;
         Ok(WasmShellModalHandle { inner })
     }
 
