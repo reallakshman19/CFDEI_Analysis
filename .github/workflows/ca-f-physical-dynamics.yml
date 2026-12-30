@@ -1,0 +1,61 @@
+name: CA-F physical dynamics verification
+on:
+  pull_request:
+  workflow_dispatch:
+jobs:
+  source-time-refinement:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: CA_F_OUTPUT="$PWD/ca-f-evidence" npm test -- apps/studio-web/tests/caFHighBandwidthSource.test.ts
+      - name: Actual independent OpenFOAM integration at both time steps
+        run: |
+          image=opencfd/openfoam-default@sha256:1cf4efd92bfc8d5429bb924e7992e6fe481cdd7ee5974dd49ec36313cdb6cfc1
+          docker pull "$image"
+          for tag in coarse fine; do
+            docker run --rm --network none --user "$(id -u):$(id -g)" --entrypoint /bin/bash -v "$PWD/ca-f-evidence/$tag:/cases:rw" -w /cases/transient_bodyfit_rans "$image" -c '
+              set +e
+              source /usr/lib/openfoam/openfoam2512/etc/bashrc
+              set -e
+              echo "$WM_PROJECT_VERSION" > solver-version.txt
+              blockMesh > log.blockMesh 2>&1
+              checkMesh -allTopology -allGeometry > log.checkMesh 2>&1
+              grep -F "Mesh OK" log.checkMesh
+              pimpleFoam > log.pimpleFoam 2>&1
+              echo FLOW_EXECUTED > qualification-status.txt
+            '
+            python3 scripts/prepare_ca_surface_traction.py "ca-f-evidence/$tag" --total --single-history-case
+          done
+      - name: Independent common-time full-vector and signed load comparison
+        run: |
+          python3 -m venv "$RUNNER_TEMP/ca-f-numpy"
+          "$RUNNER_TEMP/ca-f-numpy/bin/pip" install numpy==2.2.6
+          "$RUNNER_TEMP/ca-f-numpy/bin/python" scripts/verify_ca_f_source.py ca-f-evidence
+      - name: Preserve raw fields in bounded archive parts
+        if: always()
+        run: |
+          mkdir -p ca-f-raw
+          for tag in coarse fine; do
+            (cd ca-f-evidence/$tag/transient_bodyfit_rans && tar -czf "../../../ca-f-raw/$tag.tar.gz" constant/polyMesh system/controlDict case-input.json physicalBoundaryForceSource.json postProcessing log.* solver-version.txt qualification-status.txt */force */moment)
+            split -b 20m "ca-f-raw/$tag.tar.gz" "ca-f-raw/$tag.part-"
+            rm "ca-f-raw/$tag.tar.gz"
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ca-f-source-qualification
+          path: |
+            ca-f-evidence/source-refinement.json
+            ca-f-evidence/fine-window.json
+            ca-f-evidence/*/transient_bodyfit_rans/surface-traction-history-comparison.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ca-f-source-raw
+          path: ca-f-raw
