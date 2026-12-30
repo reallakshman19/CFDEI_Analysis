@@ -326,26 +326,26 @@ export function CfdLbmModal({ open, caseName, seedFoamSpec, cfdExporter, lbmSolv
                     </>
                   )}
                   <label>FVM kinematic viscosity<input type="number" step="any" value={foamSpec.kinematicViscosityM2s} onChange={e=>setFoamSpec({...foamSpec,kinematicViscosityM2s:Number(e.target.value)})} className="w-full bg-slate-950 rounded p-1"/></label>
-                  <label>Maximum FVM iterations<input type="number" step="1" value={foamSpec.maxIterations??400} onChange={e=>setFoamSpec({...foamSpec,maxIterations:Number(e.target.value)})} className="w-full bg-slate-950 rounded p-1"/></label>
+                  <label>Maximum FVM iterations<input disabled={foamSpec.domainMode==="cavitation_venturi"} type="number" step="1" value={foamSpec.maxIterations??400} onChange={e=>setFoamSpec({...foamSpec,maxIterations:Number(e.target.value)})} className="w-full bg-slate-950 rounded p-1"/></label>
                   <label className="space-y-0.5"><span className="text-slate-400">Inlet Ux (m/s)</span>
                     <input disabled={foamSpec.domainMode==="cavitation_venturi"} type="number" step={1} value={foamSpec.inletVelocityMs[0]} onChange={(e) => setFoamSpec({ ...foamSpec, inletVelocityMs: [Number(e.target.value), 0, 0] })} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono" /></label>
                   <label className="space-y-0.5"><span className="text-slate-400">Density ρ (kg/m³)</span>
                     <input type="number" step={0.1} value={foamSpec.fluidDensityKgM3} onChange={(e) => setFoamSpec({ ...foamSpec, fluidDensityKgM3: Number(e.target.value) })} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono" /></label>
                   <label className="space-y-0.5"><span className="text-slate-400">Snappy Level</span>
-                    <select value={foamSpec.snappyRefinementLevel ?? 2} onChange={(e) => setFoamSpec({ ...foamSpec, snappyRefinementLevel: Number(e.target.value) as 1 | 2 | 3 })} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono">
+                    <select disabled={foamSpec.domainMode==="cavitation_venturi"} value={foamSpec.snappyRefinementLevel ?? 2} onChange={(e) => setFoamSpec({ ...foamSpec, snappyRefinementLevel: Number(e.target.value) as 1 | 2 | 3 })} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono">
                       <option value={1}>Level 1 (Fast)</option>
                       <option value={2}>Level 2 (Standard)</option>
                       <option value={3}>Level 3 (Fine)</option>
                     </select></label>
                   <label className="space-y-0.5"><span className="text-slate-400">Prism Layers</span>
-                    <input type="number" min={0} max={10} value={foamSpec.boundaryLayerCount ?? 3} onChange={(e) => setFoamSpec({ ...foamSpec, boundaryLayerCount: Number(e.target.value) })} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono" /></label>
+                    <input disabled={foamSpec.domainMode==="cavitation_venturi"} type="number" min={0} max={10} value={foamSpec.boundaryLayerCount ?? 3} onChange={(e) => setFoamSpec({ ...foamSpec, boundaryLayerCount: Number(e.target.value) })} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono" /></label>
                   <label className="space-y-0.5"><span className="text-slate-400">Feature Angle (°)</span>
-                    <input type="number" min={10} max={85} step={5} value={foamSpec.featureAngleDeg ?? 30} onChange={(e) => setFoamSpec({ ...foamSpec, featureAngleDeg: Number(e.target.value) })} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono" /></label>
+                    <input disabled={foamSpec.domainMode==="cavitation_venturi"} type="number" min={10} max={85} step={5} value={foamSpec.featureAngleDeg ?? 30} onChange={(e) => setFoamSpec({ ...foamSpec, featureAngleDeg: Number(e.target.value) })} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono" /></label>
                   <label className="space-y-0.5"><span className="text-slate-400">Prism Expansion</span>
-                    <input type="number" min={1.05} max={1.5} step={0.05} value={foamSpec.expansionRatio ?? 1.2} onChange={(e) => setFoamSpec({ ...foamSpec, expansionRatio: Number(e.target.value) })} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono" /></label>
+                    <input disabled={foamSpec.domainMode==="cavitation_venturi"} type="number" min={1.05} max={1.5} step={0.05} value={foamSpec.expansionRatio ?? 1.2} onChange={(e) => setFoamSpec({ ...foamSpec, expansionRatio: Number(e.target.value) })} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono" /></label>
                 </div>
                 <label className="flex items-center gap-2 text-[11px] text-slate-300">
-                  <input type="checkbox" checked={foamSpec.enableWakeRefinement !== false} onChange={(e) => setFoamSpec({ ...foamSpec, enableWakeRefinement: e.target.checked })} />
+                  <input disabled={foamSpec.domainMode==="cavitation_venturi"} type="checkbox" checked={foamSpec.enableWakeRefinement !== false} onChange={(e) => setFoamSpec({ ...foamSpec, enableWakeRefinement: e.target.checked })} />
                   Wake Box Refinement + Sharp Edge .eMesh
                 </label>
 

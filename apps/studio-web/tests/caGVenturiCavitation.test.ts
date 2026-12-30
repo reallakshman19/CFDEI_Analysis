@@ -10,6 +10,7 @@ it("exports actual 360-degree phase-change FVM and keeps independent source sepa
  const b=generateOpenFoamCaseBundle(spec);const f=(p:string)=>b.files.find(x=>x.path===p)!.content;
  expect(f("0/alpha.water")).toContain("internalField uniform 1");
  expect(f("constant/transportProperties")).toContain("phaseChangeTwoPhaseMixture SchnerrSauer");
+ for(const match of f("constant/transportProperties").matchAll(/\[(-?\d+(?: +-?\d+)+)\]/g))expect(match[1].split(/ +/)).toHaveLength(7);
  expect(f("system/controlDict")).toContain("type cuttingPlane");
  expect(f("system/blockMeshDict")).toContain("arc ");
  const receipt=JSON.parse(f("venturiBenchmark.json"));expect(receipt.status).toMatch(/^HOLD/);

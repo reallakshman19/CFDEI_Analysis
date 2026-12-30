@@ -61,8 +61,8 @@ export function venturiCavitationCase(s:OpenFoamCaseSpec):OpenFoamCaseBundle{
  field("nut","[0 2 -1 0 0 0 0]","0","inlet {type calculated; value uniform 0;} outlet {type calculated; value uniform 0;} walls {type nutkWallFunction; value uniform 0;}");
  file("constant/g","dimensions [0 1 -2 0 0 0 0]; value (0 0 0);","uniformDimensionedVectorField");
  file("constant/transportProperties",`phases (water vapour); phaseChangeTwoPhaseMixture SchnerrSauer; pSat [1 -1 -2 0 0 0 0] ${vapourPressurePa}; sigma [1 0 -2 0 0 0 0] 0.072;
- water {transportModel Newtonian; nu [0 2 -1 0 0 0 0] ${nu}; rho [1 -3 0 0 0 0] ${rho};}
- vapour {transportModel Newtonian; nu [0 2 -1 0 0 0 0] 0.00052; rho [1 -3 0 0 0 0] 0.0173;}
+ water {transportModel Newtonian; nu [0 2 -1 0 0 0 0] ${nu}; rho [1 -3 0 0 0 0 0] ${rho};}
+ vapour {transportModel Newtonian; nu [0 2 -1 0 0 0 0] 0.00052; rho [1 -3 0 0 0 0 0] 0.0173;}
  SchnerrSauerCoeffs {n 1.6e13; dNuc 2e-6; Cc 1; Cv 1;}`);
  for(const name of ["turbulenceProperties","momentumTransport"])file("constant/"+name,"simulationType RAS; RAS {RASModel kOmegaSST; model kOmegaSST; turbulence on; printCoeffs on;}");
  file("system/fvSchemes","ddtSchemes {default Euler;} gradSchemes {default Gauss linear;} divSchemes {default none; div(rhoPhi,U) Gauss linearUpwind grad(U); div(phi,alpha) Gauss vanLeer; div(phirb,alpha) Gauss linear; div(phi,k) Gauss upwind; div(phi,omega) Gauss upwind; div(rhoPhi,k) Gauss upwind; div(rhoPhi,omega) Gauss upwind; div(((rho*nuEff)*dev2(T(grad(U))))) Gauss linear;} laplacianSchemes {default Gauss linear corrected;} interpolationSchemes {default linear;} snGradSchemes {default corrected;} wallDist {method meshWave;}");
