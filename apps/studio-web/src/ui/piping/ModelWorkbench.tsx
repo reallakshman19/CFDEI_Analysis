@@ -59,7 +59,7 @@ export default function ModelWorkbench(p:Props) {
  const projectPart=line&&section(rows,line.nps,line.schedule);
  const choice=section(rows,nps,sch);
  const origin=span??parent;
- const freshness=stressState(p.doc.engineering);
+ const freshness=useMemo(()=>stressState(p.doc.engineering),[p.doc.engineering]);
  const review=useMemo(()=>tab==="Validate"?reviewNetworkForPipeStress(net):null,[net,tab]);
  const run=(fn:()=>void)=>{warn("");try{fn();}catch(e){warn(String(e));}};
  const focus=(kind:Hit["kind"],id:string)=>{pick({kind,id});setTree(false);show("3D Model");};
@@ -93,9 +93,12 @@ export default function ModelWorkbench(p:Props) {
    document.addEventListener("drop",drop,true);
    return ()=>document.removeEventListener("drop",drop,true);
  });
- const selectedIds=new Set(net.nodes.map(n=>n.id));
- const anchorCount=net.nodes.flatMap(n=>n.supports??[]).length;
- const lineLength=networkLength(net);
+ // Selection and tree filtering do not change the route or its restraint inventory.
+ const {selectedIds,anchorCount,lineLength}=useMemo(()=>({
+   selectedIds:new Set(net.nodes.map(n=>n.id)),
+   anchorCount:net.nodes.reduce((total,n)=>total+(n.supports?.length??0),0),
+   lineLength:networkLength(net)
+ }),[net]);
  return <>
   <header className="mf mf-top">
     <strong>CFDEI <span>/ PIPING</span></strong>
@@ -114,7 +117,7 @@ export default function ModelWorkbench(p:Props) {
   {!p.focused&&<aside className={"mf mf-panel"+(tab==="Analysis"||tab==="Results"?" mf-wide":"")} aria-label="Piping properties">
     <div className="mf-line"><span>REV {p.doc.engineering?.pipingRevision??0} · {lineLength.toFixed(3)} m</span>
       <button onClick={()=>{setTree(!tree);show("3D Model");}}>{tree?"Properties":"Tree"} ({net.nodes.length})</button></div>
-    {net.segments.length>=500&&<button title="Lightweight spans at half resolution" aria-pressed={lines} onClick={()=>simplify(!lines)}>Centerlines</button>}
+    {net.segments.length>=500&&<button title="Half-resolution spans, grid pauses during orbit" aria-pressed={lines} onClick={()=>simplify(!lines)}>Centerlines</button>}
     {error&&<p role="alert" className="mf-alert">{error}</p>}
     {["historical","unverified"].includes(freshness)&&<p className="mf-alert">Historical stress inputs · Review again</p>}
     {tree&&<ModelTree net={net} pick={focus}/>}
@@ -173,7 +176,7 @@ export default function ModelWorkbench(p:Props) {
         <form onSubmit={e=>{e.preventDefault();run(()=>add(start.id,xyz.map((_,i)=>i===axis?+length:0) as Vec3));}}>
           <div className="mf-grid three">{xyz.map((a,i)=><button key={a} type="button" aria-pressed={axis===i} onClick={()=>setAxis(i)}>{a}</button>)}</div>
           <label>Signed length · m<input type="number" step="any" placeholder="± distance" value={length} onChange={e=>setLength(e.target.value)}/></label>
-          {length&&<output className="mf-preview">End · {start.positionM.map((x,i)=>(x+(i===axis?+length:0)).toFixed(3)).join(" / ")} m</output>}
+          {length&&<output className="mf-preview">End · {start.positionM.map((x,i)=>+(x+(i===axis?+length:0)).toFixed(9)).join(" / ")} m</output>}
           <button type="submit" className="mf-primary">Add span ↵</button>
         </form>
         <details onToggle={e=>setConnect(e.currentTarget.open)}><summary>Connect existing ports</summary>

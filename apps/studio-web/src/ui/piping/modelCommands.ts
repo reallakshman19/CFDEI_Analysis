@@ -83,7 +83,7 @@ export function route(net:Net,from:string,d:Vec3,part:RouteSection,to?:string) {
   if(!to&&net.nodes.some(n=>n.id!==from&&n.positionM.every((x,i)=>Math.abs(x-start.positionM[i]-d[i])<0.0005)))
     throw Error("A port already exists here. Use Connect existing ports.");
   const result=to?connectExistingNodes(net,from,to,part):extrudePipeRun(net,{
-    ...part,fromNodeId:from,deltaM:d,endKind:"free",endLabel:"N-"+(net.nodes.length+1)
+    ...part,fromNodeId:from,preserveDimensions:true,deltaM:d,endKind:"free",endLabel:"N-"+(net.nodes.length+1)
   });
   const last=result.network.segments.find(s=>s.id===result.newSegmentId)!;
   const segments=result.network.segments.map(s=>s.id===last.id?{...s,sectionSource:part.sectionSource}:s);

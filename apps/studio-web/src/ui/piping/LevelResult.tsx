@@ -21,7 +21,7 @@ export function signed(s:PipeStressCaseResult["supportReactions"][number],onSupp
   return [...s.forceN,...s.momentNm].map(x=>onSupport?-x:x);
 }
 function BeamProbe({level:l,viewport,revision,selected,pick}:Omit<Props,"level">&{level:Beam}){
-  const [key,choose]=useState("SUS"),[onSupport,reverse]=useState(false),[scale,setScale]=useState(1);
+  const [key,choose]=useState(l.kind==="assembly"&&l.deck.occasionalForces?.some(f=>f.forceN.some(x=>x!==0))?"OCC":"SUS"),[onSupport,reverse]=useState(false),[scale,setScale]=useState(1);
   const [component,setComponent]=useState(1);
   const c=l.result.caseResults?.find(x=>x.caseId===key)??l.result.caseResults?.[0];
   const nodeId=(i:number)=>l.deck.reviewedSource?.nodeIds[i];
@@ -112,6 +112,11 @@ export function LevelResult(props:Props){
   },[l,viewport]);
   if(l.kind==="tee")return <><h3>Local shell · MPa</h3>
     <p>Header hoop {fmt(l.result.barlowHoopMpa)} · header hotspot {fmt(l.result.maxHeaderHotspotMpa)} · branch hotspot {fmt(l.result.maxBranchHotspotMpa)}</p>
+    <details><summary>Weld toe paths · {l.result.polarHotspots.length} stations</summary>
+      <p>Each row shows the 0.4t and 1.0t samples then the hotspot in MPa. The extrapolation retains a minimum of the 0.4t stress. H = header, B = branch.</p>
+      {l.result.polarHotspots.map(h=><p key={h.angleDeg}>{fmt(h.angleDeg)}° · H {fmt(h.header04tMpa)} / {fmt(h.header10tMpa)} → {fmt(h.headerHotspotMpa)}
+        <br/>B {fmt(h.branch04tMpa)} / {fmt(h.branch10tMpa)} → {fmt(h.branchHotspotMpa)}</p>)}
+    </details>
     <p>Maximum von Mises {fmt(l.result.maxVonMisesMpa)} MPa · displacement {fmt(l.result.maxDispMm)} mm. Local mesh shown undeformed. No residual trace returned.</p></>;
   if(l.kind==="channel")return <ChannelField frames={l.result}/>;
   if(l.kind==="acoustic"){

@@ -20,7 +20,6 @@ import type { EmpiricalHandoffSeed } from "./ui/empirical/useEmpiricalPersistenc
 import type { FeaDisplayControls } from "./ui/FeaLegendHud";
 import { connectExistingNodes, createBlankAivFivNetwork, extrudePipeRun } from "./ui/piping/aivFivNetworkOps";
 import { applyCanvasNodeMove, applyCanvasPipingDraw, applyCanvasQuickAction,canvasSourceProtected } from "./ui/piping/pipingCanvasActions";
-import { exportPipingUxmlDownload, importPipingDropFile } from "./ui/piping/pipingFileImporters";
 import type { SimulationActions } from "./ui/SimulateInspector";
 import type {EiPrototypeTool} from "./ui/piping/eiPrototypeControlCatalog";
 import type { StudioModalFlags } from "./ui/StudioEngineeringModals";
@@ -121,6 +120,9 @@ export function App({
   const defaultPipingNet = useMemo(() => buildEiDemoNetwork("flare_blowdown_aiv"), []);
   const blankModel = useMemo(emptyNetwork, [doc.id]);
   const pipingNet = doc.engineering?.pipingNetwork ?? (workbench?blankModel:defaultPipingNet);
+  const exportXml=()=>import("./ui/piping/pipingFileImporters")
+    .then(m=>setStatus(m.exportPipingUxmlDownload(pipingNet,pipingEngine)))
+    .catch(e=>setStatus("UXML export failed · "+String(e)));
   const setPipingNet = (next: PipingNetworkSpec, label = "Update EI Piping") => commitEngineeringPatch(doc, { pipingNetwork: next }, label);
   const [pipingSel, setPipingSel] = useState<PipingPickHit | null>(null);
   useEffect(() => { viewportRef.current?.setPipeStressOverlay(null, null); }, [pipingNet, doc.engineering?.pipeStressSpec, doc.engineering?.asmeMaterialId, doc.engineering?.designTempC]);
@@ -218,7 +220,7 @@ export function App({
         setActiveMesh(null);setActiveResult(null);setActiveModal(null);setActiveThermal(null);setLinearization(null);setActiveSlice(null);syncPins([]);viewportRef.current?.clearFeaResult();setSelectedHit(null);setSelectedNodeIds([]);setPipingSel(null);setEitProject(null);setWorkspace(loaded.doc.engineering?.pipingNetwork?"piping":"model");if(loaded.doc.activeCamera)viewportRef.current?.setCamera(loaded.doc.activeCamera);
         setStatus("Opened "+loaded.doc.name+(loaded.appliedSteps.length?" · "+loaded.appliedSteps.join("; "):"")+" · results require rerun");return;
       }
-      const pip = await importPipingDropFile(file, pipingEngine, onEnsureEngineeringPorts);
+      const pip = await (await import("./ui/piping/pipingFileImporters")).importPipingDropFile(file, pipingEngine, onEnsureEngineeringPorts);
       if (pip) {
         if (pip.eit) setEitProject(pip.eit);
         setPipingNet(pip.net, pip.commitLabel); setPipingSel(null); setWorkspace("piping");
@@ -382,7 +384,7 @@ export function App({
               dirty={dirty} commit={setPipingNet} pick={setPipingSel} draw={drawRoute} focused={canvasFocused}
               status={status} save={saveProject} open={()=>fileInputRef.current?.click()}
               exit={()=>{setModelFirst(false);setCanvasFocused(false);}} fit={fitPiping}
-              solve={()=>setModal("pipeStress",true)} exportXml={()=>setStatus(exportPipingUxmlDownload(pipingNet,pipingEngine))}
+              solve={()=>setModal("pipeStress",true)} exportXml={exportXml}
               transfer={(review,grade,tempC)=>{
                 const q=grade?{...pipingNet,lineClass:{nps:pipingNet.lineClass?.nps??"",schedule:pipingNet.lineClass?.schedule??"",grade,tempC}}:pipingNet;
                 const r=handoffEiNetworkToPipeStress(doc,q,review);setStatus(r.message);if(r.ok)setModal("pipeStress",true);
@@ -411,7 +413,7 @@ export function App({
                 const spec = buildInternalCfdSpecFromPiping({ network: pipingNet, node, segment: seg });
                 setCfdSeed(spec); setModal("openFoamDaemon", true); setStatus(`Prepared internal CFD "${spec.caseName}" (${spec.solver})`);
               }}
-              onExportUxml={() => setStatus(exportPipingUxmlDownload(pipingNet, pipingEngine))}
+              onExportUxml={exportXml}
             /></Suspense></aside></>)}
         </div>
       )}

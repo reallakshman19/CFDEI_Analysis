@@ -1,3 +1,5 @@
+import {applyThrust} from "./thrust";
+import {sourceRecords} from "./assemblySources";
 import {projectLoads} from "./lineLoads";
 import {cross3,minus,pipeFrame,plus,times,type InstalledLayout,type NonlinearPipeStressSpec as Deck,
   type PipingNetworkSpec as Net,type Vec3 as V} from "@g3d/core-contracts";
@@ -15,7 +17,7 @@ export function initial(net:Net):Record<string,string>{
  const values:Record<string,string>=Object.fromEntries(Object.entries(properties).map(([k,v])=>[k,String(v[1])]));
  for(const n of net.nodes)if(n.installed&&n.kind!=="elbow")
    offsets.forEach((_,i)=>values[n.id+":"+i]=i?"0":"");
- return {...values,load:"",basis:"",loaded:"",patches:"",ua:"0",ub:"0",...net.assemblyInputs};
+ return {...values,thrust:"off",gauge:"",grade:"",tempC:net.lineClass?.tempC?.toString()??"",load:"",basis:"",loaded:"",patches:"",ua:"0",ub:"0",...net.assemblyInputs};
 }
 export function section(e:Deck["elements"][number],rho:number){
  const D=e.outerDiameterMm/1000,d=D-2*e.wallThicknessMm/1000;
@@ -30,6 +32,10 @@ export function assembly(net:Net,l:InstalledLayout,v:Record<string,string>){
    if(!v[key]?.trim()||!Number.isFinite(Number(v[key])))throw Error("Supply "+key);
    return Number(v[key]);
  };
+ const sources=sourceRecords(net,l,v);
+ const mat="youngsModulusPa" in sources.material?sources.material:undefined;
+ if(mat)v={...v,young:String(mat.youngsModulusPa/1e9),nu:String(mat.poissonsRatio),metal:String(mat.metalDensityKgM3),
+    alpha:String(mat.thermalAlphaPerK*1e6),allowable:String(mat.allowableScPa/1e6)};
  const p=Object.fromEntries(Object.keys(properties).map(k=>[k,number(k)])) as Record<keyof typeof properties,number>;
  if([p.metal,p.young,p.allowable,p.rest,p.flexIn,p.flexOut,p.torsion,p.sifIn,p.sifOut].some(x=>x<=0)||
    Math.min(p.contents,p.lagging,p.friction)<0||p.nu<=-1||p.nu>=.5)throw Error("Check material, mass, bend and support properties.");
@@ -37,7 +43,7 @@ export function assembly(net:Net,l:InstalledLayout,v:Record<string,string>){
  const nodeIds:string[]=[],supportRecordIds:string[]=[],index=new Map<string,number>();
  const deck:Deck={name:net.name,nodesM:[],elements:[],supports:[],rigidBodies:[],
    reviewedSource:{networkId:net.id,nodeIds,supportRecordIds},youngsModulusPa:p.young*1e9,poissonsRatio:p.nu,
-   metalDensityKgM3:p.metal,thermalAlphaPerK:p.alpha*1e-6,allowableScPa:p.allowable*1e6,allowableShPa:p.allowable*1e6};
+   metalDensityKgM3:p.metal,thermalAlphaPerK:p.alpha*1e-6,allowableScPa:p.allowable*1e6,allowableShPa:mat?.allowableShPa??p.allowable*1e6};
  const add=(id:string,pos:V)=>{
    if(index.has(id))throw Error("Repeated port "+id);
    index.set(id,nodeIds.push(id)-1);return deck.nodesM.push(pos)-1;
@@ -71,7 +77,7 @@ export function assembly(net:Net,l:InstalledLayout,v:Record<string,string>){
    const links=(b.kind==="tee"?ports:ports.slice(1)).map((endNode,i)=>{
      const id=n.id+"::link"+(i+1);
      deck.rigidBodies!.push({id,startNode:hub,endNode,massKg:i===0?mass:0,cogM,
-       zeroThermalStrainReviewed:true,evidenceRef:ref+" / "+v.basis});
+       zeroThermalStrainReviewed:true,evidenceRef:ref+" / "+(v["source:"+n.id]?.trim()||v.basis)});
      return id;
    });
    bodies.push({...b,ref,links,massKg:mass,cogM});
@@ -95,7 +101,11 @@ export function assembly(net:Net,l:InstalledLayout,v:Record<string,string>){
         !records.some(r=>r.id===h.restId&&r.family==="REST")||!(h.stiffnessNmm>0)||!(g.gapMm!>=0))
        throw Error("Check host, gap and restraint pair at "+n.label);
      const {vertical,lateral}=pipeFrame(minus(span.b,span.a),h.up);
-     if(Math.hypot(...minus(vertical,[0,1,0]))>1e-8)throw Error("Rest requires global +Y at "+n.label);
+     if(s.family==="REST"&&Math.hypot(...minus(vertical,[0,1,0]))>1e-8){
+       if(p.friction!==0)throw Error("Only global +Y rests support friction. Review μ at "+n.label);
+       deck.supports.push({kind:"limit_stop",nodeIndex,direction:times(vertical,-1),posGapM:(s.gapMm??0)/1000,stiffnessNm:p.rest*1000});
+       continue;
+     }
      if(s.family==="REST")deck.supports.push({kind:"rest_y",nodeIndex,gapM:(s.gapMm??0)/1000,stiffnessNm:p.rest*1000,frictionMu:p.friction});
      else deck.supports.push({kind:"guide_gap",direction:lateral,nodeIndex,gapM:g.gapMm!/1000,stiffnessNm:h.stiffnessNmm*1000});
    }
@@ -122,6 +132,8 @@ export function assembly(net:Net,l:InstalledLayout,v:Record<string,string>){
      times(cross3(arc.normal,r),1-Math.cos(arc.sweepRad))),1/arc.sweepRad)):times(plus(a,b),.5);
    return {id:e.id,lengthM,centroidM,...section(e,p.metal)};
  });
- return {deck,bodies,members,transfer,inputs:v,scope:"Zero gauge pressure, rigid links with no thermal strain, bare terminal, no code qualification",
+ const thrust=applyThrust(net,l,deck,v);
+ return {deck,bodies,members,transfer,sources,thrust,inputs:v,
+   scope:(thrust?"OCC axial thrust only":"Zero gauge pressure")+", no pressure stress or Poisson strain, rigid links with no thermal strain, bare terminal, no code qualification",
    processPa:net.segments.map(s=>({id:s.id,pressure:s.operatingPressurePa}))};
 }

@@ -83,6 +83,8 @@ function MeshStudy({state,method,layout,engines,viewport,pick,selected,show,resu
        <option value="">Select dimensioned {method==="tee"?"tee":"elbow"}</option>
        {targets.map(t=><option value={t.node} key={t.node}>{state.pipingNetwork?.nodes.find(n=>n.id===t.node)?.label} · {t.node}</option>)}
      </select></label>}
+     {method==="tee"&&<button onClick={()=>{reset();refine("40,48,56");}}>Fine shell · 40 / 48 / 56</button>}
+     {method==="beam"&&<button onClick={()=>{reset();refine("2,4,8");}}>Fine beam · 2 / 4 / 8</button>}
      <label>Mesh levels<input aria-label="Mesh levels" value={grid} onChange={e=>{reset();refine(e.target.value);}}/></label>
      <div className="mf-grid">{params[method].map(k=><label key={k}>{settings[k][0]}
        <input type="number" step="any" value={fields[k]} onChange={e=>{reset();edit({...fields,[k]:e.target.value});}}/>
@@ -99,9 +101,9 @@ function MeshStudy({state,method,layout,engines,viewport,pick,selected,show,resu
      {comparisons(rows).length>0&&<details open>
        <summary>Convergence · review above 2%</summary>
        {comparisons(rows).map(r=><p key={r.grid+r.quantity} style={r.review?{color:"#ffbc6b"}:{}}>
-         {r.review?"Review · ":""}{r.grid} · {r.quantity} · {r.errorPct===null?"unavailable":r.errorPct.toFixed(3)+"%"}
+         {r.review?"Review · ":""}{r.grid} · {r.quantity} · {r.value?.toPrecision(6)??"unavailable"} vs {r.reference?.toPrecision(6)??"unavailable"} · {r.errorPct===null?"unavailable":r.errorPct.toFixed(3)+"%"}
        </p>)}
-       {method==="tee"&&<p>Pressure hoop checks the mean section only. Hotspot changes are mesh differences, with no independent local stress reference.</p>}
+       {method==="tee"&&<p>Hoop checks the mean section only. Paths compare exact shared angles and show all changes above 2% or the largest change. Hotspot changes are mesh differences, with no independent local stress reference.</p>}
      </details>}
      <LevelResult key={rows[index].n} level={rows[index]} viewport={viewport} revision={revision} selected={selected} pick={pick}/>
    </>}

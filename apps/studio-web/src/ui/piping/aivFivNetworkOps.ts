@@ -39,6 +39,7 @@ export function createBlankAivFivNetwork(name = "Custom AIV/FIV Network"): Pipin
 }
 
 export interface ExtrudePipeRunInput {
+  preserveDimensions?: boolean;
   fromNodeId: string;
   deltaM: Vec3;
   endLabel: string;
@@ -71,9 +72,9 @@ export function extrudePipeRun(
   const newNodeId = `n_${net.nodes.length + 1}_${stamp}`;
   const newSegmentId = `s_${net.segments.length + 1}_${stamp}`;
   const pos: Vec3 = [
-    Number((from.positionM[0] + input.deltaM[0]).toFixed(3)),
-    Number((from.positionM[1] + input.deltaM[1]).toFixed(3)),
-    Number((from.positionM[2] + input.deltaM[2]).toFixed(3)),
+    Number((from.positionM[0] + input.deltaM[0]).toFixed(input.preserveDimensions ? 9 : 3)),
+    Number((from.positionM[1] + input.deltaM[1]).toFixed(input.preserveDimensions ? 9 : 3)),
+    Number((from.positionM[2] + input.deltaM[2]).toFixed(input.preserveDimensions ? 9 : 3)),
   ];
 
   const newNode: PipingNodeSpec = {

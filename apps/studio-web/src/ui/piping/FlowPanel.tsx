@@ -1,3 +1,4 @@
+import {InstalledFlow} from "./InstalledFlow";
 import {useMemo,useState} from "react";
 import {triggerTextDownload} from "../eiReportExporter";
 import type {StudyProps} from "./studyProps";
@@ -10,7 +11,7 @@ const descriptions={
  slug:"Prescribed periodic inlet void fraction. Axial upwind drift flux, constant mixture flux. No slug formation, phase change or 3D fields."
 };
 const fmt=(n:number)=>Number(n.toPrecision(6));
-export function FlowPanel({state,layout}:StudyProps){
+export function FlowPanel({state,layout,commit}:StudyProps){
  const [k,choose]=useState<FlowKind>("venturi"),[grid,refine]=useState("16,32,64");
  const [values,edit]=useState(()=>Object.fromEntries(Object.entries(flowSettings).map(([a,b])=>[a,String(b[1])])));
  const [message,say]=useState(""),[rows,display]=useState<ReturnType<typeof evaluateFlow>[]>([]);
@@ -35,6 +36,8 @@ export function FlowPanel({state,layout}:StudyProps){
  const x=r?.field.map(a=>"radiusM" in a?1-a.radiusM/(model!.zones[0].d1/2):a.xM/model!.lengthM);
  return <>
    <h3>Installed flow path</h3>
+   {model&&<InstalledFlow model={model} revision={state.pipingRevision??0} stored={state.pipingNetwork?.installedFlowInputs}
+     store={installedFlowInputs=>commit({...state.pipingNetwork!,installedFlowInputs},"Store installed CFD inputs")}/> }
    <label>Control<select aria-label="Flow control" value={k} onChange={e=>{reset();choose(e.target.value as FlowKind);}}>
      <option value="venturi">Venturi · continuity and energy</option>
      <option value="slug">Slug transport · drift flux</option>

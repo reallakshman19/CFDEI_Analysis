@@ -290,8 +290,9 @@ export class ViewportEngine {
     this.ndcPointer.set((cssX / w) * 2 - 1, 1 - (cssY / h) * 2);
     this.raycaster.setFromCamera(this.ndcPointer, this.cameraRig.activeCamera);
   }
+  private linesOnly=false;
   centerlines(enabled:boolean){
-    this.pipingLayer.centerlines(enabled);
+    this.linesOnly=enabled;this.pipingLayer.centerlines(enabled);
     this.renderer.setPixelRatio(enabled?.5:Math.min(window.devicePixelRatio || 1,2));
     this.requestRender();
   }
@@ -390,6 +391,7 @@ export class ViewportEngine {
 
     const camMoving = this.cameraRig.tick(now);
     const feaAnimating = this.feaLayer.tickAnimation(now);
+    if(this.env.setMotionPreview(this.linesOnly&&camMoving))this.dirty=true;
     if (!this.dirty && !camMoving && !feaAnimating) return;
     this.dirty = false;
 
