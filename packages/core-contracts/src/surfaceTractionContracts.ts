@@ -23,3 +23,18 @@ export interface SurfaceTractionReceipt {
  maxActualOffsetM:number;
  limitations:string[];
 }
+
+/** Explicit structural shell settings, no inferred supports or wall properties. */
+export interface SurfaceTractionShellSettings {
+ reviewConfirmed:boolean; modelEvidenceRef:string; thicknessM:number; youngsModulusPa:number; poissonsRatio:number; densityKgM3:number;
+ fixedNodeIds:string[];
+}
+export interface SurfaceTractionShellResult {
+ method:"LINEAR_MITC4_MAPPED_TRACTION_STATIC";
+ status:"HOLD_WELD_STRESS_AND_FATIGUE";
+ runtime:"ISOLATED_RUST_WASM";
+ sourceId:string;targetMeshId:string;settings:SurfaceTractionShellSettings;
+ nodeIds:string[];nodeCoordsM:number[];quads:number[];
+ displacementM:number[];nodalSurfaceVmPa:number[];
+ maxDisplacementM:number;maxSurfaceVmPa:number;
+}

@@ -1,4 +1,5 @@
-import type {SurfaceTractionSource,SurfaceTractionReceipt} from "./surfaceTractionContracts";
+import type {SignedWeldGaugeSource,SignedWeldGaugeResult} from "./signedWeldGaugeContracts";
+import type {SurfaceTractionSource,SurfaceTractionReceipt,SurfaceTractionShellSettings,SurfaceTractionShellResult} from "./surfaceTractionContracts";
 export type AcousticElementSpec =
   | { kind: "pipe"; lengthM: number; innerDiameterMm: number; dampingFactor?: number }
   | { kind: "orifice"; resistancePaSM3: number }
@@ -133,7 +134,9 @@ export interface PipeSpanModalResult {
 }
 
 export interface FluidDynamicsPort {
+ extrapolateSignedWeldGauge?(spec:SignedWeldGaugeSource):SignedWeldGaugeResult;
  transferSurfaceTraction?(spec:SurfaceTractionSource):SurfaceTractionReceipt;
+ solveSurfaceTractionShell?(spec:SurfaceTractionSource,settings:SurfaceTractionShellSettings):Promise<SurfaceTractionShellResult>;
   reviewPressureField?(spec:ReviewedPressureFieldSpec):ReviewedPressureFieldResult;
   solveReviewedForceSpectrum?(spec:ReviewedForceHistorySpec):ReviewedForceSpectrumResult;
   solveElbowPlugMomentum?(spec:ElbowPlugMomentumSpec):ElbowPlugMomentumResult;

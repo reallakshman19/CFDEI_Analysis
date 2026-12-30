@@ -1,3 +1,4 @@
+import {SurfaceTractionShellPanel} from "./SurfaceTractionShellPanel";
 import {useState} from "react";
 import type {FluidDynamicsPort,SurfaceTractionSource,SurfaceTractionReceipt,Vec3} from "@g3d/core-contracts";
 const triplet=(v:Vec3)=>v.map(x=>x.toExponential(4)).join(", ");
@@ -31,5 +32,6 @@ export function SurfaceTractionPanel({engine}:{engine?:FluidDynamicsPort}){
    <svg role="img" aria-label="Projected target interface force vectors" viewBox="0 0 320 140" className="w-full max-h-40 bg-slate-950">{pts.map((p,i)=>{const x=20+(xy[i][0]-minX)*sc,y=120-(xy[i][1]-minY)*sc;return <g key={p.id}><circle cx={x} cy={y} r={1.5} fill="#94a3b8"/><line x1={x} y1={y} x2={x+15*(p.forceN[0]-.5*p.forceN[2])/largest} y2={y-15*(p.forceN[1]+.5*p.forceN[2])/largest} stroke="#38bdf8"/></g>;})}</svg>
    <p>Preview {pts.length}/{active.nodalLoads.length} nodes; all loads exported. Offset couple included, not shown in projection.</p>
    <button type="button" className="text-sky-300 underline" onClick={()=>{const url=URL.createObjectURL(new Blob([JSON.stringify(active,null,2)],{type:"application/json"}));const a=document.createElement("a");a.href=url;a.download="surface-traction-transfer.json";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}}>Download surface traction receipt</button></div>}
+ {active&&<SurfaceTractionShellPanel key={key} engine={engine} receipt={active}/>}
  </section>;
 }

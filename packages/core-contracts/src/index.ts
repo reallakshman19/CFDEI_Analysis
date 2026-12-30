@@ -58,3 +58,5 @@ export * from "./coherentSurgeContracts";
 export * from "./eiPrototypeCoverage";
 
 export * from "./surfaceTractionContracts";
+
+export * from "./signedWeldGaugeContracts";
