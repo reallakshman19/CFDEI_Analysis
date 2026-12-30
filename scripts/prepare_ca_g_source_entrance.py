@@ -25,11 +25,11 @@ c=case/"system/controlDict";s=c.read_text();s,n=re.subn(r"\bendTime\s+[-+\d.eE]+
 s,n=re.subn(r"\bwriteInterval\s+[-+\d.eE]+;","writeInterval 0.06;",s,count=1);assert n==1;c.write_text(s);ref.write_text(json.dumps(r,indent=2))
 if mode=="developed":
  pre=case.parent/(case.name+"_precursor");shutil.copytree(case,pre)
- pr=pre/"venturiBenchmark.json";q=json.loads(pr.read_text());q["durationS"]=.6;q["maxDtS"]=5e-5;q["regime"]="liquid";q["sourceEntranceDiagnostic"]["mode"]="liquid_precursor";pr.write_text(json.dumps(q,indent=2))
+ pr=pre/"venturiBenchmark.json";q=json.loads(pr.read_text());q["durationS"]=1.8;q["maxDtS"]=5e-5;q["regime"]="liquid";q["sourceEntranceDiagnostic"]["mode"]="liquid_precursor";pr.write_text(json.dumps(q,indent=2))
  p=pre/"0/p_rgh";p0=p.read_text();match=re.search(r"internalField uniform ([-+\d.eE]+);",p0);assert match
  outlet=float(match[1]);offset=300000-outlet;assert offset>0
  p0,n=re.subn(r"(?<=uniform )"+re.escape(match[1])+r"(?=;)", "300000",p0);assert n>=4;p.write_text(p0)
  f=pre/"system/fvSolution";v=f.read_text();v,n=re.subn(r"pRefValue [-+\d.eE]+;","pRefValue 300000;",v);assert n==1;f.write_text(v)
- pc=pre/"system/controlDict";v=pc.read_text().split("functions {",1)[0]+"functions {}\n";v=re.sub(r"\bendTime\s+[-+\d.eE]+;","endTime 0.6;",v);v=re.sub(r"\bmaxDeltaT\s+[-+\d.eE]+;","maxDeltaT 0.00005;",v);v=re.sub(r"\bwriteInterval\s+[-+\d.eE]+;","writeInterval 0.15;",v,count=1);pc.write_text(v)
- (pre/"precursorSetup.json").write_text(json.dumps({"targetCase":case.name,"pressureShiftPa":offset,"physicalOutletPa":outlet,"precursorOutletPa":300000,"durationS":.6,"maxDeltaT":5e-5,"geometrySha256":digest(mesh)},indent=2))
+ pc=pre/"system/controlDict";v=pc.read_text().split("functions {",1)[0]+"functions {}\n";v=re.sub(r"\bendTime\s+[-+\d.eE]+;","endTime 1.8;",v);v=re.sub(r"\bmaxDeltaT\s+[-+\d.eE]+;","maxDeltaT 0.00005;",v);v=re.sub(r"\bwriteInterval\s+[-+\d.eE]+;","writeInterval 0.3;",v,count=1);pc.write_text(v)
+ (pre/"precursorSetup.json").write_text(json.dumps({"targetCase":case.name,"pressureShiftPa":offset,"physicalOutletPa":outlet,"precursorOutletPa":300000,"durationS":1.8,"maxDeltaT":5e-5,"geometrySha256":digest(mesh)},indent=2))
 (case/"sourceEntranceSetup.json").write_text(json.dumps({"mode":mode,"geometrySha256":digest(mesh),"meshCells":r["mesh"]["cells"],"sourceEntranceM":.5,"axialCellSizeM":.5/nnew,"originalAxialCellSizeM":.15/nz,"sourceQualification":"HOLD_UNTIL_ACTUAL_PRECURSOR_AND_STATIONARY_CT"},indent=2))

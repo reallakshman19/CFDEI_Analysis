@@ -1,0 +1,83 @@
+name: CA-G extended liquid precursor settlement
+on:
+  push:
+    branches: [dot/ca-g-source-precursor-extended-20261230]
+jobs:
+  source-length:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 65
+    strategy:
+      fail-fast: false
+      matrix:
+        case: [bubbly_coarse,reentrant_coarse]
+        mode: [developed]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: CA_G_VENTURI_OUTPUT="$PWD/source-entrance" npm test -- apps/studio-web/tests/caGVenturiCavitation.test.ts apps/studio-web/tests/archBoundaries.test.ts
+      - run: |
+          python3 scripts/prepare_ca_g_alpha_norm.py source-entrance/${{matrix.case}} absolute
+          python3 scripts/prepare_ca_g_source_entrance.py source-entrance/${{matrix.case}} ${{matrix.mode}}
+      - name: Checked source entrance and actual noncavitating precursor
+        run: |
+          image=opencfd/openfoam-default@sha256:1cf4efd92bfc8d5429bb924e7992e6fe481cdd7ee5974dd49ec36313cdb6cfc1
+          docker pull "$image"
+          runfoam () {
+            docker run --rm --network none --user "$(id -u):$(id -g)" --entrypoint /bin/bash -v "$PWD/source-entrance/$1:/cases:rw" -w /cases "$image" -c '
+              set +e
+              source /usr/lib/openfoam/openfoam2512/etc/bashrc
+              set -e
+              echo "$WM_PROJECT_VERSION" > solver-version.txt
+              blockMesh > log.blockMesh 2>&1
+              checkMesh -allTopology -allGeometry > log.checkMesh 2>&1
+              grep -F "Mesh OK" log.checkMesh
+            '
+          }
+          runfoam "${{matrix.case}}"
+          if [ "${{matrix.mode}}" = developed ]; then
+            runfoam "${{matrix.case}}_precursor"
+            docker run --rm --network none --user "$(id -u):$(id -g)" --entrypoint /bin/bash -v "$PWD/source-entrance/${{matrix.case}}_precursor:/cases:rw" -w /cases "$image" -c '
+              set +e
+              source /usr/lib/openfoam/openfoam2512/etc/bashrc
+              set -e
+              timeout 2100s interPhaseChangeFoam > log.interPhaseChangeFoam 2>&1
+              grep -x End log.interPhaseChangeFoam
+            '
+            python3 scripts/verify_ca_g_alpha_norm.py source-entrance/${{matrix.case}}_precursor
+            python3 scripts/transfer_ca_g_liquid_precursor.py source-entrance/${{matrix.case}}_precursor source-entrance/${{matrix.case}}
+          fi
+      - name: Actual cavitating flow at source pressure and flow
+        run: |
+          image=opencfd/openfoam-default@sha256:1cf4efd92bfc8d5429bb924e7992e6fe481cdd7ee5974dd49ec36313cdb6cfc1
+          docker run --rm --network none --user "$(id -u):$(id -g)" --entrypoint /bin/bash -v "$PWD/source-entrance/${{matrix.case}}:/cases:rw" -w /cases "$image" -c '
+            set +e
+            source /usr/lib/openfoam/openfoam2512/etc/bashrc
+            set -e
+            timeout 1500s interPhaseChangeFoam > log.interPhaseChangeFoam 2>&1
+            grep -x End log.interPhaseChangeFoam
+          '
+      - name: Preserve actual alpha audit
+        if: always()
+        run: python3 scripts/verify_ca_g_alpha_norm.py source-entrance/${{matrix.case}}
+      - name: Source station split-window and CT diagnostic
+        if: always()
+        run: python3 scripts/verify_ca_g_source_stationarity.py source-entrance/${{matrix.case}}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: extended-precursor-${{matrix.case}}
+          path: |
+            source-entrance/${{matrix.case}}/*.json
+            source-entrance/${{matrix.case}}/postProcessing
+            source-entrance/${{matrix.case}}/log.*
+            source-entrance/${{matrix.case}}/system
+            source-entrance/${{matrix.case}}/0
+            source-entrance/${{matrix.case}}_precursor/*.json
+            source-entrance/${{matrix.case}}_precursor/log.*
+            source-entrance/${{matrix.case}}_precursor/1.2/U
+            source-entrance/${{matrix.case}}_precursor/1.5/U
+            source-entrance/${{matrix.case}}_precursor/1.8
