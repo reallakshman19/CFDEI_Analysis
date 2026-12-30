@@ -7,7 +7,7 @@ try:
  actual=int(re.search(r"(?m)^\s*cells:\s+(\d+)\s*$",mesh)[1]);assert actual==r["cells"]
  def series(name,fields=1):
   files=list((p/"postProcessing"/name).glob("*/*"))
-  if name=="wallTaps":files=[f for f in files if f.name=="p"]
+  if name in ("wallTaps","throatWall"):files=[f for f in files if f.name=="p"]
   else:files=[f for f in files if f.suffix==".dat"]
   assert len(files)==1,(name,files)
   rows=[tuple(map(float,s.split())) for s in files[0].read_text().splitlines() if s.strip() and not s.startswith("#")]
@@ -16,7 +16,7 @@ try:
  P1,P2,throat,qin,qout=[series(n) for n in ("P1","P2","Throat","InletFlux","OutletFlux")]
  taps=series("wallTaps",2) if r["P2Interior"] else None
  it=sorted(set.intersection(*(set(a) for a in (P1,P2,throat,qin,qout))))
- assert it[-1]==1200 and len(it)>=15
+ assert it[-1]==r.get("iterations",1200) and len(it)>=15
  def report(window):
   rows=[]
   for j in window:
@@ -31,6 +31,11 @@ try:
   rr=[float(v) for v in re.findall(r"Solving for "+name+r", Initial residual = ([-+\d.eE]+)",log)]
   if rr:res[name]=max(rr[-20:])
  residualGate=all(name in res and res[name]<=(1e-3 if name=="p" else 1e-4) for name in ("p","Ux","Uy","Uz","k","omega"))
- out.update(residualLast20Max=res,residualGate=residualGate,actualCells=actual,blocks=blocks,steadyKChangePct=changes,numericalStationarityGate=max(changes)<=1,maxFlowFluxGate=all(max(b["maxFlowErrorPct"],b["maxFluxResidualPct"])<=.5 for b in blocks),status="ACTUAL_HYDRAULIC_DIAGNOSTIC_PHYSICAL_HOLD")
+ yfile=next((p/"postProcessing"/"yPlus").glob("*/*.dat"))
+ yraw=[v.split() for v in yfile.read_text().splitlines() if v.strip() and not v.startswith("#")]
+ last=yraw[-1];assert int(last[0])==it[-1] and last[1]=="walls"
+ yplus=dict(zip(("min","max","mean"),map(float,last[2:5])))
+ wall=series("throatWall",7);minimum=min(wall[it[-1]])-P2[it[-1]][0]
+ out.update(yPlusFinal=yplus,throatWallMinMinusP2Pa=minimum*r["rhoKgM3"],residualLast20Max=res,residualGate=residualGate,actualCells=actual,blocks=blocks,steadyKChangePct=changes,numericalStationarityGate=max(changes)<=1,maxFlowFluxGate=all(max(b["maxFlowErrorPct"],b["maxFluxResidualPct"])<=.5 for b in blocks),status="ACTUAL_HYDRAULIC_DIAGNOSTIC_PHYSICAL_HOLD")
 except (AssertionError,IndexError,KeyError,ValueError,OSError,ZeroDivisionError,TypeError) as e:out["reason"]=repr(e)
 (p/"hydraulic-control-result.json").write_text(json.dumps(out,indent=2,allow_nan=False));print(json.dumps(out,indent=2))
