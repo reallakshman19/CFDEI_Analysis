@@ -15,8 +15,8 @@ try{
  await panel.getByRole("button",{name:"Solve coherent transient shell"}).click();
  await panel.getByText("HOLD_DYNAMIC_WELD_FATIGUE_QUALIFICATION",{exact:true}).waitFor();
  const ev=p.waitForEvent("download");await panel.getByRole("button",{name:"Download coherent transient receipt"}).click();
- const r=JSON.parse(await readFile(await (await ev).path(),"utf8")),ref=JSON.parse(await readFile(resolve(root,"actual-venturi-shell-response-1.json"),"utf8"));
- assert.equal(r.points.length,33);assert.equal(r.history.base.loadBasis,"PRESSURE_ONLY");
+ const r=JSON.parse(await readFile(await (await ev).path(),"utf8")),ref=JSON.parse(await readFile(resolve(root,"actual-venturi-shell-response-8.json"),"utf8"));
+ assert.equal(r.points.length,257);assert.equal(r.history.base.loadBasis,"PRESSURE_ONLY");
  let max=0;
  for(const field of ["gauge_u_m","gauge_top_pa","gauge_bottom_pa"]){
   const scale=Math.max(1e-12,...ref.points.flatMap(q=>q[field].flat().map(Math.abs)));
