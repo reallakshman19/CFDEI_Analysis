@@ -25,6 +25,7 @@ try{
    assert(i>=0);await panel.getByLabel("Imported benchmark case").selectOption(String(i));
    await panel.getByRole("img",{name:"Imported multiphase station comparison"}).waitFor();
    assert.match(await panel.innerText(),/signed error/);
+   if(receipt.cases[i].alphaAudit?.method==="RAW_L1_LIMITER8"){assert.match(await panel.innerText(),/RAW_L1_LIMITER8/);assert.match(await panel.innerText(),/reported caps 0/);assert.match(await panel.innerText(),/raw L1/);}
    const row=receipt.cases[i].records.find(r=>r.errorPct!=null);
    const expected=Number(row.errorPct.toPrecision(5)).toString();
    assert.match(await panel.innerText(),new RegExp("signed error "+expected.replace(".","\\.")+"%"));

@@ -2,8 +2,19 @@ name: CA-G receipt browser reconciliation
 on:
   pull_request:
   workflow_dispatch:
+    inputs:
+      venturi_run_id:
+        description: 'Completed source venturi workflow run with retained comparison artifact'
+        default: '52696711091'
+        required: true
+      slug_run_id:
+        description: 'Completed source slug workflow run with retained coarse receipt'
+        default: '52685168466'
+        required: true
 jobs:
   source-receipt-browser:
+    # Pinned historical artifacts are qualification evidence, not a permanent dependency for unrelated PRs.
+    if: github.event_name == 'workflow_dispatch' || github.head_ref == 'dot/ca-g-multiphase-sources-20261230'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -13,21 +24,16 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
-          run-id: 52685168688
+          run-id: ${{ inputs.venturi_run_id || '52696711091' }}
           github-token: ${{ github.token }}
-          pattern: ca-g-venturi-*
+          name: ca-g-venturi-comparison
           path: prior-venturi
       - uses: actions/download-artifact@v4
         with:
-          run-id: 52685168466
+          run-id: ${{ inputs.slug_run_id || '52685168466' }}
           github-token: ${{ github.token }}
           name: ca-g-slug-coarse
           path: prior-slug
-      - run: |
-          python3 -m venv "$RUNNER_TEMP/cag"
-          "$RUNNER_TEMP/cag/bin/pip" install numpy==2.2.6
-          for d in prior-venturi/ca-g-venturi-*; do mv "$d" "prior-venturi/${d##*ca-g-venturi-}"; done
-          "$RUNNER_TEMP/cag/bin/python" scripts/verify_ca_g_venturi.py prior-venturi
       - uses: actions/setup-node@v4
         with:
           node-version: '24'

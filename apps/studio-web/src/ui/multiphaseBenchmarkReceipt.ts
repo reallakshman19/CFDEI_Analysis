@@ -8,10 +8,18 @@ const list=(v:unknown,max:number):unknown[]=>{if(!Array.isArray(v)||v.length===0
 const num=(v:unknown):number=>{if(typeof v!=="number"||!Number.isFinite(v))throw Error("Benchmark contains a nonfinite or missing quantity.");return v};
 const text=(v:unknown,fallback:string)=>typeof v==="string"&&v.trim()&&v.length<=512?v:fallback;
 function ordered(rows:MultiphaseStation[]){if(rows.some((r,i)=>r.x<0||(i>0&&r.x<=rows[i-1].x)))throw Error("Station locations must be strictly increasing.");return rows;}
+function alphaNote(value:unknown):string{
+ if(value==null)return "Linear alpha convergence not reported; review actual solver log.";
+ const a=obj(value),status=text(a.status,"Alpha audit not available"),method=text(a.method,"Unknown method");
+ if(method!=="RAW_L1_LIMITER8")return method+" · "+status;
+ const cap=a.iterationCapHits==null?"not reported":String(num(a.iterationCapHits));
+ const raw=a.rawL1MaxM3s==null?"not reported":num(a.rawL1MaxM3s).toExponential(3)+" m³/s";
+ return method+" · "+status+" · reported caps "+cap+" · raw L1 "+raw+"; physical qualification remains held.";
+}
 function venturi(v:unknown):MultiphaseView{
  const c=obj(v),name=text(c.case,"Venturi"),status=text(c.status,"HOLD_IMPORTED_STATUS_UNKNOWN");
  if(!status.includes("HOLD")&&!status.includes("CONTROL"))throw Error("Unsupported cavitation benchmark status.");
- if(c.trajectoryCompletion===false){return {name,method:"3D finite-volume phase change",axisLabel:"x/L",quantityLabel:"Vapour area fraction",status:"HOLD_INCOMPLETE_ACTUAL_SOLVER",rows:[],note:text(c.reason,"No completed actual solver trajectory.")+" "+(c.alphaAudit?text(obj(c.alphaAudit).status,""):"")};}
+ if(c.trajectoryCompletion===false){return {name,method:"3D finite-volume phase change",axisLabel:"x/L",quantityLabel:"Vapour area fraction",status:"HOLD_INCOMPLETE_ACTUAL_SOLVER",rows:[],note:text(c.reason,"No completed actual solver trajectory.")+" "+alphaNote(c.alphaAudit)};}
  const rows=ordered(list(c.records,100).map(raw=>{
   const r=obj(raw),x=num(r.xOverL),computed=num(r.computedAreaMeanVoid);
   if(x>1||computed<-.001||computed>1.001)throw Error("Invalid venturi station or area mean.");
@@ -24,7 +32,7 @@ function venturi(v:unknown):MultiphaseView{
   if(error!==undefined&&r.errorPct!=null&&Math.abs(num(r.errorPct)-error)>1e-7)throw Error("Receipt area discrepancy fails independent reconstruction.");
   return {x,computed:comparable?integral!:computed,reference:comparable?measured:undefined,errorPct:error,note:comparable?"Area-matched comparison":measured===undefined?"No measured target":"Geometry/basis not qualified"};
  }));
- return {name,method:"3D finite-volume phase change",axisLabel:"x/L",quantityLabel:"Vapour area fraction",status,rows,note:c.alphaAudit?text(obj(c.alphaAudit).status,"Alpha audit not available"):"Linear alpha convergence not reported; review actual solver log."};
+ return {name,method:"3D finite-volume phase change",axisLabel:"x/L",quantityLabel:"Vapour area fraction",status,rows,note:alphaNote(c.alphaAudit)};
 }
 function slug(v:unknown,name:string):MultiphaseView{
  const c=obj(v);if(c.numericalCompletion!==true)throw Error("No complete actual slug solver trajectory: "+text(c.reason,"held or missing results"));

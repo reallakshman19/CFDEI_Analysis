@@ -17,7 +17,7 @@ jobs:
           node-version: '24'
           cache: npm
       - run: npm ci
-      - run: CA_G_VENTURI_OUTPUT="$PWD/ca-g-venturi" npm test -- apps/studio-web/tests/caGVenturiCavitation.test.ts
+      - run: CA_G_VENTURI_MODE=RAW_L1_LIMITER8 CA_G_VENTURI_OUTPUT="$PWD/ca-g-venturi" npm test -- apps/studio-web/tests/caGVenturiCavitation.test.ts
       - name: Actual three-dimensional finite-volume phase-change solve
         run: |
           image=opencfd/openfoam-default@sha256:1cf4efd92bfc8d5429bb924e7992e6fe481cdd7ee5974dd49ec36313cdb6cfc1
@@ -62,6 +62,8 @@ jobs:
           for d in ca-g-venturi/ca-g-venturi-*; do mv "$d" "ca-g-venturi/${d##*ca-g-venturi-}"; done
           "$RUNNER_TEMP/cag/bin/python" scripts/verify_ca_g_venturi.py --self-test
           "$RUNNER_TEMP/cag/bin/python" scripts/verify_ca_g_venturi.py ca-g-venturi
+          "$RUNNER_TEMP/cag/bin/python" scripts/verify_ca_g_venturi_acceptance.py --self-test
+          "$RUNNER_TEMP/cag/bin/python" scripts/verify_ca_g_venturi_acceptance.py ca-g-venturi/venturi-comparison.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:

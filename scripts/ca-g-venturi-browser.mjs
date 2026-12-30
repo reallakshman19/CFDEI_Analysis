@@ -27,6 +27,13 @@ try{
   receipts.push(receipt);await p.screenshot({path:resolve(out,`CA-G-venturi-${regime}.png`)});
  }
  await region.getByLabel("Venturi source case").selectOption("bubbly");
+ await region.getByLabel("Alpha numerical method").selectOption("RAW_L1_LIMITER8");
+ const rawEv=p.waitForEvent("download");await foam.getByRole("button",{name:".tar",exact:true}).click();
+ const rawPath=await (await rawEv).path(),rawMembers=execFileSync("tar",["-tf",rawPath],{encoding:"utf8"}).split("\n");
+ const rawRead=s=>execFileSync("tar",["-xOf",rawPath,rawMembers.find(x=>x.endsWith(s))],{encoding:"utf8"});
+ const rawReceipt=JSON.parse(rawRead("venturiBenchmark.json"));assert.equal(rawReceipt.alphaNumericalMode,"RAW_L1_LIMITER8");assert.equal(rawReceipt.alphaNumericalControls.rawL1ToleranceM3s,1e-10);assert.match(rawRead("system/fvSolution"),/nLimiterIter 8;.*norm none; log 2; tolerance 1e-10;/);receipts.push(rawReceipt);
+ await p.screenshot({path:resolve(out,"CA-G-venturi-raw-alpha-candidate.png")});
+ await region.getByLabel("Alpha numerical method").selectOption("SCALED_DEFAULT");
  await region.getByRole("checkbox",{name:/Record signed wall pressure history/}).check();
  const historyEv=p.waitForEvent("download");await foam.getByRole("button",{name:".tar",exact:true}).click();
  const historyPath=await (await historyEv).path(),historyMembers=execFileSync("tar",["-tf",historyPath],{encoding:"utf8"}).split("\n");
