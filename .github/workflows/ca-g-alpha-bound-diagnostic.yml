@@ -1,0 +1,57 @@
+name: CA-G phase bound prefix diagnostic
+on:
+  push:
+    branches: [dot/ca-g-alpha-bound-diagnostic-20261230]
+jobs:
+  phase-bound:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [reference_prefix, limiter8, subcycles2, half_dt]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: CA_G_VENTURI_OUTPUT="$PWD/ca-g-norm" npm test -- apps/studio-web/tests/caGVenturiCavitation.test.ts apps/studio-web/tests/archBoundaries.test.ts
+      - run: |
+          python3 scripts/prepare_ca_g_alpha_norm.py ca-g-norm/bubbly_fine absolute
+          python3 scripts/prepare_ca_g_alpha_bound.py ca-g-norm/bubbly_fine ${{matrix.variant}}
+      - name: Actual 2512 FVM same-mesh phase-bound prefix
+        run: |
+          image=opencfd/openfoam-default@sha256:1cf4efd92bfc8d5429bb924e7992e6fe481cdd7ee5974dd49ec36313cdb6cfc1
+          docker pull "$image"
+          docker run --rm --network none --user "$(id -u):$(id -g)" --entrypoint /bin/bash -v "$PWD/ca-g-norm/bubbly_fine:/cases:rw" -w /cases "$image" -c '
+            set +e
+            source /usr/lib/openfoam/openfoam2512/etc/bashrc
+            set -e
+            echo "$WM_PROJECT_VERSION" > solver-version.txt
+            blockMesh > log.blockMesh 2>&1
+            checkMesh -allTopology -allGeometry > log.checkMesh 2>&1
+            grep -F "Mesh OK" log.checkMesh
+            if timeout 1740s interPhaseChangeFoam > log.interPhaseChangeFoam 2>&1; then
+              grep -x "End" log.interPhaseChangeFoam
+            else
+              rc=$?; tail -30 log.interPhaseChangeFoam; echo "$rc" > execution-exit-code.txt; exit "$rc"
+            fi
+          '
+      - name: Reconstruct actual raw alpha residual and report holds
+        if: always()
+        run: python3 scripts/verify_ca_g_alpha_norm.py ca-g-norm/bubbly_fine
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: alpha-bound-bubbly_fine-${{matrix.variant}}
+          path: |
+            ca-g-norm/bubbly_fine/venturiBenchmark.json
+            ca-g-norm/bubbly_fine/alphaNormDiagnostic.json
+            ca-g-norm/bubbly_fine/alpha-norm-audit.json
+            ca-g-norm/bubbly_fine/postProcessing
+            ca-g-norm/bubbly_fine/log.*
+            ca-g-norm/bubbly_fine/solver-version.txt
+            ca-g-norm/bubbly_fine/execution-exit-code.txt
+            ca-g-norm/bubbly_fine/system
