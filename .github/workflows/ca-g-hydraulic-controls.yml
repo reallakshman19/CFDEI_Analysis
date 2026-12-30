@@ -1,0 +1,54 @@
+name: CA-G independent hydraulic mesh and tap controls
+on:
+  push:
+    branches: [dot/ca-g-hydraulic-controls-20261230]
+jobs:
+  hydraulic:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        case: [10D_short,10D_full,40D_coarse,40D_medium,40D_fine]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: CA_G_VENTURI_MODE=RAW_L1_LIMITER8 CA_G_VENTURI_OUTPUT="$PWD/source-proxy" npm test -- apps/studio-web/tests/caGVenturiCavitation.test.ts apps/studio-web/tests/archBoundaries.test.ts
+      - run: |
+          python3 scripts/prepare_ca_g_pressure_proxy.py source-proxy/reentrant_coarse
+          python3 scripts/prepare_ca_g_hydraulic_control.py source-proxy/reentrant_coarse ${{matrix.case}}
+      - name: Actual 2512 single-liquid steady SST
+        run: |
+          image=opencfd/openfoam-default@sha256:1cf4efd92bfc8d5429bb924e7992e6fe481cdd7ee5974dd49ec36313cdb6cfc1
+          docker pull "$image"
+          docker run --rm --network none --user "$(id -u):$(id -g)" --entrypoint /bin/bash -v "$PWD/source-proxy/reentrant_coarse:/cases:rw" -w /cases "$image" -c '
+            set +e
+            source /usr/lib/openfoam/openfoam2512/etc/bashrc
+            set -e
+            echo "$WM_PROJECT_VERSION" > solver-version.txt
+            blockMesh > log.blockMesh 2>&1
+            checkMesh -allTopology -allGeometry > log.checkMesh 2>&1
+            grep -F "Mesh OK" log.checkMesh
+            timeout 2400s simpleFoam > log.simpleFoam 2>&1
+            grep -x End log.simpleFoam
+          '
+      - if: always()
+        run: python3 scripts/verify_ca_g_hydraulic_control.py source-proxy/reentrant_coarse
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: hydraulic-control-${{matrix.case}}
+          path: |
+            source-proxy/reentrant_coarse/*.json
+            source-proxy/reentrant_coarse/log.*
+            source-proxy/reentrant_coarse/system
+            source-proxy/reentrant_coarse/0
+            source-proxy/reentrant_coarse/constant/*.Properties
+            source-proxy/reentrant_coarse/constant/transportProperties
+            source-proxy/reentrant_coarse/constant/turbulenceProperties
+            source-proxy/reentrant_coarse/postProcessing
+            source-proxy/reentrant_coarse/solver-version.txt
