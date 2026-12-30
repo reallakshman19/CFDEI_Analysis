@@ -35,6 +35,7 @@ export const run_shell_harmonic_pressure_candidate_wasm: (a: any) => [number, nu
 export const run_shell_modal_band_wasm: (a: any) => [number, number, number];
 export const run_shell_modal_wasm: (a: any) => [number, number, number];
 export const run_shell_static_wasm: (a: any) => [number, number, number];
+export const run_shell_traction_transient_wasm: (a: any) => [number, number, number];
 export const run_tee_aiv_3d_psd_wasm: (a: any) => [number, number, number];
 export const run_tee_pressure_submodel_wasm: (a: any) => [number, number, number];
 export const run_thermal_wasm: (a: number, b: number, c: number, d: number, e: any) => [number, number, number];

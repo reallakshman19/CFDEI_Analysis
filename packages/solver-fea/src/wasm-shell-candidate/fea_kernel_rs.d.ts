@@ -130,6 +130,8 @@ export function run_shell_modal_wasm(config_js: any): WasmShellModalHandle;
 
 export function run_shell_static_wasm(config_js: any): any;
 
+export function run_shell_traction_transient_wasm(input: any): any;
+
 export function run_tee_aiv_3d_psd_wasm(config_js: any): any;
 
 export function run_tee_pressure_submodel_wasm(req_js: any): any;
@@ -182,6 +184,7 @@ export interface InitOutput {
     readonly run_shell_modal_band_wasm: (a: any) => [number, number, number];
     readonly run_shell_modal_wasm: (a: any) => [number, number, number];
     readonly run_shell_static_wasm: (a: any) => [number, number, number];
+    readonly run_shell_traction_transient_wasm: (a: any) => [number, number, number];
     readonly run_tee_aiv_3d_psd_wasm: (a: any) => [number, number, number];
     readonly run_tee_pressure_submodel_wasm: (a: any) => [number, number, number];
     readonly run_thermal_wasm: (a: number, b: number, c: number, d: number, e: any) => [number, number, number];
