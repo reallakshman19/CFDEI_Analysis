@@ -1,7 +1,7 @@
 """Synthetic contract falsifiers only, not actual engineering benchmark results."""
 import hashlib, json, math, tempfile, unittest, zipfile
 from pathlib import Path
-from compare_ca_h03_urans import compare, EXPECTED
+from compare_ca_h03_urans import compare, EXPECTED, shear_probes
 
 class TestH03(unittest.TestCase):
     def fixture(self,p,tag, *, mismatch=False, torn=False, bad_receipt=False, wrong_source=False, flux_bad=False, invalid_gate=False):
@@ -38,6 +38,24 @@ class TestH03(unittest.TestCase):
         self.assertEqual(r['status'],'NUMERICAL_REVIEW_PHYSICAL_HOLD')
         self.assertAlmostEqual(r['comparisons']['time_step_same_mesh']['KplaneMean']['signedDelta'],-.01)
         self.assertAlmostEqual(r['comparisons']['wall_and_radial_resolution']['KplaneMean']['absolutePctOfSecond'],2)
+    def test_partial(self):
+        with tempfile.TemporaryDirectory() as d:
+            paths = []
+            for tag in ("wall1","guard10"):
+                p=Path(d)/(tag+".zip");self.fixture(p,tag);paths.append(p)
+            r=compare(paths)
+            self.assertEqual(r["status"],"PARTIAL_NUMERICAL_REVIEW_PHYSICAL_HOLD")
+            self.assertFalse(r["timeStepComparisonAvailable"])
+            self.assertFalse(r["allRunNumericalGates"])
+            self.assertTrue(r["availableRunNumericalGates"])
+            self.assertNotIn("time_step_same_mesh",r["comparisons"])
+    def test_signed_wall_vectors(self):
+        rows = {i: [-2,3,4, 0,0,0, 2,0,0, -2,0,0, 2,0,0, 1,0,0] for i in range(50)}
+        receipt=shear_probes(rows,0,1000)
+        self.assertEqual(receipt["wallShearVectorPaMean"][0],[-2000,3000,4000])
+        self.assertEqual(receipt["wallShearOppositeStraightReferenceFraction"],[1,0,0,1,0,0])
+        for row in rows.values(): row[-3:]=[0,0,0]
+        self.assertEqual(shear_probes(rows,0,1000)["wallShearOppositeStraightReferenceFraction"],[None]*6)
     def test_incomplete(self):
         with self.assertRaisesRegex(ValueError,'incomplete final window'):self.run_variants(torn=True)
     def test_checkpoint_change(self):

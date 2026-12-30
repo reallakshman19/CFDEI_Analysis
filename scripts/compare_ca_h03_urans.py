@@ -50,6 +50,23 @@ class Archive:
         require(set(range(151, 301)).issubset(rows), "incomplete final window: " + group)
         return rows
 
+def shear_probes(shear, start, rho):
+    """Six point samples, x-positive downstream; not wall-area averages.
+    Raw OpenFOAM stress sign is preserved, and reversal is only relative
+    to the straight downstream reference probe (last station).
+    """
+    indices = range(start, start + 50)
+    vectors = [[rho * statistics.mean(shear[i][3*j+k] for i in indices)
+                for k in range(3)] for j in range(6)]
+    axial = [v[0] for v in vectors]
+    reference = axial[-1]
+    sign = 1 if reference > 1e-9 else -1 if reference < -1e-9 else 0
+    opposite = [sum(sign * rho * shear[i][3*j] < -1e-9 for i in indices) / 50
+                if sign else None for j in range(6)]
+    return dict(wallShearVectorPaMean=vectors, wallShearAxialXPaMean=axial,
+                wallShearOppositeStraightReferenceFraction=opposite,
+                wallShearStraightReferenceSign=sign)
+
 def review_run(tag, path):
     a = Archive(path)
     try:
@@ -83,6 +100,7 @@ def review_run(tag, path):
             means.update(maxQErrorPct=max(x[4] for x in data), maxFluxResidualPct=max(x[5] for x in data),
                          yPlusMean=[statistics.mean(yp[i][j] for i in range(start,start+50)) for j in range(6)],
                          shearPaMean=[r["rhoKgM3"]*statistics.mean(math.sqrt(sum(x*x for x in shear[i][3*j:3*j+3])) for i in range(start,start+50)) for j in range(6)])
+            means.update(shear_probes(shear, start, r["rhoKgM3"]))
             blocks.append(means)
         for block, reported in zip(blocks, receipt["blocks"], strict=True):
             require(math.isclose(block["KplaneMean"],reported["KplaneMean"],rel_tol=1e-10,abs_tol=1e-12), "raw/receipt K disagreement")
@@ -97,30 +115,39 @@ def review_run(tag, path):
         a.z.close()
 
 def compare(paths):
-    runs = {tag:review_run(tag,path) for tag,path in zip(TAGS,paths,strict=True)}
+    require(len(paths) in (2, 3), "expected two mesh archives or all three archives")
+    runs = {tag:review_run(tag,path) for tag,path in zip(TAGS[:len(paths)],paths,strict=True)}
     ref = runs["guard10"]["control"]
-    time = runs["guard10_time"]["control"]
+    time = runs["guard10_time"]["control"] if "guard10_time" in runs else None
     wall = runs["wall1"]["control"]
     fields = ("Qm3s","rhoKgM3","nuM2s","entranceDiameters","outletXM","P2Interior","sectionCells","zoneProbeLocationsM","postStartupWindowsS")
     for tag, run in runs.items():
         require(all(run["control"][f] == ref[f] for f in fields), "non-equivalent physical inputs: "+tag)
-    require(ref["geometrySha256"] == time["geometrySha256"] and ref["cells"] == time["cells"], "time-step mesh changed")
-    require(ref["checkpointSHA256"] == time["checkpointSHA256"], "time-step initial checkpoint differs")
+    if time is not None:
+        require(ref["geometrySha256"] == time["geometrySha256"] and ref["cells"] == time["cells"], "time-step mesh changed")
+        require(ref["checkpointSHA256"] == time["checkpointSHA256"], "time-step initial checkpoint differs")
     require(wall["geometrySha256"] != ref["geometrySha256"] and wall["radialCells"] != ref["radialCells"], "wall control not distinct")
     differences = {}
-    for label, coarse, finer in (("wall_and_radial_resolution", "wall1", "guard10"), ("time_step_same_mesh", "guard10", "guard10_time")):
+    pairs = [("wall_and_radial_resolution", "wall1", "guard10")]
+    if time is not None:
+        pairs.append(("time_step_same_mesh", "guard10", "guard10_time"))
+    for label, coarse, finer in pairs:
         x, y = runs[coarse]["blocks"][-1], runs[finer]["blocks"][-1]
         differences[label] = {key:{"first":x[key],"second":y[key],"signedDelta":y[key]-x[key],
             "absolutePctOfSecond":100*abs(y[key]-x[key])/abs(y[key]) if abs(y[key])>1e-12 else None} for key in METRICS}
         differences[label]["zoneYPlusSignedDelta"] = [b-a for a,b in zip(x["yPlusMean"], y["yPlusMean"],strict=True)]
         differences[label]["zoneWallShearPaSignedDelta"] = [b-a for a,b in zip(x["shearPaMean"], y["shearPaMean"],strict=True)]
-    return {"status":"NUMERICAL_REVIEW_PHYSICAL_HOLD", "runs":runs,"comparisons":differences,
-            "allRunNumericalGates":all(r["numericalGates"] for r in runs.values()),
-            "interpretation":"Three case sensitivity, not a mesh convergence order or a measured liquid-only K validation. Wall/radial resolution varies together; time-step comparison requires identical initial field and mesh."}
+        differences[label]["wallPointAxialXPaSignedDelta"] = [b-a for a,b in zip(x["wallShearAxialXPaMean"], y["wallShearAxialXPaMean"],strict=True)]
+    return {"status":"NUMERICAL_REVIEW_PHYSICAL_HOLD" if time is not None else "PARTIAL_NUMERICAL_REVIEW_PHYSICAL_HOLD",
+            "runs":runs,"comparisons":differences,"timeStepComparisonAvailable": time is not None,
+            "allRunNumericalGates": time is not None and all(r["numericalGates"] for r in runs.values()),
+            "availableRunNumericalGates": all(r["numericalGates"] for r in runs.values()),
+            "wallSampling":"Six point probes; raw signed X (downstream-positive coordinate), relative direction versus straight reference only; no assertion of wall-area reversal.",
+            "interpretation":"Sensitivity, not a mesh convergence order or measured liquid-only K validation. Wall/radial resolution varies together; time-step comparison requires identical initial field and mesh."}
 
 if __name__ == "__main__":
     p=argparse.ArgumentParser(description=__doc__)
-    p.add_argument("archives",nargs=3)
+    p.add_argument("archives",nargs="+",help="wall1.zip guard10.zip [guard10_time.zip]")
     p.add_argument("--output",type=Path)
     a=p.parse_args()
     try:
@@ -130,4 +157,4 @@ if __name__ == "__main__":
     out=json.dumps(result,indent=2,allow_nan=False)
     if a.output: a.output.write_text(out+"\n")
     print(out)
-    if result["status"].startswith("HOLD_"):raise SystemExit(1)
+    if result["status"].startswith(("HOLD_", "PARTIAL_")):raise SystemExit(1)
