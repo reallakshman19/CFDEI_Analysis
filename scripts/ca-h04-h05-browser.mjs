@@ -43,6 +43,13 @@ try{
   await section.getByLabel("Imported benchmark case").selectOption({label:"fine_seed"});
   await section.getByText(/2 matched fast fronts/).first().waitFor();
   ev.actualPriorReceiptImported=true;await p.screenshot({path:resolve(out,"actual-slug-receipt.png")});
+  if(process.env.CA_H02_ACTUAL_RECEIPT){
+   await section.getByLabel("Import multiphase benchmark receipt").setInputFiles(process.env.CA_H02_ACTUAL_RECEIPT);
+   await section.getByText(/HOLD_PHYSICAL_MOHMMED_81D/).waitFor();
+   assert.equal(await section.getByText(/0 matched fronts; no matched length proxy/).count(),3);
+   await section.getByText(/Measured 0.67184 · signed error -100%/).first().waitFor();
+   ev.actualH02CoarseReceiptImported=true;await p.screenshot({path:resolve(out,"actual-h02-coarse-receipt.png")});
+  }
  }
  ev.routes.push("natural FVM and receipt");await close(modal);
  await cov.getByRole("button",{name:"Open wet modal / signed response controls",exact:true}).click();
@@ -59,7 +66,7 @@ try{
  const r=JSON.parse(await readFile(await(await dl).path(),"utf8"));
  assert.equal(r.settings.modalFamilies,2);assert.equal(r.dryModesHz.length,4);assert.equal(r.wetModesHz.length,4);
  assert.equal(r.shellStatus,"WITHIN_ANALYTIC_CONTROL");assert.equal(r.beam.status,"WITHIN_ANALYTIC_CONTROL");
- assert.equal(r.objectiveEigenspace.globalModeCount,"HOLD_NOT_CERTIFIED");
+ assert.equal(r.objectiveEigenspace.globalModeCount,"HOLD_NOT_CERTIFIED");assert(r.limitations.some(x=>x.includes("first two bending-family controls only")));
  for(const f of [...r.objectiveEigenspace.dry,...r.objectiveEigenspace.wet]){assert.equal(f.status,"WITHIN_CENTERLINE_PAIR_CONTROL");assert(f.principalCosSquared[1]>=.99);}
  await writeFile(resolve(out,"wet-four-mode-receipt.json"),JSON.stringify(r,null,2));
  await p.screenshot({path:resolve(out,"wet-two-families.png")});
