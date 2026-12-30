@@ -527,6 +527,9 @@ jobs:
             ca-e-evidence/actual-shell-history.json
             ca-e-evidence/actual-shell-settings.json
             ca-e-evidence/actual-shell-config.json
+            ca-e-evidence/actual-dry-modal.json
+            ca-e-evidence/actual-shell-response.json
+            ca-e-evidence/actual-source-response-sampling.json
             ca-e-evidence/transient_bodyfit_rans/surface-traction-history-comparison.json
       - uses: actions/upload-artifact@v4
         if: always()

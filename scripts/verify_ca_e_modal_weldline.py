@@ -31,7 +31,7 @@ for i in range(n-1):
  for j in range(2):
   for k in range(2):
    elems.append([eid,nid(i,j,k),nid(i+1,j,k),nid(i+1,j+1,k),nid(i,j+1,k),nid(i,j,k+1),nid(i+1,j,k+1),nid(i+1,j+1,k+1),nid(i,j+1,k+1)]);eid+=1
-def line(row):return ",".join(str(v) for v in row)
+def line(row):return ",".join(format(float(v),".12e") if isinstance(v,(float,np.floating)) else str(v) for v in row)
 deck=["*HEADING","CA-E ideal dynamic weld-line solid (no bead)","*NODE"]+[line([id,*xyz]) for id,xyz in nodes.items()]
 deck+=["*ELEMENT,TYPE=C3D8,ELSET=ALL"]+[line(e) for e in elems]
 deck+=["*MATERIAL,NAME=MAT","*ELASTIC",line([E,0]),"*DENSITY",str(rho),"*SOLID SECTION,ELSET=ALL,MATERIAL=MAT","*DAMPING,ALPHA=%g,BETA=%g"%(c["rayleigh_alpha_per_s"],c["rayleigh_beta_s"]),"*BOUNDARY"]
