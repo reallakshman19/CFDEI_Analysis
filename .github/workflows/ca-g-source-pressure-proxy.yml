@@ -1,0 +1,51 @@
+name: CA-G source pressure-tap proxy comparison
+on:
+  push:
+    branches: [dot/ca-g-source-pressure-proxy-20261230]
+jobs:
+  source-pressure:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    strategy:
+      fail-fast: false
+      matrix:
+        case: [bubbly_coarse,reentrant_coarse]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: CA_G_VENTURI_MODE=RAW_L1_LIMITER8 CA_G_VENTURI_OUTPUT="$PWD/source-proxy" npm test -- apps/studio-web/tests/caGVenturiCavitation.test.ts apps/studio-web/tests/archBoundaries.test.ts
+      - run: python3 scripts/prepare_ca_g_pressure_proxy.py source-proxy/${{matrix.case}}
+      - name: Actual 2512 10D and measured P2 pressure proxy
+        run: |
+          image=opencfd/openfoam-default@sha256:1cf4efd92bfc8d5429bb924e7992e6fe481cdd7ee5974dd49ec36313cdb6cfc1
+          docker pull "$image"
+          docker run --rm --network none --user "$(id -u):$(id -g)" --entrypoint /bin/bash -v "$PWD/source-proxy/${{matrix.case}}:/cases:rw" -w /cases "$image" -c '
+            set +e
+            source /usr/lib/openfoam/openfoam2512/etc/bashrc
+            set -e
+            echo "$WM_PROJECT_VERSION" > solver-version.txt
+            blockMesh > log.blockMesh 2>&1
+            checkMesh -allTopology -allGeometry > log.checkMesh 2>&1
+            grep -F "Mesh OK" log.checkMesh
+            timeout 2700s interPhaseChangeFoam > log.interPhaseChangeFoam 2>&1
+            grep -x End log.interPhaseChangeFoam
+          '
+      - name: Actual pressure-loss, flow and CT blocks
+        if: always()
+        run: python3 scripts/verify_ca_g_pressure_proxy.py source-proxy/${{matrix.case}}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: source-pressure-proxy-${{matrix.case}}
+          path: |
+            source-proxy/${{matrix.case}}/*.json
+            source-proxy/${{matrix.case}}/log.*
+            source-proxy/${{matrix.case}}/system
+            source-proxy/${{matrix.case}}/0
+            source-proxy/${{matrix.case}}/constant/transportProperties
+            source-proxy/${{matrix.case}}/postProcessing
+            source-proxy/${{matrix.case}}/solver-version.txt
