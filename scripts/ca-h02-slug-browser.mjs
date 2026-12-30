@@ -1,0 +1,48 @@
+import assert from "node:assert/strict";
+import {execFileSync} from "node:child_process";
+import {mkdir,readFile,writeFile} from "node:fs/promises";
+import {resolve} from "node:path";
+import {chromium} from "playwright";
+const out=resolve(process.env.CA_H02_BROWSER_OUTPUT||"h02-browser");await mkdir(out,{recursive:true});
+const browser=await chromium.launch({headless:true,executablePath:process.env.CHROMIUM_PATH||undefined,args:["--no-sandbox","--disable-dev-shm-usage","--use-gl=angle","--use-angle=swiftshader","--enable-unsafe-swiftshader"]});
+const ctx=await browser.newContext({viewport:{width:1440,height:900},acceptDownloads:true});
+await ctx.addInitScript(()=>Object.defineProperty(window,"showSaveFilePicker",{value:undefined,configurable:true}));
+const page=await ctx.newPage();page.setDefaultTimeout(60000);const errors=[];page.on("pageerror",e=>errors.push(String(e)));
+try{
+ await page.goto(process.env.PIPE_STRESS_BROWSER_URL||"http://127.0.0.1:4194/",{waitUntil:"networkidle"});
+ await page.getByRole("button",{name:"Piping (EI)",exact:true}).click();
+ await page.getByRole("banner").getByRole("button",{name:"+ Blank",exact:true}).click();
+ await page.getByText("Nodes: 1 · Segs: 0",{exact:true}).waitFor();
+ await page.getByRole("button",{name:/OpenFOAM \(V3\)|Live CFD \(V3\)/}).first().click();
+ const foam=page.getByRole("dialog",{name:/Vertical 3 Live WSL2 OpenFOAM CFD Daemon/});await foam.waitFor();
+ await foam.getByLabel("Case name",{exact:true}).fill("h02_coarse");
+ await foam.getByLabel("Domain Topology",{exact:true}).selectOption("stratified_slug_control");
+ const panel=foam.getByRole("region",{name:"Natural stratified slug generation candidate"});
+ assert.equal(await panel.getByLabel("Slug test ID (m)").inputValue(),"0.078");
+ await panel.getByLabel("Independent slug source").selectOption("MOHMMED_81D_MIDDLE");
+ assert.equal(await panel.getByLabel("Slug test ID (m)").inputValue(),"0.074");
+ assert.equal(await panel.getByLabel("Liquid superficial velocity (m/s)").inputValue(),"0.86");
+ assert.equal(await panel.getByLabel("Gas superficial velocity (m/s)").inputValue(),"2.094");
+ assert.equal(await panel.getByLabel("Slug duration (s)").inputValue(),"40.1");
+ assert(await foam.getByRole("button",{name:/Submit & Solve in WSL2/}).isDisabled());
+ assert(await foam.getByLabel("OpenFOAM Solver").isDisabled());
+ // Reversible field edit and source reselection prove the preset is not a hidden immutable payload.
+ await panel.getByLabel("Slug axial cells").fill("160");await panel.getByLabel("Slug axial cells").fill("120");
+ const ev=page.waitForEvent("download");await foam.getByRole("button",{name:".tar",exact:true}).click();const dl=await ev,path=await dl.path();
+ const members=execFileSync("tar",["-tf",path],{encoding:"utf8"}).split("\n");
+ const get=s=>execFileSync("tar",["-xOf",path,members.find(m=>m.endsWith(s))],{encoding:"utf8"});
+ const ref=JSON.parse(get("slugGenerationReference.json"));
+ assert.equal(ref.initialization,"FLAT_LAYER_NO_PLUG");assert.equal(ref.sourceMatchedReportedInputs,true);assert.equal(ref.sourceMatchedPrimitiveInputs,false);
+ assert.equal(ref.source.observations[0].stationM,5.994);assert.equal(ref.source.observations[0].approxFrequencyHz,.671841);
+ assert.equal(ref.source.observations[0].meanSlugLengthOverD,6.459);assert.equal(ref.virtualProbeLayout.points.length,192);
+ const expected=process.env.CA_H02_EXPECTED;
+ if(expected)for(const p of ["system/blockMeshDict","system/controlDict","system/fvSchemes","system/fvSolution","system/setFieldsDict","0/U","0/alpha.water","0/p_rgh","constant/transportProperties","slugGenerationReference.json","Allrun"])assert.equal(get(p),await readFile(resolve(expected,"h02_coarse",p),"utf8"),p);
+ await panel.scrollIntoViewIfNeeded();await page.screenshot({path:resolve(out,"source-preset-export.png"),fullPage:true});await writeFile(resolve(out,"h02-ui.tar"),await readFile(path));
+ await panel.getByLabel("Independent slug source").selectOption("WASP");
+ assert.equal(await panel.getByLabel("Slug test ID (m)").inputValue(),"0.078");
+ assert.equal(await panel.getByLabel("Slug duration (s)").inputValue(),"8");
+ await foam.getByRole("button",{name:"Close",exact:true}).click();
+ await page.getByText("Nodes: 1 · Segs: 0",{exact:true}).waitFor();
+ assert.deepEqual(errors,[]);
+ await writeFile(resolve(out,"browser-receipt.json"),JSON.stringify({blankAuthored:true,sourceSelected:true,reference:ref,exactDeck:!!expected,daemonSolveHeld:true,restoredWaspDefault:true,pipingModelUnchanged:true,pageErrors:errors},null,2));
+}finally{await browser.close();}

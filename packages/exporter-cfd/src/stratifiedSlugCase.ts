@@ -1,10 +1,12 @@
 import type {OpenFoamCaseBundle,OpenFoamCaseSpec,OpenFoamCaseFile} from "@g3d/core-contracts";
 import {foamHeader} from "./openFoamSystemDicts";
+import {MOHMMED_SLUG_SOURCE,MOHMMED_PROBE_STATIONS,mohmmedChordLayout,mohmmedChordFunction} from "./mohmmedSlugSource";
 
 /** Full circular 3D stratified co-current inlet, not an initialized slug or imposed plug.
  * Published WASP chapter 3 conditions; finite length/time and inlet plate omission remain holds.
  */
 export interface StratifiedSlugSettings {
+ sourceCase?:"MOHMMED_81D_MIDDLE";
  lengthM:number; diameterM:number; axialCells:number; sectionCells:number; radialCells:number;
  superficialLiquidMs:number; superficialGasMs:number; gasDensityKgM3:number; gasNuM2s:number;
  surfaceTensionNm:number; durationS:number; maxDtS:number; perturbationMs:number;
@@ -28,7 +30,7 @@ const safe=(x:number)=>Math.abs(x)<1e-14?"0":x.toPrecision(13);
 
 function mesh(g:StratifiedSlugSettings){
  const {lengthM:L,diameterM:D,sectionCells:n,radialCells:m,axialCells:nx}=g,r=D/2,a=.45*r/Math.sqrt(2),dx=L/nx;
- const observed=stations.filter(x=>x>dx/2&&x<L-dx/2);
+ const observed=(g.sourceCase==="MOHMMED_81D_MIDDLE"?MOHMMED_PROBE_STATIONS:stations).filter(x=>x>dx/2&&x<L-dx/2);
  const rings=[0,...observed.flatMap(x=>[x-dx/2,x+dx/2]),L];
  if(rings.some((x,i)=>i>0&&x<=rings[i-1]))throw Error("Axial resolution too coarse for distinct source stations.");
  const angles=[0,Math.PI/4,3*Math.PI/4,Math.PI,5*Math.PI/4,7*Math.PI/4];
@@ -78,13 +80,17 @@ export function stratifiedSlugCase(s:OpenFoamCaseSpec,g:StratifiedSlugSettings):
  const {lengthM:L,diameterM:D,axialCells:nx,sectionCells:n,radialCells:m,superficialLiquidMs:jl,superficialGasMs:jg,
   gasDensityKgM3:rg,gasNuM2s:nug,surfaceTensionNm:sigma,durationS:T,maxDtS:dt,perturbationMs:seed}=g;
  const rl=s.fluidDensityKgM3,nul=s.kinematicViscosityM2s,Um=jl+jg;
- if(!Object.values(g).every(Number.isFinite)||![rl,nul].every(Number.isFinite)||s.solver!=="interFoam"||
+ const {sourceCase,...numeric}=g;
+ if((sourceCase!==undefined&&sourceCase!=="MOHMMED_81D_MIDDLE")||!Object.values(numeric).every(Number.isFinite)||![rl,nul].every(Number.isFinite)||s.solver!=="interFoam"||
    s.turbulence!=="kOmegaSST"||L<4||L>37||D<.02||D>.3||!Number.isInteger(nx)||nx<80||nx>800||
    !Number.isInteger(n)||n<4||n>24||n%2!==0||!Number.isInteger(m)||m<2||m>12||jl<=0||jg<=0||
    rg<=0||rl<=rg||nug<=0||nul<=0||sigma<=0||T<1||T>300||dt<=0||dt>.005||
    seed<0||seed>Math.min(.05,.01*Um)||2*Math.max(jl,jg)*dt/(L/nx)>.5||
    !/^[A-Za-z0-9_-]{1,48}$/.test(s.caseName))throw Error("Bounded 3D round-pipe stratified RANS/VOF controls, positive fluid properties and explicit time controls required.");
  const meshResult=mesh(g);
+ const mohmmed=sourceCase==="MOHMMED_81D_MIDDLE";
+ if(mohmmed&&!MOHMMED_PROBE_STATIONS.slice(2,5).every(x=>meshResult.observed.includes(x)))throw Error("Source station and both flanking monitors must remain inside the pipe.");
+ const chord=mohmmed?mohmmedChordLayout(D,meshResult.observed):null;
  if(meshResult.cells>2500000)throw Error("Slug case exceeds 2.5 million cells.");
  const files:OpenFoamCaseFile[]=[];
  const put=(path:string,body:string,cls="dictionary")=>{const i=path.lastIndexOf("/");files.push({path,content:foamHeader(cls,path.slice(0,i),path.slice(i+1))+body+"\n"});};
@@ -115,7 +121,7 @@ export function stratifiedSlugCase(s:OpenFoamCaseSpec,g:StratifiedSlugSettings):
  const monitors=meshResult.observed.map((_,i)=>`station${i} {type volFieldValue; libs (fieldFunctionObjects); regionType cellZone; name slugStation${i}; operation volAverage; fields (alpha.water); writeFields false; executeControl timeStep; executeInterval 1; writeControl timeStep; writeInterval 1;}`).join("\n");
  const flux=["inletAir","inletWater","outlet"].map(name=>`${name}Flux {type surfaceFieldValue; libs (fieldFunctionObjects); regionType patch; name ${name}; operation sum; fields (phi); writeFields false; executeControl timeStep; writeControl timeStep; writeInterval 1;}`).join("\n");
  put("system/controlDict",`application interFoam; startFrom startTime; startTime 0; stopAt endTime; endTime ${T}; deltaT ${dt}; adjustTimeStep yes; maxCo 0.4; maxAlphaCo 0.3; maxDeltaT ${dt}; writeControl adjustableRunTime; writeInterval ${T/4}; purgeWrite 0; writeFormat ascii; writePrecision 12; writeCompression off; timeFormat general; timePrecision 12; runTimeModifiable false;
- functions { ${monitors} \n ${flux} }`);
+ functions { ${monitors} \n ${flux}${chord?"\n"+mohmmedChordFunction(chord):""} }`);
  put("system/fvSchemes","ddtSchemes {default Euler;} gradSchemes {default Gauss linear;} divSchemes {default none; div(rhoPhi,U) Gauss limitedLinearV 1; div(phi,alpha) Gauss vanLeer; div(phirb,alpha) Gauss linear; div(((rho*nuEff)*dev2(T(grad(U))))) Gauss linear; div(rhoPhi,k) Gauss upwind; div(rhoPhi,omega) Gauss upwind; div(phi,k) Gauss upwind; div(phi,omega) Gauss upwind;} laplacianSchemes {default Gauss linear corrected;} interpolationSchemes {default linear;} snGradSchemes {default corrected;} wallDist {method meshWave;}");
  put("system/fvSolution",`solvers {"alpha.water.*" {nAlphaCorr 2; nAlphaSubCycles 1; cAlpha 1; MULESCorr yes; nLimiterIter 3; solver smoothSolver; smoother symGaussSeidel; tolerance 1e-9; relTol 0;}
  "p_rgh|pcorr" {solver GAMG; tolerance 1e-8; relTol 0.02; smoother GaussSeidel;} "p_rghFinal|pcorrFinal" {solver GAMG; tolerance 1e-8; relTol 0; smoother GaussSeidel;}
@@ -127,14 +133,15 @@ export function stratifiedSlugCase(s:OpenFoamCaseSpec,g:StratifiedSlugSettings):
   [rl,sourceRef.liquidDensityKgM3],[rl*nul,sourceRef.liquidDynamicViscosityPaS],
   [rg,sourceRef.gasDensityKgM3],[rg*nug,sourceRef.gasDynamicViscosityPaS],[sigma,sourceRef.surfaceTensionNm]
  ]).every(([a,b])=>Math.abs(a-b)<=1e-9*Math.abs(b));
- const reference={sourceMatchedPrimitiveInputs:sourceMatched,method:"INTERFOAM_FULL_CIRCULAR_3D_RANS_VOF_STRATIFIED_GENERATION_CANDIDATE",status:"HOLD_PHYSICAL_SLUG_AND_FORCE_QUALIFICATION",
-  geometry:g,source:sourceRef,stationsM:meshResult.observed,probeWidthM:meshResult.probeWidthM,cells:meshResult.cells,
+ const reference={sourceMatchedPrimitiveInputs:mohmmed?false:sourceMatched,method:"INTERFOAM_FULL_CIRCULAR_3D_RANS_VOF_STRATIFIED_GENERATION_CANDIDATE",status:"HOLD_PHYSICAL_SLUG_AND_FORCE_QUALIFICATION",
+  geometry:g,source:mohmmed?MOHMMED_SLUG_SOURCE:sourceRef,stationsM:meshResult.observed,probeWidthM:meshResult.probeWidthM,cells:meshResult.cells,
   liquidDensityKgM3:rl,liquidNuM2s:nul,initialHoldup:.5,gravityM2s:[0,-9.81,0],inletAreaM2:Math.PI*D*D/8,
   inletLiquidVelocityMs:2*jl,inletGasVelocityMs:2*jg,initialization:"FLAT_LAYER_NO_PLUG",outlet:"fixed zero p_rgh (gauge)",
+  ...(mohmmed?{sourceMatchedReportedInputs:Math.abs(D-.074)<1e-12&&Math.abs(L-8)<1e-12&&Math.abs(jl-.86)<1e-12&&Math.abs(jg-2.094)<1e-12,virtualProbeLayout:chord}:{}),
   limitations:["No upstream stratification plate / injector, simplified uniform velocity profiles, nominal turbulence intensity.",
    "Bounded computational length and time; volume-slab holdup is not an identical twin-wire measurement.",
    "Incompressible RANS VOF; no compressible gas closure, slug impact force or fatigue validation.",
-   "Threshold crossings alone are waves unless a downstream front is matched faster than mixture superficial velocity."]};
+   "Threshold crossings alone are waves unless a downstream front is matched faster than mixture superficial velocity.",...(mohmmed?["Source camera segmentation and acquisition duration not available; alpha chord is a diagnostic surrogate. Fluid properties are nominal, not measured; 54D/58D contradiction excluded."]:[])]};
  files.push({path:"slugGenerationReference.json",content:JSON.stringify(reference,null,2)});
  return {caseName:s.caseName,stlFilename:"",reynoldsNumber:Um*D/nul,cellEstimate:meshResult.cells,domainMin:[0,-D/2,-D/2],domainMax:[L,D/2,D/2],files};
 }

@@ -1,0 +1,91 @@
+name: CA-H02 measured compact natural slug candidate
+on:
+  push:
+    branches: [dot/ca-h02-mohmmed-20261230]
+  workflow_dispatch:
+jobs:
+  deck-browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: CA_H02_OUTPUT="$PWD/h02" npm test -- apps/studio-web/tests/caHMohmmedSlug.test.ts apps/studio-web/tests/caGStratifiedSlugHostedCase.test.ts apps/studio-web/tests/archBoundaries.test.ts
+      - run: python3 scripts/verify_ca_h02_slug.py --self-test && npm run typecheck:src && npm run typecheck:test && npm test -- --reporter=basic && npm run build && npm run check:dist
+      - name: Blank UI exports source-specific case and restores default
+        run: |
+          npm install --no-save --package-lock=false playwright@1.51.1
+          npx playwright install --with-deps chromium
+          npm --workspace=@g3d/studio-web run preview -- --host 127.0.0.1 --port 4194 > /tmp/h02-preview.log 2>&1 &
+          for i in {1..60}; do curl -fsS http://127.0.0.1:4194/ > /dev/null && break; sleep 1; done
+          CA_H02_EXPECTED="$PWD/h02" CA_H02_BROWSER_OUTPUT="$PWD/h02-browser" node scripts/ca-h02-slug-browser.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: h02-browser
+          path: h02-browser
+      - uses: actions/upload-artifact@v4
+        with:
+          name: h02-decks
+          path: h02
+  actual:
+    needs: deck-browser
+    runs-on: ubuntu-24.04
+    timeout-minutes: 330
+    strategy:
+      fail-fast: false
+      matrix:
+        tag: [coarse, fine]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: h02-decks
+          path: h02
+      - name: Independently pinned OpenFOAM natural stratified source
+        run: |
+          image=opencfd/openfoam-default@sha256:1cf4efd92bfc8d5429bb924e7992e6fe481cdd7ee5974dd49ec36313cdb6cfc1
+          docker pull "$image"
+          caseDir="$PWD/h02/h02_${{ matrix.tag }}"
+          docker run --rm --network none --user "$(id -u):$(id -g)" --entrypoint /bin/bash -v "$caseDir:/cases:rw" -w /cases "$image" -c '
+            set +e
+            source /usr/lib/openfoam/openfoam2512/etc/bashrc
+            set -e
+            echo "$WM_PROJECT_VERSION" > solver-version.txt
+            blockMesh > log.blockMesh 2>&1
+            checkMesh -allTopology -allGeometry > log.checkMesh 2>&1
+            grep -F "Mesh OK" log.checkMesh
+            setFields > log.setFields 2>&1
+            echo FLOW_STARTED > qualification-status.txt
+            set +e
+            timeout --kill-after=30s 18000s interFoam > log.interFoam 2>&1
+            rc=$?
+            set -e
+            if [ "$rc" -ne 0 ]; then
+              printf "FLOW_EXIT_%s\n" "$rc" > qualification-status.txt
+              exit "$rc"
+            fi
+            grep -x End log.interFoam
+            echo FLOW_EXECUTED > qualification-status.txt
+          '
+      - name: Actual 81D chord and frequency/length diagnostics (physical hold)
+        if: always()
+        run: python3 scripts/verify_ca_h02_slug.py "h02/h02_${{ matrix.tag }}"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: h02-${{ matrix.tag }}
+          path: |
+            h02/h02_${{ matrix.tag }}/h02-comparison.json
+            h02/h02_${{ matrix.tag }}/slugGenerationReference.json
+            h02/h02_${{ matrix.tag }}/log.*
+            h02/h02_${{ matrix.tag }}/postProcessing
+            h02/h02_${{ matrix.tag }}/solver-version.txt
+            h02/h02_${{ matrix.tag }}/qualification-status.txt
+            h02/h02_${{ matrix.tag }}/system
+            h02/h02_${{ matrix.tag }}/constant/polyMesh
+            h02/h02_${{ matrix.tag }}/0
