@@ -1,0 +1,33 @@
+import assert from "node:assert/strict";
+import {execFileSync} from "node:child_process";
+import {writeFile,mkdir} from "node:fs/promises";
+import {resolve} from "node:path";
+import {chromium} from "playwright";
+const out=process.env.SCREENSHOT_DIR||"ca-g-browser";await mkdir(out,{recursive:true});
+const b=await chromium.launch({headless:true,executablePath:process.env.CHROMIUM_PATH||undefined,args:["--no-sandbox","--disable-dev-shm-usage","--use-gl=angle","--use-angle=swiftshader","--enable-unsafe-swiftshader"]});
+try{
+ const ctx=await b.newContext({viewport:{width:1440,height:900},acceptDownloads:true}),p=await ctx.newPage(),errors=[];p.on("pageerror",e=>errors.push(String(e)));p.setDefaultTimeout(60000);
+ await p.goto(process.env.PIPE_STRESS_BROWSER_URL||"http://127.0.0.1:4188/",{waitUntil:"networkidle"});
+ await p.getByRole("button",{name:"Piping (EI)",exact:true}).click();
+ await p.getByRole("banner").getByRole("button",{name:"+ Blank",exact:true}).click();
+ await p.getByRole("button",{name:/OpenFOAM \(V3\)|Live CFD \(V3\)/}).first().click();
+ const foam=p.getByRole("dialog",{name:/Vertical 3 Live WSL2 OpenFOAM CFD Daemon/});await foam.waitFor();
+ await foam.getByLabel("Case name",{exact:true}).fill("venturi_CA_G_UI");
+ await foam.getByLabel("Domain Topology",{exact:true}).selectOption("cavitation_venturi");
+ const region=foam.getByRole("region",{name:"3D venturi cavitation FVM"});await region.waitFor();
+ assert(await foam.getByRole("button",{name:/Submit & Solve in WSL2/}).isDisabled());
+ const receipts=[];
+ for(const regime of ["bubbly","reentrant","liquid"]){
+  await region.getByLabel("Venturi source case").selectOption(regime);
+  const ev=p.waitForEvent("download");await foam.getByRole("button",{name:".tar",exact:true}).click();
+  const path=await (await ev).path(),members=execFileSync("tar",["-tf",path],{encoding:"utf8"}).split("\n");
+  const get=s=>execFileSync("tar",["-xOf",path,members.find(x=>x.endsWith(s))],{encoding:"utf8"});
+  const receipt=JSON.parse(get("venturiBenchmark.json"));assert.equal(receipt.regime,regime);assert.equal(receipt.status,"HOLD_EXPERIMENTAL_PHASE_AVERAGE_AND_ACOUSTIC_COLLAPSE");
+  assert.match(get("0/alpha.water"),/internalField uniform 1/);assert.match(get("constant/transportProperties"),/SchnerrSauer/);assert.match(get("system/blockMeshDict"),/arc /);
+  receipts.push(receipt);await p.screenshot({path:resolve(out,`CA-G-venturi-${regime}.png`)});
+ }
+ await region.getByLabel("Absolute vapour pressure (Pa)").fill("1000000");
+ await foam.getByRole("button",{name:".tar",exact:true}).click();
+ await foam.getByText(/Bounded 3D venturi mesh/).waitFor();
+ assert.deepEqual(errors,[]);await writeFile(resolve(out,"venturi-ui-receipts.json"),JSON.stringify({receipts,errors},null,2));
+}finally{await b.close();}

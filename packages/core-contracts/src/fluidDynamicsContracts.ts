@@ -1,3 +1,6 @@
+import type {EquilibriumFlashSource,EquilibriumFlashSettings,EquilibriumFlashResult} from "./equilibriumFlashContracts";
+import type {CompressibleCavityControlSpec,CompressibleCavityControlReceipt} from "./compressibleCavityContracts";
+import type {PulseTransferControl,TractionImpulseReceipt,PulseBeamReceipt} from "./pulseTransferContracts";
 import type {SolidTransientInput,SolidTransientReceipt} from "./solidTransientContracts";
 import type {WetStraightPipeSettings,WetStraightPipeReceipt} from "./wetModalContracts";
 import type {TractionSamplingComparison,DynamicShellModalReceipt,DynamicGaugeFatigueSettings,DynamicGaugeFatigueReceipt} from "./dynamicFatigueQualificationContracts";
@@ -138,6 +141,11 @@ export interface PipeSpanModalResult {
 }
 
 export interface FluidDynamicsPort {
+ solvePressureControlledFlash?(source:EquilibriumFlashSource,settings:EquilibriumFlashSettings):EquilibriumFlashResult;
+ solveCompressibleCavityControl?(spec:CompressibleCavityControlSpec):Promise<CompressibleCavityControlReceipt>;
+ createPulseTransferControl?(orientation:1|-1,originX:number,steps:number):PulseTransferControl;
+ auditTractionImpulse?(history:SurfaceTractionHistory):TractionImpulseReceipt;
+ solvePulseBeamControl?(orientation:1|-1,steps:number):PulseBeamReceipt;
  extrapolateSignedWeldGauge?(spec:SignedWeldGaugeSource):SignedWeldGaugeResult;
  transferSurfaceTraction?(spec:SurfaceTractionSource):SurfaceTractionReceipt;
  solveSurfaceTractionShell?(spec:SurfaceTractionSource,settings:SurfaceTractionShellSettings):Promise<SurfaceTractionShellResult>;

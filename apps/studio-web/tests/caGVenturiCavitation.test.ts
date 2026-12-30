@@ -5,8 +5,8 @@ import {generateOpenFoamCaseBundle} from "@g3d/exporter-cfd";
 import type {OpenFoamCaseSpec} from "@g3d/core-contracts";
 it("exports actual 360-degree phase-change FVM and keeps independent source separate",()=>{
  const root=process.env.CA_G_VENTURI_OUTPUT;
- for(const [name,regime,sec,rad,ax,dt] of [["bubbly_coarse","bubbly",4,2,96,2.5e-5],["bubbly_fine","bubbly",8,4,192,1.25e-5],["reentrant_coarse","reentrant",4,2,96,2.5e-5],["liquid_control","liquid",4,2,96,2.5e-5]] as const){
- const spec:OpenFoamCaseSpec={caseName:name,domainMode:"cavitation_venturi",solver:"interPhaseChangeFoam",turbulence:"kOmegaSST",fluidDensityKgM3:997,kinematicViscosityM2s:1.004e-6,inletVelocityMs:[(regime==="reentrant"?13.5:13.7)*(.01667/.05)**2,0,0],cavitationVenturi:{regime,sectionCells:sec,radialCells:rad,axialCells:ax,durationS:.06,maxDtS:dt,vapourPressurePa:2339}};
+ for(const [name,regime,sec,rad,ax,dt,duration] of [["bubbly_coarse","bubbly",4,2,96,2.5e-5,.06],["bubbly_coarse_time","bubbly",4,2,96,1.25e-5,.06],["bubbly_fine","bubbly",8,4,192,1.25e-5,.06],["bubbly_long","bubbly",4,2,96,2.5e-5,.24],["reentrant_coarse","reentrant",4,2,96,2.5e-5,.06],["reentrant_fine","reentrant",8,4,192,1.25e-5,.06],["liquid_control","liquid",4,2,96,2.5e-5,.06]] as const){
+ const spec:OpenFoamCaseSpec={caseName:name,domainMode:"cavitation_venturi",solver:"interPhaseChangeFoam",turbulence:"kOmegaSST",fluidDensityKgM3:997,kinematicViscosityM2s:1.004e-6,inletVelocityMs:[(regime==="reentrant"?13.5:13.7)*(.01667/.05)**2,0,0],cavitationVenturi:{regime,sectionCells:sec,radialCells:rad,axialCells:ax,durationS:duration,maxDtS:dt,vapourPressurePa:2339}};
  const b=generateOpenFoamCaseBundle(spec);const f=(p:string)=>b.files.find(x=>x.path===p)!.content;
  expect(f("0/alpha.water")).toContain("internalField uniform 1");
  expect(f("constant/transportProperties")).toContain("phaseChangeTwoPhaseMixture SchnerrSauer");

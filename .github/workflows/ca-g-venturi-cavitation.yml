@@ -9,7 +9,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        case: [bubbly_coarse, bubbly_fine, reentrant_coarse, liquid_control]
+        case: [bubbly_coarse, bubbly_coarse_time, bubbly_fine, bubbly_long, reentrant_coarse, reentrant_fine, liquid_control]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -64,3 +64,25 @@ jobs:
         with:
           name: ca-g-venturi-comparison
           path: ca-g-venturi/venturi-comparison.json
+  browser-export:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck:src && npm run build && npm run check:dist
+      - run: npm install --no-save --package-lock=false playwright@1.51.1 && npx playwright install --with-deps chromium
+      - run: |
+          npm --workspace=@g3d/studio-web run preview -- --host 127.0.0.1 --port 4188 > preview.log 2>&1 &
+          for i in $(seq 1 60); do curl -sf http://127.0.0.1:4188/ >/dev/null && break; sleep 1; done
+          PIPE_STRESS_BROWSER_URL=http://127.0.0.1:4188/ node scripts/ca-g-venturi-browser.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ca-g-venturi-browser
+          path: |
+            ca-g-browser
+            preview.log

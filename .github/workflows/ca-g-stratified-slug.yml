@@ -1,0 +1,100 @@
+name: CA-G04 natural stratified 3D slug candidate
+on:
+  pull_request:
+  workflow_dispatch:
+jobs:
+  deck-and-browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: CA_G_SLUG_OUTPUT="$PWD/ca-g-slug" npm test -- apps/studio-web/tests/caGStratifiedSlugHostedCase.test.ts apps/studio-web/tests/archBoundaries.test.ts
+      - run: python3 scripts/verify_ca_g_slug.py . --self-test
+      - run: npm run typecheck:src && npm run typecheck:test && npm run build && npm run check:dist
+      - name: Actual blank-project browser export
+        run: |
+          npm install --no-save --package-lock=false playwright@1.51.1
+          npx playwright install --with-deps chromium
+          npm --workspace=@g3d/studio-web run preview -- --host 127.0.0.1 --port 4194 > /tmp/ca-g-slug-preview.log 2>&1 &
+          for i in {1..60}; do curl -fsS http://127.0.0.1:4194/ > /dev/null && break; sleep 1; done
+          CA_G_SLUG_EXPECTED="$PWD/ca-g-slug" CA_G_SLUG_BROWSER_OUTPUT="$PWD/ca-g-slug-browser" node scripts/ca-g-slug-browser.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ca-g-slug-browser
+          path: ca-g-slug-browser
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ca-g-slug-decks
+          path: ca-g-slug
+  actual-stratified-fvm:
+    needs: deck-and-browser
+    runs-on: ubuntu-24.04
+    timeout-minutes: 80
+    strategy:
+      fail-fast: false
+      matrix:
+        tag: [coarse, fine, fine_time, fine_seed]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: ca-g-slug-decks
+          path: ca-g-slug
+      - name: Actual pinned OpenFOAM 2512 full-3D segregated inlet
+        run: |
+          image=opencfd/openfoam-default@sha256:1cf4efd92bfc8d5429bb924e7992e6fe481cdd7ee5974dd49ec36313cdb6cfc1
+          docker pull "$image"
+          caseDir="$PWD/ca-g-slug/slug_${{ matrix.tag }}"
+          docker run --rm --network none --user "$(id -u):$(id -g)" --entrypoint /bin/bash -v "$caseDir:/cases:rw" -w /cases "$image" -c '
+            set +e
+            source /usr/lib/openfoam/openfoam2512/etc/bashrc
+            set -e
+            echo "$WM_PROJECT_VERSION" > solver-version.txt
+            blockMesh > log.blockMesh 2>&1
+            checkMesh -allTopology -allGeometry > log.checkMesh 2>&1
+            grep -F "Mesh OK" log.checkMesh
+            setFields > log.setFields 2>&1
+            timeout 4200s interFoam > log.interFoam 2>&1
+            echo FLOW_EXECUTED > qualification-status.txt
+          '
+      - name: Actual station holdup, velocity discrimination and published frequency comparison
+        if: always()
+        run: python3 scripts/verify_ca_g_slug.py "ca-g-slug/slug_${{ matrix.tag }}"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ca-g-slug-${{ matrix.tag }}
+          path: |
+            ca-g-slug/slug_${{ matrix.tag }}/slug-*.json
+            ca-g-slug/slug_${{ matrix.tag }}/slugGenerationReference.json
+            ca-g-slug/slug_${{ matrix.tag }}/log.*
+            ca-g-slug/slug_${{ matrix.tag }}/postProcessing
+            ca-g-slug/slug_${{ matrix.tag }}/solver-version.txt
+            ca-g-slug/slug_${{ matrix.tag }}/qualification-status.txt
+            ca-g-slug/slug_${{ matrix.tag }}/system
+            ca-g-slug/slug_${{ matrix.tag }}/constant/polyMesh
+            ca-g-slug/slug_${{ matrix.tag }}/0
+            ca-g-slug/slug_${{ matrix.tag }}/[1-9]*/alpha.water
+  matrix-reconciliation:
+    needs: actual-stratified-fvm
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: ca-g-slug-*
+          path: reconciliation
+      - run: python3 scripts/verify_ca_g_slug_matrix.py reconciliation
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ca-g-slug-matrix-summary
+          path: reconciliation/slug-matrix-summary.json

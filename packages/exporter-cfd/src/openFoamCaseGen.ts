@@ -1,4 +1,5 @@
 import {venturiCavitationCase} from "./venturiCavitationCase";
+import {stratifiedSlugCase} from "./stratifiedSlugCase";
 import {vofPlugControlCase} from "./vofPlugControlCase";
 import type {
   CfdExporterPort,
@@ -29,6 +30,7 @@ export function generateOpenFoamCaseBundle(
 ): OpenFoamCaseBundle {
   if(spec.domainMode==="cavitation_venturi")return venturiCavitationCase(spec);
   if(spec.solver==="interPhaseChangeFoam")throw Error("Phase-change solver requires explicit cavitation venturi topology.");
+  if(spec.domainMode==="stratified_slug_control"){if(!spec.stratifiedSlugControl)throw Error("Explicit stratified slug controls required");return stratifiedSlugCase(spec,spec.stratifiedSlugControl);}
   if(spec.domainMode==="vof_plug_control")return vofPlugControlCase(spec);
   if(spec.domainMode==="laminar_channel")return channelCase(spec);
   if(spec.domainMode==="laminar_round_pipe")return laminarRoundPipeCase(spec);

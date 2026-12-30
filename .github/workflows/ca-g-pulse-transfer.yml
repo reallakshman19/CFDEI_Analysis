@@ -1,0 +1,48 @@
+name: CA-G05 signed pulse transfer qualification
+on:
+  pull_request:
+  workflow_dispatch:
+jobs:
+  signed-pulse-transfer:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - run: |
+          npm ci
+          npm run typecheck:src && npm run typecheck:test
+          CA_G_PULSE_OUTPUT="$PWD/ca-g-pulse-evidence" npm test -- apps/studio-web/tests/caGPulseTransfer.test.ts apps/studio-web/tests/archBoundaries.test.ts
+          python3 -m venv "$RUNNER_TEMP/pulse"
+          "$RUNNER_TEMP/pulse/bin/pip" install numpy==2.2.6 scipy==1.15.3
+          "$RUNNER_TEMP/pulse/bin/python" scripts/verify_ca_g_pulse_beam.py ca-g-pulse-evidence
+      - run: cargo install wasm-pack --version 0.13.1 --locked
+      - name: Fresh source WASM candidate and build
+        env:
+          RUSTFLAGS: "-C target-feature=+simd128 -C link-arg=--max-memory=1073741824"
+        run: |
+          wasm-pack build crates/fea-kernel-rs --release --target web --out-dir "$PWD/ca-g-runtime" -- --features wasm
+          node scripts/verify_ca_g_pulse_wasm.mjs ca-g-pulse-evidence ca-g-runtime
+          cp ca-g-runtime/fea_kernel_rs* packages/solver-fea/src/wasm-shell-candidate/
+          npm run build && npm run check:dist
+          npm install --no-save --package-lock=false playwright@1.51.1
+          npx playwright install --with-deps chromium
+      - name: Actual signed three-method coupon browser
+        run: |
+          npm --workspace=@g3d/studio-web run preview -- --host 127.0.0.1 --port 4190 > pulse-preview.log 2>&1 &
+          for i in $(seq 1 60); do curl -sf http://127.0.0.1:4190/ >/dev/null && break; sleep 1; done
+          CA_G_PULSE_DIRECT="$PWD/ca-g-pulse-evidence" PIPE_STRESS_BROWSER_URL=http://127.0.0.1:4190/ node scripts/ca-g-pulse-browser.mjs ca-g-pulse-browser
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ca-g-signed-pulse-evidence
+          path: |
+            ca-g-pulse-evidence
+            ca-g-pulse-browser
+            pulse-preview.log

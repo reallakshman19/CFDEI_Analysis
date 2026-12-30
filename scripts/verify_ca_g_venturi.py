@@ -1,5 +1,5 @@
 """Score only matching area-integrated CT quantities; no fabricated experimental onset."""
-import json, math, pathlib, sys
+import json, math, pathlib, sys, re
 import numpy as np
 root=pathlib.Path(sys.argv[1])
 rows=[]
@@ -10,8 +10,11 @@ for case in sorted(root.iterdir()):
  for i,x in enumerate(ref["reference"]["xOverL"]):
   files=list((case/"postProcessing"/f"station_{i}").glob("*/*.dat"))
   samples=[]
+  areas=[]
   for file in files:
    for line in file.read_text().splitlines():
+    if line.startswith("# Area"):
+     areas.append(float(line.split(":")[-1]));continue
     if not line or line.startswith("#"):continue
     val=line.split()
     if len(val)>=2:samples.append([float(val[0]),1-float(val[-1])])
@@ -24,13 +27,16 @@ for case in sorted(root.iterdir()):
   if len(chosen)<3 or chosen[-1,0]<ref["durationS"]*.95:raise ValueError("Incomplete source window")
   mean=float(np.trapezoid(chosen[:,1],chosen[:,0])/(chosen[-1,0]-chosen[0,0]))
   target=ref["reference"]["vapourAreaMm2"][i]/ref["reference"]["nominalAreaMm2"][i] if ref["regime"]!="liquid" else None
-  records.append({"xOverL":x,"computedAreaMeanVoid":mean,"measuredAreaIntegralOverNominal":target,"errorPct":None if target is None else 100*(mean-target)/target,"samples":len(chosen),"startS":float(chosen[0,0]),"endS":float(chosen[-1,0])})
+  actual_area=areas[-1]*1e6 if areas else None
+  area_error=None if target is None or actual_area is None else 100*(actual_area-ref["reference"]["nominalAreaMm2"][i])/ref["reference"]["nominalAreaMm2"][i]
+  records.append({"xOverL":x,"actualAreaMm2":actual_area,"areaErrorPct":area_error,"computedAreaMeanVoid":mean,"measuredAreaIntegralOverNominal":target,"errorPct":None if target is None else 100*(mean-target)/target,"samples":len(chosen),"startS":float(chosen[0,0]),"endS":float(chosen[-1,0])})
  rows.append({"case":case.name,"regime":ref["regime"],"method":ref["method"],"sigma":ref["computedSigma"],"cells":ref["mesh"]["cells"],"records":records,"status":"HOLD_SHORT_WINDOW_AND_MODEL_EQUIVALENCE" if ref["regime"]!="liquid" else "NUMERICAL_NONCAVITATING_CONTROL","maxReferenceAbsErrorPct":max((abs(x["errorPct"]) for x in records if x["errorPct"] is not None),default=None)})
-coarse=next((x for x in rows if x["case"]=="bubbly_coarse"),None)
-fine=next((x for x in rows if x["case"]=="bubbly_fine"),None)
-comparison=None
-if coarse and fine:
- a=np.array([x["computedAreaMeanVoid"] for x in coarse["records"]]);b=np.array([x["computedAreaMeanVoid"] for x in fine["records"]])
- comparison={"rmsPct":float(100*np.linalg.norm(a-b)/max(np.linalg.norm(b),1e-12)),"maxAbsoluteVoidDifference":float(np.max(abs(a-b)))}
-(root/"venturi-comparison.json").write_text(json.dumps({"cases":rows,"meshAndTimeChange":comparison,"claim":"Source-generated isothermal phase-change control only. No collapse-wave, measured inception or stationary phase-average claim."},indent=2))
-print(json.dumps({"cases":[{k:v for k,v in x.items() if k!="records"} for x in rows],"meshAndTimeChange":comparison}))
+def change(a_name,b_name):
+ a=next((x for x in rows if x["case"]==a_name),None)
+ b=next((x for x in rows if x["case"]==b_name),None)
+ if not a or not b:return None
+ x=np.array([v["computedAreaMeanVoid"] for v in a["records"]]);y=np.array([v["computedAreaMeanVoid"] for v in b["records"]])
+ return {"rmsPct":float(100*np.linalg.norm(x-y)/max(np.linalg.norm(y),1e-12)),"maxAbsoluteVoidDifference":float(np.max(abs(x-y)))}
+comparison={"sameMeshTimeRefinement":change("bubbly_coarse","bubbly_coarse_time"),"sameDtMeshRefinement":change("bubbly_coarse_time","bubbly_fine"),"extendedWindowSensitivity":change("bubbly_coarse","bubbly_long"),"reentrantCombinedSensitivity":change("reentrant_coarse","reentrant_fine")}
+(root/"venturi-comparison.json").write_text(json.dumps({"cases":rows,"refinement":comparison,"claim":"Source-generated isothermal phase-change control only. No collapse-wave, measured inception or stationary phase-average claim."},indent=2))
+print(json.dumps({"cases":[{k:v for k,v in x.items() if k!="records"} for x in rows],"refinement":comparison}))

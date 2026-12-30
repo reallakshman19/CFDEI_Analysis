@@ -64,3 +64,8 @@ export * from "./surfaceTractionHistoryContracts";
 export * from "./dynamicFatigueQualificationContracts";
 export * from "./wetModalContracts";
 export * from "./solidTransientContracts";
+
+export * from "./pulseTransferContracts";
+
+export * from "./equilibriumFlashContracts";
+export * from "./compressibleCavityContracts";
