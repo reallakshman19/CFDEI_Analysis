@@ -45,10 +45,20 @@ for case in sorted(root.iterdir()):
   comparable=integral is not None and abs(area_error)<=5
   records.append({"xOverL":x,"actualAreaMm2":actual_area,"areaErrorPct":area_error,"peakSampledVoid":float(np.max(a[:,1])),"computedAreaMeanVoid":mean,"computedIntegralOverSourceNominal":integral,"measuredAreaIntegralOverNominal":target,"comparisonStatus":"COMPARABLE_NUMERIC_AREA_CONTROL" if comparable else "HOLD_GEOMETRY_OR_NO_MEASURED_TARGET","errorPct":100*(integral-target)/target if comparable else None,"samples":len(chosen),"startS":float(chosen[0,0]),"endS":float(chosen[-1,0])})
  log=case/"log.interPhaseChangeFoam"
+ alpha_mode=ref.get("alphaAdvection","IMPLICIT_CORRECTED")
+ log_text=log.read_text() if log.exists() else ""
+ solves=re.findall(r"Solving for alpha\.water, Initial residual = ([^,]+), Final residual = ([^,]+), No Iterations (\d+)",log_text)
+ cap=sum(int(n)>=1000 for _,_,n in solves)
+ unresolved=sum(float(v)>1e-6 for _,v,_ in solves)
+ alpha_audit={"method":alpha_mode,"linearSolves":len(solves),"iterationCapHits":cap,"unresolvedResidualsAbove1e6":unresolved,"worstFinalResidual":max((float(v) for _,v,_ in solves),default=None),"actualMulesCorrectionCount":len(re.findall(r"MULES: (?:Correcting|Solving for) alpha\.water",log_text))}
+ alpha_audit["status"]=("HOLD_ALPHA_LINEAR_SOLVER_NONCONVERGENCE" if unresolved or cap or not solves else "WITHIN_LINEAR_RESIDUAL_SCREEN") if alpha_mode=="IMPLICIT_CORRECTED" else ("EXPLICIT_MULES_BOUND_CHECK_ONLY" if alpha_audit["actualMulesCorrectionCount"] else "HOLD_EXPLICIT_MULES_EVIDENCE_MISSING")
  domain_min=[float(x) for x in re.findall(r"Min\(alpha\.water\)\s*=\s*([+\-0-9.eE]+)",log.read_text())] if log.exists() else []
+ domain_max=[float(x) for x in re.findall(r"Max\(alpha\.water\)\s*=\s*([+\-0-9.eE]+)",log_text)]
  peak=max(x["peakSampledVoid"] for x in records)
  status="HOLD_SHORT_WINDOW_AND_MODEL_EQUIVALENCE" if ref["regime"]!="liquid" else liquid_gate(peak,domain_min)
- rows.append({"case":case.name,"regime":ref["regime"],"method":ref["method"],"sigma":ref["computedSigma"],"cells":ref["mesh"]["cells"],"records":records,"status":status,"maxStationSampledVoid":peak,"domainMinimumAlphaWater":min(domain_min,default=None),"domainSamples":len(domain_min),"maxReferenceAbsErrorPct":max((abs(x["errorPct"]) for x in records if x["errorPct"] is not None and x["actualAreaMm2"] is not None),default=None)})
+ if alpha_audit["status"].startswith("HOLD"):status=alpha_audit["status"]
+ if not domain_min or not domain_max or min(domain_min)<-1e-5 or max(domain_max)>1.00001:status="HOLD_INVALID_DOMAIN_PHASE_BOUND"
+ rows.append({"case":case.name,"alphaAudit":alpha_audit,"regime":ref["regime"],"method":ref["method"],"sigma":ref["computedSigma"],"cells":ref["mesh"]["cells"],"records":records,"status":status,"maxStationSampledVoid":peak,"domainMinimumAlphaWater":min(domain_min,default=None),"domainSamples":len(domain_min),"domainMaximumAlphaWater":max(domain_max,default=None),"maxReferenceAbsErrorPct":max((abs(x["errorPct"]) for x in records if x["errorPct"] is not None and x["actualAreaMm2"] is not None),default=None)})
 def change(a_name,b_name):
  a=next((x for x in rows if x["case"]==a_name),None)
  b=next((x for x in rows if x["case"]==b_name),None)

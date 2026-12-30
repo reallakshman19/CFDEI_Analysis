@@ -1,0 +1,70 @@
+name: CA-G diagnostic alpha advection
+on:
+  push:
+    branches: [dot/ca-g-alpha-advection-diagnostic-20261230]
+jobs:
+  explicit-mules:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        case: [liquid_control,reentrant_coarse,reentrant_fine,bubbly_fine]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck:src && CA_G_ALPHA_OUTPUT="$PWD/ca-g-alpha" npm test -- apps/studio-web/tests/caGAlphaAdvectionDiagnostic.test.ts apps/studio-web/tests/archBoundaries.test.ts
+      - name: Explicit conservative MULES diagnostic with bounded wall-clock and retained logs
+        run: |
+          image=opencfd/openfoam-default@sha256:1cf4efd92bfc8d5429bb924e7992e6fe481cdd7ee5974dd49ec36313cdb6cfc1
+          docker pull "$image"
+          docker run --rm --network none --user "$(id -u):$(id -g)" --entrypoint /bin/bash -v "$PWD/ca-g-alpha/${{matrix.case}}:/cases:rw" -w /cases "$image" -c '
+            set +e
+            source /usr/lib/openfoam/openfoam2512/etc/bashrc
+            set -e
+            echo "$WM_PROJECT_VERSION" > solver-version.txt
+            blockMesh > log.blockMesh 2>&1
+            checkMesh -allTopology -allGeometry > log.checkMesh 2>&1
+            grep -F "Mesh OK" log.checkMesh
+            if timeout 1740s interPhaseChangeFoam > log.interPhaseChangeFoam 2>&1; then
+              grep -x "End" log.interPhaseChangeFoam
+            else
+              rc=$?; tail -30 log.interPhaseChangeFoam; echo "$rc" > execution-exit-code.txt; exit "$rc"
+            fi
+          '
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: alpha-explicit-${{matrix.case}}
+          path: |
+            ca-g-alpha/${{matrix.case}}/venturiBenchmark.json
+            ca-g-alpha/${{matrix.case}}/postProcessing
+            ca-g-alpha/${{matrix.case}}/log.*
+            ca-g-alpha/${{matrix.case}}/solver-version.txt
+            ca-g-alpha/${{matrix.case}}/execution-exit-code.txt
+            ca-g-alpha/${{matrix.case}}/system
+  compare:
+    needs: explicit-mules
+    if: always()
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: alpha-explicit-*
+          path: ca-g-alpha
+      - run: |
+          python3 -m venv "$RUNNER_TEMP/cag"
+          "$RUNNER_TEMP/cag/bin/pip" install numpy==2.2.6
+          for d in ca-g-alpha/alpha-explicit-*; do mv "$d" "ca-g-alpha/${d##*alpha-explicit-}"; done
+          "$RUNNER_TEMP/cag/bin/python" scripts/verify_ca_g_venturi.py --self-test
+          "$RUNNER_TEMP/cag/bin/python" scripts/verify_ca_g_venturi.py ca-g-alpha
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: alpha-advection-comparison
+          path: ca-g-alpha/venturi-comparison.json
