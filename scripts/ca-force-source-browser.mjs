@@ -95,7 +95,7 @@ try{
  await shell.getByText("HOLD_WELD_STRESS_AND_FATIGUE",{exact:true}).waitFor({timeout:110000});
  dl=page.waitForEvent("download");await shell.getByRole("button",{name:"Download mapped shell response"}).click();const refined=JSON.parse(await readFile(await(await dl).path(),"utf8"));
  const nativeRefined=(await readFile(resolve(process.argv[4],"bodyfit_elbow_8_total_refined","native.csv"),"utf8")).trim().split(/\r?\n/).slice(1).map(l=>l.split(",").map(Number));
- assert.equal(refined.nodeIds.length,nativeRefined.length);assert.equal(refined.settings.refinementLevels,2);assert.deepEqual(refined.nodeIds.slice(0,actual.nodeIds.length),actual.nodeIds);
+ assert.equal(refined.nodeIds.length,nativeRefined.length);assert.equal(refined.settings.refinementLevels,2);assert.equal(refined.convergence.length,3);assert.deepEqual(refined.nodeIds.slice(0,actual.nodeIds.length),actual.nodeIds);
  const ref2=nativeRefined.flatMap(v=>v.slice(1,4)),rms2=Math.sqrt(ref2.reduce((s,v,i)=>s+(v-refined.displacementM[i])**2,0)/ref2.reduce((s,v)=>s+v*v,0));
  assert(rms2<1e-4,"Refined mapped shell native/browser deviation "+rms2);
  await page.screenshot({path:resolve(out,"actual-refined-mapped-shell-response.png")});await writeFile(resolve(out,"actual-refined-mapped-shell-response.json"),JSON.stringify({refined,nativeRmsRelative:rms2,pageErrors:errors}));

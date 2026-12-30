@@ -23,6 +23,10 @@ export function buildSurfaceTractionShellConfig(source:SurfaceTractionSource,set
 }
 export function solveSurfaceTractionShell(source:SurfaceTractionSource,settings:SurfaceTractionShellSettings):Promise<SurfaceTractionShellResult>{
  const {cfg,nodeIds}=buildSurfaceTractionShellConfig(source,settings);
+ const levels=settings.refinementLevels??0;
+ // Progressive solves share the isolated worker allocator, and expose actual convergence.
+ // A fresh high-level mesh can exhaust the bounded WASM heap despite staged success.
+ const configs=Array.from({length:levels+1},(_,i)=>i===levels?cfg:buildSurfaceTractionShellConfig(source,{...settings,refinementLevels:i as 0|1|2}).cfg);
  return new Promise((resolve,reject)=>{
   const worker=new Worker(new URL("./surfaceTractionShellWorker.ts",import.meta.url),{type:"module"});
   const timeout=setTimeout(()=>{worker.terminate();reject(Error("Explicit static shell worker timed out."));},90000);
@@ -30,7 +34,7 @@ export function solveSurfaceTractionShell(source:SurfaceTractionSource,settings:
   worker.onmessage=e=>{clearTimeout(timeout);worker.terminate();if(e.data.error){reject(Error(e.data.error));return;}
    const r=e.data.result,disp=Array.from(r.nodal_disp_f32 as ArrayLike<number>),stress=Array.from(r.nodal_von_mises_f32 as ArrayLike<number>);
    if(disp.length!==3*nodeIds.length||stress.length!==nodeIds.length||![r.max_disp_m,r.max_von_mises_pa,...disp,...stress].every(Number.isFinite)){reject(Error("Invalid structural result."));return;}
-   resolve({method:"LINEAR_MITC4_MAPPED_TRACTION_STATIC",status:"HOLD_WELD_STRESS_AND_FATIGUE",runtime:"ISOLATED_RUST_WASM",sourceId:source.sourceId,targetMeshId:source.targetMeshId,settings:structuredClone(settings),nodeIds,nodeCoordsM:cfg.node_coords,quads:cfg.quad_conn,displacementM:disp,nodalSurfaceVmPa:stress,maxDisplacementM:r.max_disp_m,maxSurfaceVmPa:r.max_von_mises_pa});
-  };worker.postMessage(cfg);
+   resolve({method:"LINEAR_MITC4_MAPPED_TRACTION_STATIC",status:"HOLD_WELD_STRESS_AND_FATIGUE",runtime:"ISOLATED_RUST_WASM",sourceId:source.sourceId,targetMeshId:source.targetMeshId,settings:structuredClone(settings),nodeIds,nodeCoordsM:cfg.node_coords,quads:cfg.quad_conn,displacementM:disp,nodalSurfaceVmPa:stress,maxDisplacementM:r.max_disp_m,maxSurfaceVmPa:r.max_von_mises_pa,convergence:e.data.convergence});
+  };worker.postMessage(configs);
  });
 }

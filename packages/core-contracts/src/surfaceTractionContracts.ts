@@ -39,4 +39,5 @@ export interface SurfaceTractionShellResult {
  nodeIds:string[];nodeCoordsM:number[];quads:number[];
  displacementM:number[];nodalSurfaceVmPa:number[];
  maxDisplacementM:number;maxSurfaceVmPa:number;
+ convergence:{level:number;nodes:number;maxDisplacementM:number;maxSurfaceVmPa:number;wasmMemoryBytes:number}[];
 }
