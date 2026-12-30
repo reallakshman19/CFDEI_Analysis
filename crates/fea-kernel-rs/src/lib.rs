@@ -25,6 +25,7 @@ pub mod psd;
 pub mod shell_mitc4;
 pub mod shell_harmonic_linear;
 pub mod shell_traction_transient;
+pub mod solid_traction_transient;
 pub mod shell_inertia;
 pub mod geom_tl_control;
 pub mod tee_shell_mesh;
@@ -51,6 +52,8 @@ mod traction_transient_reference;
 mod weld_gauge_coupon_reference;
 #[cfg(test)]
 mod weld_fillet_reference;
+#[cfg(test)]
+mod solid_transient_reference;
 
 #[cfg(feature = "wasm-threads")]
 pub use wasm_bindgen_rayon::init_thread_pool;

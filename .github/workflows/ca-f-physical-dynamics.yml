@@ -14,11 +14,11 @@ jobs:
           cache: npm
       - run: npm ci
       - run: CA_F_OUTPUT="$PWD/ca-f-evidence" npm test -- apps/studio-web/tests/caFHighBandwidthSource.test.ts
-      - name: Actual independent OpenFOAM integration at both time steps
+      - name: Actual independent OpenFOAM integration at three time steps
         run: |
           image=opencfd/openfoam-default@sha256:1cf4efd92bfc8d5429bb924e7992e6fe481cdd7ee5974dd49ec36313cdb6cfc1
           docker pull "$image"
-          for tag in coarse fine; do
+          for tag in coarse fine finer; do
             docker run --rm --network none --user "$(id -u):$(id -g)" --entrypoint /bin/bash -v "$PWD/ca-f-evidence/$tag:/cases:rw" -w /cases/transient_bodyfit_rans "$image" -c '
               set +e
               source /usr/lib/openfoam/openfoam2512/etc/bashrc
@@ -41,7 +41,7 @@ jobs:
         if: always()
         run: |
           mkdir -p ca-f-raw
-          for tag in coarse fine; do
+          for tag in coarse fine finer; do
             (cd ca-f-evidence/$tag/transient_bodyfit_rans && tar -czf "../../../ca-f-raw/$tag.tar.gz" constant/polyMesh system/controlDict case-input.json physicalBoundaryForceSource.json postProcessing log.* solver-version.txt qualification-status.txt */force */moment)
             split -b 20m "ca-f-raw/$tag.tar.gz" "ca-f-raw/$tag.part-"
             rm "ca-f-raw/$tag.tar.gz"
@@ -57,5 +57,71 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: ca-f-source-raw
-          path: ca-f-raw
+          name: ca-f-source-raw-coarse
+          path: ca-f-raw/coarse.part-*
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ca-f-source-raw-fine-a
+          path: ca-f-raw/fine.part-aa
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ca-f-source-raw-fine-b
+          path: ca-f-raw/fine.part-ab
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ca-f-source-raw-finer-a
+          path: ca-f-raw/finer.part-aa
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ca-f-source-raw-finer-b
+          path: ca-f-raw/finer.part-ab
+
+  wet-modal:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: CA_F_WET_OUTPUT="$PWD/ca-f-wet" npm test -- apps/studio-web/tests/caFWetStraightPipe.test.ts
+      - run: node scripts/ca-f-wet-modal-wasm.mjs ca-f-wet && node scripts/ca-f-wet-beam-wasm.mjs ca-f-wet
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ca-f-wet-modal-qualification
+          path: ca-f-wet
+  dynamic-fillet-native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: python3 scripts/prepare_ca_weld_fillet.py ca-f-weld
+      - name: Actual native solid transient on explicit double fillet
+        run: CA_F_WELD_OUTPUT="$PWD/ca-f-weld" cargo +stable test --release --locked --manifest-path crates/fea-kernel-rs/Cargo.toml native_dynamic_fillet -- --ignored --nocapture
+      - name: Actual independent CalculiX dynamic signed gauge histories
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y calculix-ccx
+          dpkg-query -W calculix-ccx > ca-f-weld/solver-version.txt
+          python3 -m venv "$RUNNER_TEMP/ca-f-weld"
+          "$RUNNER_TEMP/ca-f-weld/bin/pip" install numpy==2.2.6
+          OPENBLAS_NUM_THREADS=1 "$RUNNER_TEMP/ca-f-weld/bin/python" scripts/verify_ca_f_dynamic_fillet.py ca-f-weld
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ca-f-weld-dynamic-qualification
+          path: |
+            ca-f-weld/dynamic-fillet-comparison.json
+            ca-f-weld/solver-version.txt
+            ca-f-weld/*/dynamic-native-*.json
+            ca-f-weld/*/mesh-receipt.json
+            ca-f-weld/*/dynamic_ccx_*/case.inp
+            ca-f-weld/*/dynamic_ccx_*/ccx.log
