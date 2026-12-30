@@ -6,7 +6,8 @@ export type OpenFoamSolverKind =
   | "pimpleFoam"
   | "buoyantBoussinesqSimpleFoam"
   | "rhoPimpleFoam"
-  | "interFoam";
+  | "interFoam"
+  | "interPhaseChangeFoam";
 
 export type OpenFoamTurbulenceModel =
   | "laminar"
@@ -22,7 +23,8 @@ export type OpenFoamDomainMode =
   | "internal_deadleg_tee"
   | "laminar_channel"
   | "laminar_round_pipe"
-  | "vof_plug_control";
+  | "vof_plug_control"
+  | "cavitation_venturi";
 
 export interface OpenFoamCaseSpec {
   caseName: string;
@@ -37,6 +39,7 @@ export interface OpenFoamCaseSpec {
   channelGapM?:number;
   channelNx?:number;
   channelNy?:number;
+  cavitationVenturi?:{regime:"bubbly"|"reentrant"|"liquid";sectionCells:number;radialCells:number;axialCells:number;durationS:number;maxDtS:number;vapourPressurePa:number};
   vofPlugControl?:{lengthM:number;widthM:number;nx:number;crossCells:number;startM:number;endM:number;dtS:number;gasDensityKgM3:number;gasNuM2s:number};
   inletVelocityMs: Vec3;
   kinematicViscosityM2s: number;
