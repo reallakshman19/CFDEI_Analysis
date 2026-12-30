@@ -7,10 +7,10 @@ import json, math, pathlib, re, sys, hashlib
 p=pathlib.Path(sys.argv[1]); tier=sys.argv[2]
 r=json.loads((p/"venturiBenchmark.json").read_text())
 assert r["regime"]=="reentrant" and r["sourcePressureProxy"]["targetQm3s"]==.002948
-configs={"10D_short":(10,False,4,2,1),"10D_full":(10,True,4,2,1),"40D_coarse":(40,True,4,2,1),"40D_medium":(40,True,6,3,1.5),"40D_fine":(40,True,8,4,2),"40D_medium_long":(40,True,6,3,1.5),"40D_wall1":(40,True,8,8,2),"40D_wall2":(40,True,8,12,3)}
+configs={"10D_short":(10,False,4,2,1),"10D_full":(10,True,4,2,1),"40D_coarse":(40,True,4,2,1),"40D_medium":(40,True,6,3,1.5),"40D_fine":(40,True,8,4,2),"40D_medium_long":(40,True,6,3,1.5),"40D_wall1":(40,True,8,8,2),"40D_wall2":(40,True,8,12,3),"40D_guard10":(40,True,8,10,3),"40D_guard12":(40,True,8,10,3),"40D_guard18":(40,True,8,10,3)}
 entrance,full,section,radial,scale=configs[tier]
-iterations={"40D_medium_long":3000,"40D_wall1":1800,"40D_wall2":1800}.get(tier,1200)
-wallGrading={"40D_wall1":.15,"40D_wall2":.03}.get(tier,1.)
+iterations={"40D_medium_long":3000,"40D_wall1":1800,"40D_wall2":1800,"40D_guard10":1800,"40D_guard12":1800,"40D_guard18":1800}.get(tier,1200)
+wallGrading={"40D_wall1":.15,"40D_wall2":.03,"40D_guard10":.10,"40D_guard12":.12,"40D_guard18":.18}.get(tier,1.)
 mfile=p/"system/blockMeshDict";m=mfile.read_text()
 points=re.findall(r"\(([-+\d.eE]+) ([-+\d.eE]+) ([-+\d.eE]+)\)",m.split("vertices (",1)[1].split("); blocks",1)[0]);assert len(points)==40
 x0,x1,x3,x4=[points[i][0] for i in (0,8,24,32)]
