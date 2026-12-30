@@ -56,9 +56,14 @@ export function EquilibriumFlashPanel({engine}:{engine?:FluidDynamicsPort}){
    {active.stations.map(v=><tr key={v.stationM} className={v.relativeErrorPct>5?"text-amber-300":""}><td>{v.stationM} m</td><td>{fmt(v.measuredMeanVoid)}</td><td>{fmt(v.calculatedVoid)}</td><td>{fmt(v.absoluteErrorPctPoints,3)}</td><td>{fmt(v.relativeErrorPct,3)}</td></tr>)}
   </tbody></table>
   <p>Numerical startup is not matched to WMS steady measurements; chart is the simulated mass/enthalpy control only.</p>
-  <svg role="img" aria-label="Synthetic numerical startup void history" viewBox="0 0 320 110" className="w-full max-h-40 bg-slate-950">
+  <div className="flex flex-wrap gap-3">{active.stations.map((st,j)=><span key={st.stationM} style={{color:j%2===0?"#38bdf8":"#fbbf24"}}>● Station {st.stationM} m</span>)}</div>
+  <svg role="img" aria-label="Synthetic numerical startup void history" viewBox="0 0 320 118" className="w-full max-h-40 bg-slate-950">
+   {[0,.5,1].map(a=><g key={a} fill="#cbd5e1" fontSize={7}><line x1={30} x2={310} y1={94-84*a} y2={94-84*a} stroke="#334155"/><text x={15} y={96-84*a}>{a}</text></g>)}
+   <text x={5} y={49} transform="rotate(-90 5 49)" fontSize={7} fill="#cbd5e1">Void fraction</text>
+   {[0,.5,1].map(a=><g key={a} fontSize={7} fill="#cbd5e1"><text x={30+280*a} textAnchor={a===0?"start":a===1?"end":"middle"} y={104}>{fmt(a*k.durationS,1)} s</text></g>)}
+   <text x={170} y={114} textAnchor="middle" fontSize={7} fill="#cbd5e1">Synthetic elapsed time</text>
    {active.stations.map((st,j)=><polyline key={st.stationM} fill="none" stroke={j%2===0?"#38bdf8":"#fbbf24"} strokeWidth={1.5}
-     points={active.syntheticStartupHistory.map(t=>`${10+300*t.timeS/k.durationS},${100-90*t.stationVoid[j]}`).join(" ")}/>)}
+     points={active.syntheticStartupHistory.map(t=>`${30+280*t.timeS/k.durationS},${94-84*t.stationVoid[j]}`).join(" ")}/>)}
   </svg>
   <a download="thermodynamic-flash-receipt.json" href={"data:application/json;charset=utf-8,"+encodeURIComponent(JSON.stringify(active,null,2))}>Download numerical flash receipt</a>
  </div>}

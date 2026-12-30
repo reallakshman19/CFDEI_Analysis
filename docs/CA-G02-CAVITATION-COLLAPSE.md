@@ -47,7 +47,7 @@ The planar front control prescribes two analytical states, neither fitted
 nor scored against the measured venturi. For 320 cells, CFL .3, independent
 Rankine–Hugoniot shock arrival errors at two probes are -0.353% and -0.214%;
 post-front pressure jump error -0.00034%. Halving CFL gives -0.343%,
--0.208%, -0.00032%. It is a discontinuity propagation control only; not
+-0.208%, -0.00032%. 320→640 common-time signed pressure-change RMS 2.438%/3.181%; 640-cell CFL .3 RH errors 0.111% and 0.127% arrival, 0.000010% pressure jump. It is a discontinuity propagation control only; not
 natural cloud formation or phase-change validation.
 
 Spherical implosion from a pure-vapor initial sphere and pressurized

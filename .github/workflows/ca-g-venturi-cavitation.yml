@@ -59,6 +59,7 @@ jobs:
           "$RUNNER_TEMP/cag/bin/pip" install numpy==2.2.6
           # The uploaded directory names retain case identity.
           for d in ca-g-venturi/ca-g-venturi-*; do mv "$d" "ca-g-venturi/${d##*ca-g-venturi-}"; done
+          "$RUNNER_TEMP/cag/bin/python" scripts/verify_ca_g_venturi.py --self-test
           "$RUNNER_TEMP/cag/bin/python" scripts/verify_ca_g_venturi.py ca-g-venturi
       - uses: actions/upload-artifact@v4
         with:

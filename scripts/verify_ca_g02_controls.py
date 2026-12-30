@@ -69,6 +69,9 @@ def main():
         require(all(a["timeS"]<b["timeS"] for a,b in zip(p["history"],p["history"][1:])),"Time ordering failure")
     refs=list(map(planar_ref,planar))
     require(max(abs(x) for ref in refs[-2:] for x in ref["signed_error_pct"])<5,"Planar RH control failed")
+    final_mesh=compare(planar[-3],planar[-2])
+    final_time=compare(planar[-2],planar[-1])
+    require(all(v["delta_pressure_RMS_pct"]<=5 for c in [final_mesh,final_time] for v in c["pressures"]),"Planar waveform refinement hold")
     radial_rows=[{"cells":p["cells"],"cfl":p["source"]["cfl"],"steps":p["steps"],
                   "radius_reference":p["radiusComparison"],"last_radius_m":p["history"][-1]["radiusM"],
                   "max_absolute_pressure_pa_by_probe":[max(h["absolutePressurePa"][j] for h in p["history"]) for j in range(len(p["probesM"]))],

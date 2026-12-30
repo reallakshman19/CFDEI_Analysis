@@ -1,6 +1,18 @@
 """Score only matching area-integrated CT quantities; no fabricated experimental onset."""
 import json, math, pathlib, sys, re
 import numpy as np
+def liquid_gate(station_max,domain_min_values):
+ # Declared numerical control tolerance, not a measured onset criterion.
+ if not domain_min_values or not math.isfinite(station_max):return "HOLD_LIQUID_DOMAIN_EVIDENCE_MISSING"
+ if not all(math.isfinite(v) and -1e-4<=v<=1.0001 for v in domain_min_values):return "HOLD_INVALID_DOMAIN_PHASE_FRACTION"
+ return "WITHIN_NUMERICAL_NONCAVITATING_CONTROL" if max(station_max,1-min(domain_min_values))<=1e-3 else "HOLD_UNEXPECTED_VAPOUR_IN_LIQUID_CONTROL"
+if sys.argv[1]=="--self-test":
+ assert liquid_gate(0,[1,1])=="WITHIN_NUMERICAL_NONCAVITATING_CONTROL"
+ assert liquid_gate(.01,[.99])=="HOLD_UNEXPECTED_VAPOUR_IN_LIQUID_CONTROL"
+ assert liquid_gate(0,[.99])=="HOLD_UNEXPECTED_VAPOUR_IN_LIQUID_CONTROL"
+ assert liquid_gate(0,[])=="HOLD_LIQUID_DOMAIN_EVIDENCE_MISSING"
+ print("four negative-control classifier falsifiers passed")
+ raise SystemExit
 root=pathlib.Path(sys.argv[1])
 rows=[]
 for case in sorted(root.iterdir()):
@@ -29,8 +41,14 @@ for case in sorted(root.iterdir()):
   target=ref["reference"]["vapourAreaMm2"][i]/ref["reference"]["nominalAreaMm2"][i] if ref["regime"]!="liquid" else None
   actual_area=areas[-1]*1e6 if areas else None
   area_error=None if target is None or actual_area is None else 100*(actual_area-ref["reference"]["nominalAreaMm2"][i])/ref["reference"]["nominalAreaMm2"][i]
-  records.append({"xOverL":x,"actualAreaMm2":actual_area,"areaErrorPct":area_error,"computedAreaMeanVoid":mean,"measuredAreaIntegralOverNominal":target,"errorPct":None if target is None else 100*(mean-target)/target,"samples":len(chosen),"startS":float(chosen[0,0]),"endS":float(chosen[-1,0])})
- rows.append({"case":case.name,"regime":ref["regime"],"method":ref["method"],"sigma":ref["computedSigma"],"cells":ref["mesh"]["cells"],"records":records,"status":"HOLD_SHORT_WINDOW_AND_MODEL_EQUIVALENCE" if ref["regime"]!="liquid" else "NUMERICAL_NONCAVITATING_CONTROL","maxReferenceAbsErrorPct":max((abs(x["errorPct"]) for x in records if x["errorPct"] is not None),default=None)})
+  integral=None if target is None or actual_area is None else mean*actual_area/ref["reference"]["nominalAreaMm2"][i]
+  comparable=integral is not None and abs(area_error)<=5
+  records.append({"xOverL":x,"actualAreaMm2":actual_area,"areaErrorPct":area_error,"peakSampledVoid":float(np.max(a[:,1])),"computedAreaMeanVoid":mean,"computedIntegralOverSourceNominal":integral,"measuredAreaIntegralOverNominal":target,"comparisonStatus":"COMPARABLE_NUMERIC_AREA_CONTROL" if comparable else "HOLD_GEOMETRY_OR_NO_MEASURED_TARGET","errorPct":100*(integral-target)/target if comparable else None,"samples":len(chosen),"startS":float(chosen[0,0]),"endS":float(chosen[-1,0])})
+ log=case/"log.interPhaseChangeFoam"
+ domain_min=[float(x) for x in re.findall(r"Min\(alpha\.water\)\s*=\s*([+\-0-9.eE]+)",log.read_text())] if log.exists() else []
+ peak=max(x["peakSampledVoid"] for x in records)
+ status="HOLD_SHORT_WINDOW_AND_MODEL_EQUIVALENCE" if ref["regime"]!="liquid" else liquid_gate(peak,domain_min)
+ rows.append({"case":case.name,"regime":ref["regime"],"method":ref["method"],"sigma":ref["computedSigma"],"cells":ref["mesh"]["cells"],"records":records,"status":status,"maxStationSampledVoid":peak,"domainMinimumAlphaWater":min(domain_min,default=None),"domainSamples":len(domain_min),"maxReferenceAbsErrorPct":max((abs(x["errorPct"]) for x in records if x["errorPct"] is not None and x["actualAreaMm2"] is not None),default=None)})
 def change(a_name,b_name):
  a=next((x for x in rows if x["case"]==a_name),None)
  b=next((x for x in rows if x["case"]==b_name),None)
