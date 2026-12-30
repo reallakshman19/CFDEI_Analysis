@@ -20,6 +20,7 @@ export interface CfdLbmModalProps {
   open: boolean;
   caseName: string;
   seedFoamSpec?: OpenFoamCaseSpec | null;
+  initialDomainMode?: "cavitation_venturi"|"stratified_slug_control";
   cfdExporter?: CfdExporterPort;
   lbmSolver?: LbmSolverPort;
   onClose: () => void;
@@ -33,8 +34,8 @@ function turboRgb(x: number): [number, number, number] {
   return [Math.round(r * 255), Math.round(g * 255), Math.round(b * 255)];
 }
 
-export function CfdLbmModal({ open, caseName, seedFoamSpec, cfdExporter, lbmSolver, onClose }: CfdLbmModalProps) {
-  const [tab, setTab] = useState<"lbm" | "openfoam">(seedFoamSpec ? "openfoam" : "lbm");
+export function CfdLbmModal({ open, caseName, seedFoamSpec, initialDomainMode, cfdExporter, lbmSolver, onClose }: CfdLbmModalProps) {
+  const [tab, setTab] = useState<"lbm" | "openfoam">(seedFoamSpec||initialDomainMode ? "openfoam" : "lbm");
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
   // LBM interactive wind tunnel / cooling state
@@ -58,7 +59,7 @@ export function CfdLbmModal({ open, caseName, seedFoamSpec, cfdExporter, lbmSolv
 
   // OpenFOAM escape-hatch case spec
   const [foamSpec, setFoamSpec] = useState<OpenFoamCaseSpec>({
-    caseName: caseName || "cad_wind_tunnel",
+    caseName: initialDomainMode==="cavitation_venturi"?"venturi_control":initialDomainMode==="stratified_slug_control"?"slug_control":caseName || "cad_wind_tunnel",
     solver: "simpleFoam",
     turbulence: "kOmegaSST",
     inletVelocityMs: [15, 0, 0],
@@ -69,6 +70,7 @@ export function CfdLbmModal({ open, caseName, seedFoamSpec, cfdExporter, lbmSolv
     snappyRefinementLevel: 2,
     boundaryLayerCount: 3,
     maxIterations: 500,
+    ...(initialDomainMode?{domainMode:initialDomainMode,...(initialDomainMode==="cavitation_venturi"?VENTURI_SPEC:WASP_SLUG_SETTINGS)}:{}),
   });
   const [selectedFileIdx, setSelectedFileIdx] = useState(0);
 
@@ -76,11 +78,11 @@ export function CfdLbmModal({ open, caseName, seedFoamSpec, cfdExporter, lbmSolv
   const foamBundle=foamBuild.bundle;
 
   useEffect(() => {
-    if (open && seedFoamSpec) {
+    if (open && seedFoamSpec && !initialDomainMode) {
       setFoamSpec(seedFoamSpec);
       setTab("openfoam");
     }
-  }, [open, seedFoamSpec]);
+  }, [open, seedFoamSpec,initialDomainMode]);
 
   // Reset LBM grid when modal opens or geometry/physics changes
   useEffect(() => {

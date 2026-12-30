@@ -16,7 +16,7 @@ import { AcousticPulsationChart, WaterHammerChart } from "./FluidDynamicsCharts"
 
 export interface FluidDynamicsModalProps {
   open: boolean;
-  initialTab?: "tmm"|"moc"|"beam"|"plug"|"forceSpectrum"|"pressureField";
+  initialTab?: "tmm"|"moc"|"beam"|"plug"|"forceSpectrum"|"pressureField"|"surfaceTraction";
   fluidEngine?: FluidDynamicsPort;
   onClose: () => void;
 }

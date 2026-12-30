@@ -325,7 +325,7 @@ export function App({
                   onDeleteNode={(id) => setSelectedNodeIds((ids) => ids.filter((x) => x !== id))}
                   onStudyChange={setStudy}
                   onSelectModeIndex={(idx) => { setActiveModeIndex(idx); if (activeMesh && activeModal) showModalMode(activeMesh, activeModal, idx); }}
-                  onSetPipingSel={setPipingSel} onSetPipingNet={setPipingNet} onNewBlankPiping={newBlankPiping} onOpenEiTool={tool=>{if(tool!=="review")setModal(tool==="branchedAcoustic"?"acousticNet":tool==="shellPsd"?"shellPsd":tool==="sbc"||tool==="thermowell"||tool==="fatigue"?"sbc":"fluid",true,tool);}}
+                  onSetPipingSel={setPipingSel} onSetPipingNet={setPipingNet} onNewBlankPiping={newBlankPiping} onOpenEiTool={tool=>{if(tool!=="review")setModal(tool==="branchedAcoustic"?"acousticNet":tool==="shellPsd"?"shellPsd":tool==="venturiFvm"||tool==="slugFvm"?"cfd":tool==="sbc"||tool==="thermowell"||tool==="fatigue"?"sbc":"fluid",true,tool);}}
                   onTriggerPcfImport={() => pcfInputRef.current?.click()} onTriggerEitImport={() => eitInputRef.current?.click()} onTriggerUxmlImport={() => uxmlInputRef.current?.click()} onTriggerJsonNetImport={() => jsonNetInputRef.current?.click()}
                   onPushPipingToStress={(review) => { const receipt = handoffEiNetworkToPipeStress(doc, pipingNet, review); setStatus(receipt.message); if (receipt.ok) setModal("pipeStress", true); }} onPushPriorPipingToStress={(p,s)=>{const receipt=handoffPriorColdMechanicalReference(doc,p,s);setStatus(receipt.message);if(receipt.ok)setModal("pipeStress",true);}}
                   onFitViewport={() => setTimeout(() => viewportRef.current?.fitToScene(), 50)}

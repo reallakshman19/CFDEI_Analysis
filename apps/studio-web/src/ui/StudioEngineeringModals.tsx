@@ -114,9 +114,9 @@ export function StudioEngineeringModals(p: StudioEngineeringModalsProps) {
       {p.flags.sbc && (
         <SbcThermowellModal open initialTab={p.eiFocus==="thermowell"?"thermowell":p.eiFocus==="fatigue"?"fatigue":"sbc"} dynamicsEngine={p.dynamicsEngine} onClose={() => p.onClose("sbc")} onBuild3dModel={p.onBuild3dSbcModel} />
       )}
-      {p.flags.fluid && <FluidDynamicsModal open initialTab={p.eiFocus==="forceSpectrum"||p.eiFocus==="pressureField"||p.eiFocus==="plug"?p.eiFocus:"tmm"} fluidEngine={p.fluidEngine} onClose={() => p.onClose("fluid")} />}
+      {p.flags.fluid && <FluidDynamicsModal open initialTab={p.eiFocus==="forceSpectrum"||p.eiFocus==="pressureField"||p.eiFocus==="plug"||p.eiFocus==="surfaceTraction"?p.eiFocus:"tmm"} fluidEngine={p.fluidEngine} onClose={() => p.onClose("fluid")} />}
       {p.flags.shellPsd && <ShellPsdModal open shellPsdEngine={p.shellPsdEngine} onDisplayDirectShell={p.onDisplayShellSubmodel} onClose={() => p.onClose("shellPsd")} />}
-      {p.flags.cfd && <CfdLbmModal open caseName={p.doc.name} seedFoamSpec={p.seedFoamSpec} cfdExporter={p.cfdExporter} lbmSolver={p.lbmSolver} onClose={() => p.onClose("cfd")} />}
+      {p.flags.cfd && <CfdLbmModal open caseName={p.doc.name} seedFoamSpec={p.seedFoamSpec} initialDomainMode={p.eiFocus==="venturiFvm"?"cavitation_venturi":p.eiFocus==="slugFvm"?"stratified_slug_control":undefined} cfdExporter={p.cfdExporter} lbmSolver={p.lbmSolver} onClose={() => p.onClose("cfd")} />}
       {p.flags.teeSub && (
         <TeeSubmodelModal
           open
