@@ -26,6 +26,13 @@ try{
   assert.match(get("0/alpha.water"),/internalField uniform 1/);assert.match(get("constant/transportProperties"),/SchnerrSauer/);assert.match(get("system/blockMeshDict"),/arc /);
   receipts.push(receipt);await p.screenshot({path:resolve(out,`CA-G-venturi-${regime}.png`)});
  }
+ await region.getByLabel("Venturi source case").selectOption("bubbly");
+ await region.getByRole("checkbox",{name:/Record signed wall pressure history/}).check();
+ const historyEv=p.waitForEvent("download");await foam.getByRole("button",{name:".tar",exact:true}).click();
+ const historyPath=await (await historyEv).path(),historyMembers=execFileSync("tar",["-tf",historyPath],{encoding:"utf8"}).split("\n");
+ const historyRead=s=>execFileSync("tar",["-xOf",historyPath,historyMembers.find(x=>x.endsWith(s))],{encoding:"utf8"});
+ const historyReceipt=JSON.parse(historyRead("venturiBenchmark.json"));assert.equal(historyReceipt.pressureHistory.pressureReferencePa,40000);assert.equal(historyReceipt.pressureHistory.intervalS,.001);assert.match(historyRead("system/controlDict"),/physicalWallForce/);
+ receipts.push(historyReceipt);
  await region.getByLabel("Absolute vapour pressure (Pa)").fill("1000000");
  await foam.getByRole("button",{name:".tar",exact:true}).click();
  await foam.getByText(/Bounded 3D venturi mesh/).waitFor();
