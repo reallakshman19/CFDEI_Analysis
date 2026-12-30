@@ -22,7 +22,7 @@ for k in ["faceForcesN","referenceForceN","referenceMomentNm"]:
  x=np.array([q[k] for q in bb]);y=np.array([q[k] for q in cc]);refined[k+"CommonRmsPct"]=float(100*np.linalg.norm(x-y)/max(np.linalg.norm(y),1e-30));refined[k+"CommonPeakScaledErrorPct"]=float(100*np.max(np.abs(x-y))/max(np.max(np.abs(y)),1e-30))
 fine_checks=read("fine","surface-traction-history-comparison.json")
 coarse_checks=read("coarse","surface-traction-history-comparison.json")
-row={"status":"HOLD_PHYSICAL_BANDWIDTH","coarseSolverDtS":.000125,"fineSolverDtS":.0000625,"coarseFrames":len(a["frames"]),"fineFrames":len(b["frames"]),"commonFrames":len(aa),"fineWindowFrames":len(bb),"fineNyquistHz":8000,"commonWindowS":[aa[0]["timeS"],aa[-1]["timeS"]],"maxForceClosurePct":max(x["forceErrorPct"] for x in fine_checks+coarse_checks),"maxMomentClosurePct":max(x["momentErrorPct"] for x in fine_checks+coarse_checks),"withinFivePctOnThisWindow":all(x<=5 for x in metrics.values()),**metrics,"limitations":"Same mesh, two actual solver time steps; short nonstationary startup; no physical turbulent bandwidth or damping claim."}
+row={"status":"HOLD_PHYSICAL_BANDWIDTH","coarseSolverDtS":.000125,"fineSolverDtS":.0000625,"coarseFrames":len(a["frames"]),"fineFrames":len(b["frames"]),"commonFrames":len(aa),"fineWindowFrames":len(bb),"fineNyquistHz":8000,"commonWindowS":[aa[0]["timeS"],aa[-1]["timeS"]],"maxForceClosurePct":max(x["forceErrorPct"] for x in fine_checks+coarse_checks),"maxMomentClosurePct":max(x["momentErrorPct"] for x in fine_checks+coarse_checks),"withinFivePctOnThisWindow":all(x<=5 for x in metrics.values()),**metrics,"limitations":"Same mesh, three actual solver time steps; short nonstationary startup; no physical turbulent bandwidth or damping claim."}
 (root/"source-refinement.json").write_text(json.dumps(row,indent=2));print(json.dumps(row,indent=2))
 row["finerSolverDtS"]=.00003125;row["finerFrames"]=len(c["frames"]);row["fineToFiner"]=refined;row["fineToFinerWithinFivePct"]=all(x<=5 for x in refined.values());row["maxFinerForceClosurePct"]=max(x["forceErrorPct"] for x in read("finer","surface-traction-history-comparison.json"));row["maxFinerMomentClosurePct"]=max(x["momentErrorPct"] for x in read("finer","surface-traction-history-comparison.json"));(root/"source-refinement.json").write_text(json.dumps(row,indent=2));print(json.dumps(row,indent=2))
 b["frames"]=bb;b["base"]["fullPatchReviewed"]=True
@@ -30,3 +30,11 @@ b["frames"]=bb;b["base"]["fullPatchReviewed"]=True
 
 c["frames"]=cc;c["base"]["fullPatchReviewed"]=True
 (root/"finer-window.json").write_text(json.dumps(c,separators=(",",":")))
+
+# Localize the largest actual discrepancy, preserve full window and disjoint time bins.
+X=np.array([q["faceForcesN"] for q in bb]);Y=np.array([q["faceForcesN"] for q in cc]);D=X-Y;T=np.array([q["timeS"] for q in bb]);i,j,k=np.unravel_index(np.argmax(np.abs(D)),D.shape);energy=np.sum(D*D,axis=(0,2));idx=np.argsort(energy)[::-1]
+localization={"peakTimeS":float(T[i]),"peakFace":b["base"]["sourceFaces"][j]["id"],"centroidM":b["base"]["sourceFaces"][j]["centroidM"],"component":int(k),"fineVectorN":X[i,j].tolist(),"finerVectorN":Y[i,j].tolist(),"topTenFaceEnergyFraction":float(energy[idx[:10]].sum()/max(energy.sum(),1e-60)),"timeWindows":[]}
+for start,end in [(0,.01),(.01,.012),(.012,.014),(.014,.016001)]:
+ mask=(T>=start)&(T<end)
+ localization["timeWindows"].append({"startS":float(T[mask][0]),"endS":float(T[mask][-1]),"rmsPct":float(100*np.linalg.norm(D[mask])/max(np.linalg.norm(Y[mask]),1e-30)),"peakScaledPct":float(100*np.max(np.abs(D[mask]))/max(np.max(np.abs(Y[mask])),1e-30))})
+(root/"source-peak-localization.json").write_text(json.dumps(localization,indent=2));print(localization)

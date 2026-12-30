@@ -18,5 +18,11 @@ try{
  let max=0,den=0;for(let i=0;i<native.points.length;i++){assert(Math.abs(receipt.points[i].time_s-native.points[i].time_s)<1e-12);for(let j=0;j<2;j++)for(let k=0;k<6;k++){max=Math.max(max,Math.abs(receipt.points[i].signed_gauge_stress_pa[j][k]-native.points[i].signed_gauge_stress_pa[j][k]));den=Math.max(den,Math.abs(native.points[i].signed_gauge_stress_pa[j][k]))}}
  assert(max/den<1e-6);await p.getByLabel("Solid signed gauge").selectOption("1");await page.screenshot({path:resolve(out,"solid-signed-history.png")});
  await p.getByRole("checkbox",{name:/Reviewed mesh identity/}).uncheck();assert.equal(await p.getByRole("button",{name:"Download signed solid transient receipt"}).count(),0);
- assert.equal(errors.length,0);await writeFile(resolve(out,"solid-browser-receipt.json"),JSON.stringify({maxPeakScaledRelativeError:max/den,pageErrors:errors,receipt}));
+ const wet=modal.getByLabel("Wet straight-pipe modal control",{exact:true});
+ await wet.locator("summary").click();await wet.getByLabel("Axial elements",{exact:true}).fill("60");await wet.getByRole("checkbox",{name:/Investigate objective drilling/}).check();await wet.getByRole("checkbox",{name:/Reviewed fully filled straight-pipe/}).check();
+ await wet.getByRole("button",{name:"Solve wet and dry straight pipe"}).click();await wet.getByText("HOLD_GENERAL_FSI_AND_PHYSICAL_DAMPING",{exact:true}).waitFor();
+ const dlw=page.waitForEvent("download");await wet.getByRole("button",{name:"Download wet modal receipt"}).click();const wetResult=JSON.parse(await readFile(await(await dlw).path(),"utf8"));
+ assert.equal(wetResult.method,"MITC4_OBJECTIVE_DRILLING_EQUIVALENT_FLUID_MASS");assert.equal(wetResult.beam.elements,60);assert(wetResult.firstWetVsHandPct<5&&wetResult.beam.wetErrorPct<1);
+ await page.screenshot({path:resolve(out,"wet-objective-control.png")});
+ assert.equal(errors.length,0);await writeFile(resolve(out,"solid-browser-receipt.json"),JSON.stringify({maxPeakScaledRelativeError:max/den,pageErrors:errors,receipt,wetResult}));
 }finally{await browser.close()}

@@ -22,7 +22,7 @@ try{
   if(name==="weldline"){
    await q.getByRole("button",{name:"Solve dry modes and Rayleigh ratios"}).click();await q.getByText("HOLD_PHYSICAL_DAMPING_AND_MODAL_QUALIFICATION",{exact:true}).waitFor();modes=await download(q,"Download modal receipt");
    assert(modes.modes.length>0);
-   const wetPanel=q.getByLabel("Wet straight-pipe modal control",{exact:true});await wetPanel.locator("summary").click();
+   const wetPanel=p.getByLabel("Wet straight-pipe modal control",{exact:true});await wetPanel.locator("summary").click();
    await wetPanel.getByRole("checkbox",{name:/Reviewed fully filled straight-pipe/}).check();
    await wetPanel.getByRole("button",{name:"Solve wet and dry straight pipe"}).click();
    await wetPanel.getByText("HOLD_GENERAL_FSI_AND_PHYSICAL_DAMPING",{exact:true}).waitFor();

@@ -58,6 +58,7 @@ jobs:
           name: ca-f-source-qualification
           path: |
             ca-f-evidence/source-refinement.json
+            ca-f-evidence/source-peak-localization.json
             ca-f-evidence/fine-window.json
             ca-f-evidence/finer-window.json
             ca-f-evidence/source-refined-structural-response.json

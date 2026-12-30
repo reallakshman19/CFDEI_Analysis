@@ -9,5 +9,5 @@ it("conserves explicit annular and internal fluid mass, rejects unreviewed/non-s
  expect(p.handWetHz/p.handDryHz).toBeCloseTo(Math.sqrt(p.steelMassKg/(p.steelMassKg+p.fluidMassKg)),12);
  expect(p.dry.quad_conn.length).toBe(40*24*4);expect(p.dry.supports.length).toBe(24);
  expect(()=>prepareWetStraightPipe({...s,reviewConfirmed:false})).toThrow();expect(()=>prepareWetStraightPipe({...s,lengthM:.1})).toThrow();
- const out=process.env.CA_F_WET_OUTPUT;if(out){mkdirSync(out,{recursive:true});for(const n of [20,40,60]){const k={...s,axialElements:n},v=prepareWetStraightPipe(k);writeFileSync(resolve(out,"wet-"+n+".json"),JSON.stringify({settings:k,...v}));}}
+ const out=process.env.CA_F_WET_OUTPUT;if(out){mkdirSync(out,{recursive:true});for(const n of [20,40,60,80]){const k={...s,axialElements:n},v=prepareWetStraightPipe(k);writeFileSync(resolve(out,"wet-"+n+".json"),JSON.stringify({settings:k,...v}));}}
 });

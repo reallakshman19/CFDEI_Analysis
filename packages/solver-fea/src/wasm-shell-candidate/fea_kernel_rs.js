@@ -718,6 +718,18 @@ export function run_physical_pipe_member_candidate_wasm(config_js) {
  * @param {any} config_js
  * @returns {any}
  */
+export function run_pipe_beam_modal_stable_wasm(config_js) {
+    const ret = wasm.run_pipe_beam_modal_stable_wasm(config_js);
+    if (ret[2]) {
+        throw takeFromExternrefTable0(ret[1]);
+    }
+    return takeFromExternrefTable0(ret[0]);
+}
+
+/**
+ * @param {any} config_js
+ * @returns {any}
+ */
 export function run_pipe_beam_modal_wasm(config_js) {
     const ret = wasm.run_pipe_beam_modal_wasm(config_js);
     if (ret[2]) {
@@ -790,6 +802,18 @@ export function run_shell_modal_band_wasm(config_js) {
  * @param {any} config_js
  * @returns {WasmShellModalHandle}
  */
+export function run_shell_modal_objective_wasm(config_js) {
+    const ret = wasm.run_shell_modal_objective_wasm(config_js);
+    if (ret[2]) {
+        throw takeFromExternrefTable0(ret[1]);
+    }
+    return WasmShellModalHandle.__wrap(ret[0]);
+}
+
+/**
+ * @param {any} config_js
+ * @returns {WasmShellModalHandle}
+ */
 export function run_shell_modal_wasm(config_js) {
     const ret = wasm.run_shell_modal_wasm(config_js);
     if (ret[2]) {
@@ -816,6 +840,18 @@ export function run_shell_static_wasm(config_js) {
  */
 export function run_shell_traction_transient_wasm(input) {
     const ret = wasm.run_shell_traction_transient_wasm(input);
+    if (ret[2]) {
+        throw takeFromExternrefTable0(ret[1]);
+    }
+    return takeFromExternrefTable0(ret[0]);
+}
+
+/**
+ * @param {any} input
+ * @returns {any}
+ */
+export function run_solid_traction_transient_wasm(input) {
+    const ret = wasm.run_solid_traction_transient_wasm(input);
     if (ret[2]) {
         throw takeFromExternrefTable0(ret[1]);
     }
