@@ -43,6 +43,11 @@ for (const appRel of APPS) {
     if (!existsSync(join(distDir, reqFile))) failures.push(`${appRel}/dist/${reqFile} is missing.`);
   }
 
+  const workerPath = join(distDir,"sw.js");
+  if (existsSync(workerPath) && !/const version = "[a-f0-9]{64}";/.test(readFileSync(workerPath,"utf8"))) {
+    failures.push(`${appRel}/dist/sw.js is not build-versioned.`);
+  }
+
   const eagerRefs = [...indexHtml.matchAll(/(?:src|href)=["'](\.\/assets\/[^"']+)["']/g)].map((m) => m[1]);
   let eagerBrotliBytes = 0;
   for (const ref of eagerRefs) {
