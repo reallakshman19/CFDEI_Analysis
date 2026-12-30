@@ -162,9 +162,17 @@ def compare(paths):
         differences[label]["zoneWallShearPaSignedDelta"] = [b-a for a,b in zip(x["shearPaMean"], y["shearPaMean"],strict=True)]
         differences[label]["wallPointAxialXPaSignedDelta"] = [b-a for a,b in zip(x["wallShearAxialXPaMean"], y["wallShearAxialXPaMean"],strict=True)]
     gates_pass = all(r["numericalGates"] for r in runs.values())
-    status = "PARTIAL_NUMERICAL_REVIEW_PHYSICAL_HOLD" if time is None else ("NUMERICAL_REVIEW_PHYSICAL_HOLD" if gates_pass else "HOLD_WITHIN_RUN_NUMERICAL_GATES")
+    # Pinned CA-H03 work instruction: <=5% pairwise K sensitivity only if all runs pass.
+    # This is not an observed convergence order or experimental accuracy.
+    k_deltas = {key: val["KplaneMean"]["absolutePctOfSecond"] for key,val in differences.items()}
+    k_gate = (all(v is not None and v <= 5 for v in k_deltas.values())
+              if time is not None and gates_pass else None)
+    status = ("PARTIAL_NUMERICAL_REVIEW_PHYSICAL_HOLD" if time is None else
+              "HOLD_WITHIN_RUN_NUMERICAL_GATES" if not gates_pass else
+              "HOLD_PAIRWISE_K_SENSITIVITY" if not k_gate else "NUMERICAL_REVIEW_PHYSICAL_HOLD")
     return {"status":status, "archiveCompleteness": "COMPLETE" if time is not None else "PARTIAL",
             "crossRunConvergence":"NOT_ESTABLISHED_PAIRWISE_SENSITIVITY_ONLY", "physicalQualification":"HOLD",
+            "preregisteredPairwiseKPlaneLimitPct":5, "pairwiseKPlaneSensitivityGate":k_gate, "pairwiseKPlaneAbsDeltaPct":k_deltas,
             "runs":runs,"comparisons":differences,"timeStepComparisonAvailable": time is not None,
             "allRunNumericalGates": time is not None and gates_pass,
             "availableRunNumericalGates": gates_pass,
@@ -183,5 +191,5 @@ if __name__ == "__main__":
     out=json.dumps(result,indent=2,allow_nan=False)
     if a.output: a.output.write_text(out+"\n")
     print(out)
-    # Exit 0 means all available three run gates passed, never cross-run or physical convergence.
+    # Exit 0 means three run gates and preregistered pairwise K sensitivity passed, never physical qualification.
     if result["status"].startswith(("HOLD_", "PARTIAL_")):raise SystemExit(1)

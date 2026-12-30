@@ -39,6 +39,7 @@ class TestH03(unittest.TestCase):
     def test_consistent(self):
         r=self.run_variants()
         self.assertTrue(r['allRunNumericalGates'])
+        self.assertTrue(r['pairwiseKPlaneSensitivityGate'])
         self.assertEqual(r['status'],'NUMERICAL_REVIEW_PHYSICAL_HOLD')
         self.assertAlmostEqual(r['comparisons']['time_step_same_mesh']['KplaneMean']['signedDelta'],-.01)
         self.assertAlmostEqual(r['comparisons']['wall_and_radial_resolution']['KplaneMean']['absolutePctOfSecond'],2)
@@ -51,6 +52,7 @@ class TestH03(unittest.TestCase):
             self.assertEqual(r["status"],"PARTIAL_NUMERICAL_REVIEW_PHYSICAL_HOLD")
             self.assertFalse(r["timeStepComparisonAvailable"])
             self.assertFalse(r["allRunNumericalGates"])
+            self.assertIsNone(r['pairwiseKPlaneSensitivityGate'])
             self.assertTrue(r["availableRunNumericalGates"])
             self.assertNotIn("time_step_same_mesh",r["comparisons"])
     def test_signed_wall_vectors(self):
@@ -88,6 +90,8 @@ class TestH03(unittest.TestCase):
         self.assertEqual(r['crossRunConvergence'],'NOT_ESTABLISHED_PAIRWISE_SENSITIVITY_ONLY')
         self.assertEqual(r['physicalQualification'],'HOLD')
         self.assertGreater(r['comparisons']['time_step_same_mesh']['KplaneMean']['absolutePctOfSecond'],50)
+        self.assertFalse(r['pairwiseKPlaneSensitivityGate'])
+        self.assertEqual(r['status'],'HOLD_PAIRWISE_K_SENSITIVITY')
     def test_cli_bad_courant(self):
         with tempfile.TemporaryDirectory() as d:
             paths=[]
