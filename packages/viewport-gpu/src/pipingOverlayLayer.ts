@@ -14,10 +14,8 @@ import { add, dot, normalize, scale, sub, vecLength, type Vec3Tuple } from "./pi
 import { compileSupportGraphicIR, type GraphicColorRole } from "./pipingSupportProtocol";
 import { buildThreeGroupFromGraphicIR, disposeGroupTree } from "./pipingThreeRenderer";
 
-export interface PipingPickHit {
-  kind: "segment" | "node";
-  id: string;
-}
+import type { PipingPickHit } from "./installedGraphic";
+export type { PipingPickHit } from "./installedGraphic";
 
 const BAND_COLORS: Record<LofBand, number> = {
   low: 0x10b981,

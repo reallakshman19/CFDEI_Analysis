@@ -1,6 +1,9 @@
 import * as T from "three";
 import type {InstalledBody,Vec3 as V} from "@g3d/core-contracts";
-import type {PipingPickHit} from "./pipingOverlayLayer";
+export interface PipingPickHit {
+  kind: "segment" | "node";
+  id: string;
+}
 
 const vec=(v:V)=>new T.Vector3(...v);
 const up=new T.Vector3(0,1,0);
