@@ -39,7 +39,7 @@ it("exports bounded actual-source, modal and ideal weld-line controls",()=>{
  const bundle=generateOpenFoamCaseBundle(spec);for(const f of bundle.files){const p=resolve(root,spec.caseName,f.path);mkdirSync(dirname(p),{recursive:true});writeFileSync(p,f.content)}save(resolve(root,spec.caseName),"case-input.json",spec);
  const source=process.env.CA_E_SOURCE;if(source){
   const actual=JSON.parse(readFileSync(source,"utf8")) as SurfaceTractionHistory;
-  actual.frames=actual.frames.filter(f=>f.timeS>=.008-1e-12);actual.base.fullPatchReviewed=true;expect(actual.frames.length).toBe(29);
+  actual.frames=actual.frames.filter(f=>f.timeS>=.008-1e-12);actual.base.fullPatchReviewed=true;expect(actual.frames.length).toBe(process.env.CA_F_FINE_WINDOW?129:29);
   save(root,"sampling.json",compareTractionSampling(actual));save(root,"sampling-history.json",actual);
   const R=.06,offset=.0005,pmap=new Map(actual.base.sourceVertices.map(p=>[p.id,p.positionM])),minX=Math.min(...actual.base.sourceVertices.map(p=>p.positionM[0]));
   actual.base.targetNodes=actual.base.targetNodes.map(n=>{const p=pmap.get(n.sourceVertexId)!,[x,y]=p;let ctr:Vec3;

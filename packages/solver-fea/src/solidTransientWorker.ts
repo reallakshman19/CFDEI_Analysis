@@ -1,0 +1,2 @@
+import * as candidate from "./wasm-shell-candidate/fea_kernel_rs.js";
+self.onmessage=async e=>{try{await candidate.default();const api=candidate as unknown as {run_solid_traction_transient_wasm?:(c:unknown)=>unknown};if(typeof api.run_solid_traction_transient_wasm!=="function")throw Error("Fresh exact solid candidate runtime required");self.postMessage({result:api.run_solid_traction_transient_wasm(e.data)})}catch(error){self.postMessage({error:String(error)})}};

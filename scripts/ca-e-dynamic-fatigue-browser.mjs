@@ -10,7 +10,7 @@ try{
  await page.goto(process.env.PIPE_STRESS_BROWSER_URL,{waitUntil:"networkidle"});await page.getByRole("button",{name:"Piping (EI)",exact:true}).click();await page.getByRole("button",{name:"Surge / TMM",exact:true}).click();
  const modal=page.getByRole("dialog",{name:/M3 Pulsation/});await modal.getByRole("button",{name:"Surface traction",exact:true}).click();
  const p=modal.getByRole("region",{name:"Coherent distributed transient shell"});
- for(const name of ["weldline","actual"]){
+ for(const name of process.env.CA_F_ACTUAL_ONLY?["actual"]:["weldline","actual"]){
   const hist=name==="weldline"?resolve(root,name,"history.json"):resolve(root,"actual-shell-history.json");
   const settings=name==="weldline"?resolve(root,name,"settings.json"):resolve(root,"actual-shell-settings.json");
   await p.getByLabel("Import coherent traction history",{exact:true}).setInputFiles(hist);await p.getByLabel("Import transient structural settings",{exact:true}).setInputFiles(settings);
@@ -38,6 +38,7 @@ try{
    const expected=JSON.parse(await readFile(resolve(root,name,"fatigue-comparison.json"),"utf8"));assert(Math.abs(fatigue.fatigue.totalDamage-expected.observedDamage)<1e-12);
   }else{
    await q.getByRole("button",{name:"Solve dry modes and Rayleigh ratios"}).click();await q.getByText("HOLD_PHYSICAL_DAMPING_AND_MODAL_QUALIFICATION",{exact:true}).waitFor();modes=await download(q,"Download modal receipt");
+   if(process.env.CA_F_ACTUAL_ONLY){assert.equal(modes.modes.length,6);assert(modes.modes.every(m=>m.frequencyHz<source.finestNyquistHz));assert(await q.getByText(/retained samples\/cycle/).count()===6);}
    const benchmark=JSON.parse(await readFile(resolve(root,"actual-dry-modal.json"),"utf8"));assert.equal(modes.modes.length,benchmark.modes.modes.length);for(let j=0;j<modes.modes.length;j++)assert(Math.abs(modes.modes[j].frequencyHz-benchmark.modes.modes[j].frequency_hz)<1e-6*Math.max(1,modes.modes[j].frequencyHz));
    // curved actual source must never accept planar gauge/curve without physically matched frame
    await q.getByLabel("Import dynamic gauge fatigue settings").setInputFiles(resolve(root,"weldline","gauge-settings.json"));await q.getByRole("checkbox",{name:/Reviewed physically matched gauge/}).check();await q.getByRole("button",{name:"Calculate observed signed weld-line damage"}).click();await q.getByRole("alert").waitFor();assert.equal(await q.getByRole("button",{name:"Download signed weld-line fatigue receipt"}).count(),0);

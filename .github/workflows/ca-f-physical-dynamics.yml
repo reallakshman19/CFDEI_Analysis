@@ -37,6 +37,12 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/ca-f-numpy"
           "$RUNNER_TEMP/ca-f-numpy/bin/pip" install numpy==2.2.6
           "$RUNNER_TEMP/ca-f-numpy/bin/python" scripts/verify_ca_f_source.py ca-f-evidence
+      - name: Actual two source trajectories drive signed 3D shell response
+        run: |
+          CA_F_FINE_WINDOW=1 CA_E_SOURCE="$PWD/ca-f-evidence/fine-window.json" CA_E_OUTPUT="$PWD/ca-f-evidence/fine-shell" npm test -- apps/studio-web/tests/caDynamicFatigueQualification.test.ts
+          CA_F_FINE_WINDOW=1 CA_E_SOURCE="$PWD/ca-f-evidence/finer-window.json" CA_E_OUTPUT="$PWD/ca-f-evidence/finer-shell" npm test -- apps/studio-web/tests/caDynamicFatigueQualification.test.ts
+          node scripts/ca-e-modal-weldline-wasm.mjs ca-f-evidence/fine-shell
+          node scripts/ca-f-source-response-compare.mjs ca-f-evidence
       - name: Preserve raw fields in bounded archive parts
         if: always()
         run: |
@@ -53,6 +59,12 @@ jobs:
           path: |
             ca-f-evidence/source-refinement.json
             ca-f-evidence/fine-window.json
+            ca-f-evidence/finer-window.json
+            ca-f-evidence/source-refined-structural-response.json
+            ca-f-evidence/fine-shell/actual-*
+            ca-f-evidence/fine-shell/sampling.json
+            ca-f-evidence/fine-shell/weldline/gauge-settings.json
+            ca-f-evidence/finer-shell/actual-shell-response.json
             ca-f-evidence/*/transient_bodyfit_rans/surface-traction-history-comparison.json
       - uses: actions/upload-artifact@v4
         if: always()
@@ -114,14 +126,94 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/ca-f-weld"
           "$RUNNER_TEMP/ca-f-weld/bin/pip" install numpy==2.2.6
           OPENBLAS_NUM_THREADS=1 "$RUNNER_TEMP/ca-f-weld/bin/python" scripts/verify_ca_f_dynamic_fillet.py ca-f-weld
+      - run: python3 scripts/prepare_ca_f_solid_browser.py ca-f-weld
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: ca-f-weld-dynamic-qualification
           path: |
+            ca-f-weld/solid-browser-setup.json
             ca-f-weld/dynamic-fillet-comparison.json
             ca-f-weld/solver-version.txt
             ca-f-weld/*/dynamic-native-*.json
             ca-f-weld/*/mesh-receipt.json
             ca-f-weld/*/dynamic_ccx_*/case.inp
             ca-f-weld/*/dynamic_ccx_*/ccx.log
+
+  solid-transient-browser:
+    needs: [dynamic-fillet-native]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: actions/download-artifact@v4
+        with:
+          name: ca-f-weld-dynamic-qualification
+          path: ca-f-weld
+      - run: cargo install wasm-pack --version 0.13.1 --locked
+      - name: Fresh exact isolated WASM
+        env:
+          RUSTFLAGS: "-C target-feature=+simd128 -C link-arg=--max-memory=1073741824"
+        run: |
+          wasm-pack build crates/fea-kernel-rs --release --target web --out-dir "$PWD/ca-f-runtime" -- --features wasm
+          cp ca-f-runtime/fea_kernel_rs* packages/solver-fea/src/wasm-shell-candidate/
+          npm ci
+          npm run build && npm run check:dist
+          npm install --no-save --package-lock=false playwright@1.51.1
+          npx playwright install --with-deps chromium
+      - name: Actual reviewed solid mesh, fresh WASM, signed gauge and stale result UI
+        run: |
+          npm --workspace=@g3d/studio-web run preview -- --host 127.0.0.1 --port 4188 > preview.log 2>&1 &
+          for i in $(seq 1 60); do curl -sf http://127.0.0.1:4188/ >/dev/null && break; sleep 1; done
+          PIPE_STRESS_BROWSER_URL=http://127.0.0.1:4188/ node scripts/ca-f-solid-transient-browser.mjs ca-f-weld
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ca-f-solid-transient-browser
+          path: |
+            ca-f-solid-browser-evidence
+            preview.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ca-f-exact-solid-wasm
+          path: ca-f-runtime
+
+  source-window-browser:
+    needs: [source-time-refinement]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: actions/download-artifact@v4
+        with:
+          name: ca-f-source-qualification
+          path: ca-f-evidence
+      - run: |
+          npm ci
+          npm run build && npm run check:dist
+          npm install --no-save --package-lock=false playwright@1.51.1
+          npx playwright install --with-deps chromium
+      - name: Actual high-cadence source with signed shell and all-mode coverage UI
+        run: |
+          npm --workspace=@g3d/studio-web run preview -- --host 127.0.0.1 --port 4188 > preview.log 2>&1 &
+          for i in $(seq 1 60); do curl -sf http://127.0.0.1:4188/ >/dev/null && break; sleep 1; done
+          CA_F_ACTUAL_ONLY=1 PIPE_STRESS_BROWSER_URL=http://127.0.0.1:4188/ node scripts/ca-e-dynamic-fatigue-browser.mjs ca-f-evidence/fine-shell
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ca-f-high-cadence-browser
+          path: |
+            ca-e-browser-evidence
+            preview.log

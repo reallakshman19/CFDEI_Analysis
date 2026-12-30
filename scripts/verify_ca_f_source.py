@@ -27,3 +27,6 @@ row={"status":"HOLD_PHYSICAL_BANDWIDTH","coarseSolverDtS":.000125,"fineSolverDtS
 row["finerSolverDtS"]=.00003125;row["finerFrames"]=len(c["frames"]);row["fineToFiner"]=refined;row["fineToFinerWithinFivePct"]=all(x<=5 for x in refined.values());row["maxFinerForceClosurePct"]=max(x["forceErrorPct"] for x in read("finer","surface-traction-history-comparison.json"));row["maxFinerMomentClosurePct"]=max(x["momentErrorPct"] for x in read("finer","surface-traction-history-comparison.json"));(root/"source-refinement.json").write_text(json.dumps(row,indent=2));print(json.dumps(row,indent=2))
 b["frames"]=bb;b["base"]["fullPatchReviewed"]=True
 (root/"fine-window.json").write_text(json.dumps(b,separators=(",",":")))
+
+c["frames"]=cc;c["base"]["fullPatchReviewed"]=True
+(root/"finer-window.json").write_text(json.dumps(c,separators=(",",":")))

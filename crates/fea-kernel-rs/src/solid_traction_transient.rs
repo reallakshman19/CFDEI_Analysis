@@ -18,7 +18,8 @@ fn mat(n:usize,t:&[Trip])->Result<Mat,String>{Mat::try_new_from_triplets(n,n,t).
 fn norm(x:&Col<f64>)->f64{(0..x.nrows()).map(|i|x[i]*x[i]).sum::<f64>().sqrt()}
 pub fn solve(c:&Config)->Result<Receipt,String>{
  let n=c.node_coords.len()/3;let d=n*3;let ne=c.tet10_conn.len()/10;
- if n<10||n>12000||ne==0||ne>12000||c.node_coords.len()!=d||c.tet10_conn.len()!=ne*10||
+ let (max_nodes,max_elems)=if cfg!(target_arch="wasm32"){(12000,12000)}else{(30000,20000)};
+ if n<10||n>max_nodes||ne==0||ne>max_elems||c.node_coords.len()!=d||c.tet10_conn.len()!=ne*10||
  c.surface_tri6.is_empty()||c.surface_tri6.len()%6!=0||c.fixed_nodes.len()<3||c.gauge_nodes.is_empty()||c.gauge_nodes.len()>16||
  c.fixed_nodes.iter().chain(&c.gauge_nodes).any(|&i|i>=n)||c.tet10_conn.iter().chain(&c.surface_tri6).any(|&i|i as usize>=n)||
  c.node_coords.iter().any(|x|!x.is_finite())||c.total_force_history_n.len()<2||c.total_force_history_n.len()>257||
@@ -26,6 +27,23 @@ pub fn solve(c:&Config)->Result<Receipt,String>{
  ![c.dt_s,c.rayleigh_alpha_per_s,c.rayleigh_beta_s,c.material.density_kg_m3].iter().all(|x|x.is_finite())||
  c.dt_s<=0.||c.rayleigh_alpha_per_s<0.||c.rayleigh_beta_s<0.||c.material.density_kg_m3<=0.{
  return Err("Bounded Tet10, Tri6, zero-start explicit signed force, fully fixed supports and gauges required".into())}
+ // Only exact unique exterior Tri6 faces of this Tet10 topology.
+ let mut faces=std::collections::BTreeMap::<[u32;6],(usize,[u32;6])>::new();
+ for e in c.tet10_conn.chunks_exact(10){
+  for local in [[0,2,1,6,5,4],[0,1,3,4,9,7],[1,2,3,5,8,9],[2,0,3,6,7,8]]{
+   let order=local.map(|i|e[i]);let mut f=order;f.sort_unstable();faces.entry(f).and_modify(|v|v.0+=1).or_insert((1,order));
+  }
+ }
+ if faces.values().any(|v|v.0>2){return Err("Nonmanifold solid face".into())}
+ let mut seen=std::collections::BTreeSet::new();for face in c.surface_tri6.chunks_exact(6){
+  let mut f:[u32;6]=face.try_into().unwrap();f.sort_unstable();
+  let Some((count,ordered))=faces.get(&f) else{return Err("Loaded face not in solid topology".into())};
+  if *count!=1||!seen.insert(f){return Err("Loaded face is not unique exterior Tet10 Tri6".into())}
+  for i in 0..3{
+   let a=face[i];let b=face[(i+1)%3];let m=face[i+3];
+   if !(0..3).any(|j|((ordered[j]==a&&ordered[(j+1)%3]==b)||(ordered[j]==b&&ordered[(j+1)%3]==a))&&ordered[j+3]==m){return Err("Tri6 corner/midside order mismatch".into())}
+  }
+ }
  let ec=ElasticConstants::from_material(&c.material)?;
  let mut fixed=vec![false;n];for &i in &c.fixed_nodes{fixed[i]=true}
  let mut ix=vec![usize::MAX;d];let mut nd=0;for i in 0..d{if !fixed[i/3]{ix[i]=nd;nd+=1}}
@@ -74,4 +92,12 @@ pub fn solve(c:&Config)->Result<Receipt,String>{
   points.push(Point{time_s:step as f64*dt,signed_gauge_stress_pa:sums,gauge_displacement_m,relative_residual:residual});
  }
  Ok(Receipt{method:"DIRECT_TET10_NEWMARK_RAYLEIGH",status:"HOLD_DYNAMIC_WELD_DESIGN_QUALIFICATION",mass_kg,points})
+}
+
+#[cfg(feature="wasm")]
+#[wasm_bindgen::prelude::wasm_bindgen]
+pub fn run_solid_traction_transient_wasm(input:wasm_bindgen::JsValue)->Result<wasm_bindgen::JsValue,wasm_bindgen::JsValue>{
+ let c:Config=serde_wasm_bindgen::from_value(input).map_err(|e|wasm_bindgen::JsValue::from_str(&e.to_string()))?;
+ let r=solve(&c).map_err(|e|wasm_bindgen::JsValue::from_str(&e))?;
+ serde_wasm_bindgen::to_value(&r).map_err(|e|wasm_bindgen::JsValue::from_str(&e.to_string()))
 }
