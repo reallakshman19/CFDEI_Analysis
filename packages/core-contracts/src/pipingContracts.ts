@@ -198,6 +198,8 @@ export interface PipingSegmentSpec {
 }
 
 export interface PipingNetworkSpec {
+  /** Draft engineering inputs only. A fresh review is required after reopening or editing. */
+  assemblyInputs?: Record<string,string>;
   sourceXml?: string;
   lineClass?: { nps: string; schedule: string; grade?: string; tempC?: number };
   id: string;

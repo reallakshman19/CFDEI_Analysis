@@ -1,12 +1,13 @@
-// UI capacity control only. Preserve the dimensions of an authored native project.
+// Pass native .g3d.json paths for source runs (500+ spans). Without paths, measure generated capacity controls.
 // Run after A, using the same production URL. Do not count generated routes as designer work.
 import {readFile,writeFile} from "node:fs/promises";
 import {chromium} from "playwright";
 import assert from "node:assert/strict";
 const dir=process.env.EVIDENCE_DIR;
-const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH,args:["--no-sandbox","--enable-unsafe-swiftshader","--use-gl=angle","--use-angle=swiftshader"]});
-const original=JSON.parse(await readFile(dir+"/A-1366-1-current.g3d.json","utf8"));
-const sample=original.engineering.pipingNetwork;
+const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH,args:process.env.NATIVE_GPU?["--enable-gpu"]:["--no-sandbox","--enable-unsafe-swiftshader","--use-gl=angle","--use-angle=swiftshader"]});
+const files=process.argv.slice(2);
+const original=files.length?null:JSON.parse(await readFile(dir+"/A-1366-1-current.g3d.json","utf8"));
+const sample=original?.engineering.pipingNetwork;
 const network=n=>{
   const nodes=Array.from({length:n+1},(_,i)=>{
     const row=Math.floor(i/100);
@@ -16,10 +17,14 @@ const network=n=>{
   const segments=nodes.slice(1).map((pt,i)=>({...sample.segments[0],startNodeId:nodes[i].id,endNodeId:pt.id,id:"pipe-"+i,label:"Line "+i}));
   return {id:"size-"+n,name:"Generated capacity control · "+n,nodes,segments};
 };
-async function run(n){
- const net=network(n),key=dir+"/size-"+n;
+async function run(n,source,i){
+ const doc=source?JSON.parse(await readFile(source,"utf8")):null;
+ const net=doc?doc.engineering.pipingNetwork:network(n);
+ n=net.segments.length;
+ const key=dir+(source?"/source-"+i+"-":"/size-")+n;
+ const chosen=[];
  const path=key+".g3d.json";
- await writeFile(path,JSON.stringify({...original,engineering:{pipingNetwork:net,pipingRevision:1}}));
+ await writeFile(path,JSON.stringify(doc??{...original,engineering:{pipingNetwork:net,pipingRevision:1}}));
  const page=await browser.newPage({viewport:{width:1366,height:768}});
  const errors=[];page.on("pageerror",e=>errors.push(String(e)));
  page.setDefaultTimeout(60000);
@@ -53,20 +58,21 @@ async function run(n){
    await page.goto(process.env.APP_URL);await button("3D Piping").click();
    const ready=performance.now();
    await open(path);
-   await button("Tree ("+(n+1)+")").waitFor();
+   await button("Tree ("+net.nodes.length+")").waitFor();
    await button("Fit").click();await page.waitForFunction(()=>window.frames.length>0);
    const loaded=performance.now();
    await button("Centerlines").click();
    await page.evaluate(()=>{window.frames=[];});
    const times=[];
-   for(let i=0;i<20;i++){
-     const j=(n-1-37*i);
-     await button("Tree ("+(n+1)+")").click();
-     await page.getByLabel("Find model item").fill("pipe-"+j);
+   for(let i=0;i<100;i++){
+     const j=n-1-Math.floor(i*n/100),item=net.segments[j];chosen.push(item.id);
+     await button("Tree ("+net.nodes.length+")").click();
+     await page.getByLabel("Find model item").fill(item.id);
      await page.evaluate(()=>{window.selection=null;});
-     await page.locator('.mf-item[title="pipe-'+j+'"]').click();
+     const title=await page.evaluate(id=>CSS.escape(id),item.id);
+     await page.locator(".mf-item[title="+title+"]").click();
      await page.waitForFunction(()=>window.selection!=null);
-     assert.equal(await page.locator(".mf-panel .mf-note").first().innerText(),"Line "+j);
+     assert.equal(await page.locator(".mf-panel .mf-note").first().innerText(),item.label);
      times.push(await page.evaluate(()=>window.selection));
    }
    const c=page.locator("canvas").first(),b=await c.boundingBox(),x=b.x+b.width*.48,y=b.y+b.height*.44;
@@ -85,16 +91,23 @@ async function run(n){
    await dl.saveAs(key+"-saved.g3d.json");
    const actual=JSON.parse(await readFile(await dl.path(),"utf8")).engineering.pipingNetwork;
    assert.deepEqual(actual,net);assert.deepEqual(errors,[]);
+   await page.reload();
+   await button("3D Piping").click();
+   await button("Tree (1)").waitFor();
    await open(key+"-saved.g3d.json");
-   await page.waitForTimeout(1200);
+   await button("Tree ("+net.nodes.length+")").waitFor();
    await button("Project").click();
    const [again]=await Promise.all([page.waitForEvent("download"),button("Export network JSON").click()]);
    const reopened=JSON.parse(await readFile(await again.path(),"utf8"));
    assert.deepEqual(reopened,net);assert.deepEqual(errors,[]);
-   const row={n,view:"centerlines",initMs:ready-start,loadFitMs:loaded-ready,times,p95:times.slice().sort((a,b)=>a-b)[18],...stats,totalMs,
+   assert.equal(new Set(chosen).size,100);
+   const row={n,chosen,generated:!source,view:"centerlines",initMs:ready-start,loadFitMs:loaded-ready,times,p95:times.slice().sort((a,b)=>a-b)[94],...stats,totalMs,
      frameRate:stats.frames.length*1000/totalMs,errors,exact:true,version:browser.version()};
    await writeFile(key+".json",JSON.stringify(row));console.log(n,row.p95,row.frameRate,row.gpu);
  }catch(e){await page.screenshot({path:key+"-error.png"});console.log(errors,String(e).slice(0,500));process.exitCode=1;}
  finally{await page.close();}
 }
-try{for(const n of [1000,10000])await run(n);}finally{await browser.close();}
+try{
+ if(files.length){for(const [i,path] of files.entries())await run(0,path,i);}
+ else for(const n of [1000,10000])await run(n);
+}finally{await browser.close();}

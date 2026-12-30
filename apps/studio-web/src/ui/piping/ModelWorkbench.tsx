@@ -114,7 +114,7 @@ export default function ModelWorkbench(p:Props) {
   {!p.focused&&<aside className={"mf mf-panel"+(tab==="Analysis"||tab==="Results"?" mf-wide":"")} aria-label="Piping properties">
     <div className="mf-line"><span>REV {p.doc.engineering?.pipingRevision??0} · {lineLength.toFixed(3)} m</span>
       <button onClick={()=>{setTree(!tree);show("3D Model");}}>{tree?"Properties":"Tree"} ({net.nodes.length})</button></div>
-    {net.segments.length>=500&&<button aria-pressed={lines} onClick={()=>simplify(!lines)}>Centerlines</button>}
+    {net.segments.length>=500&&<button title="Lightweight spans at half resolution" aria-pressed={lines} onClick={()=>simplify(!lines)}>Centerlines</button>}
     {error&&<p role="alert" className="mf-alert">{error}</p>}
     {["historical","unverified"].includes(freshness)&&<p className="mf-alert">Historical stress inputs · Review again</p>}
     {tree&&<ModelTree net={net} pick={focus}/>}
@@ -210,7 +210,7 @@ export default function ModelWorkbench(p:Props) {
         else warn(i.id+" · "+i.message);
       }}>{i.code} · {i.message}</button>)}
     </>}
-    {(tab==="Analysis"||tab==="Results")&&<StudyPanel key={p.doc.engineering?.pipingRevision}
+    {(tab==="Analysis"||tab==="Results")&&<StudyPanel commit={commit} key={p.doc.engineering?.pipingRevision}
       state={p.doc.engineering??{pipingNetwork:net}} layout={layout} engines={p.engines} viewport={p.viewport} results={tab==="Results"}
       selected={sel?.id} pick={id=>pick({kind:"node",id})} show={show} saved={<>
       <h3>Stress study</h3><p>Input status · {freshness}</p>

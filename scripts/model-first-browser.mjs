@@ -1,3 +1,5 @@
+import {flowTrial} from "./model-first-flow.mjs";
+import {solveAssembly,refine,guideSweep} from "./model-first-assembly.mjs";
 import {study} from "./model-first-studies.mjs";
 import {physical} from "./model-first-physical.mjs";
 // Run against the packaged app. No model injection or solver calls outside the UI.
@@ -128,6 +130,7 @@ async function trial(type,width,rep){
   await click("Project");await download("Export network JSON","eight.json");
   await solve(8);
   if(process.env.STUDIES)await run("beam");
+  if(process.env.REFINE)await refine("beam",{page,click,choose,fill,download,shot});
   await click("3D Model");await fill("X · m",9);await input("X · m").press("Tab");
   await page.getByText(/Historical stress inputs/).waitFor();await click("Results");await click("Inspect saved inputs");
   const historical=page.getByRole("dialog");
@@ -170,7 +173,9 @@ async function trial(type,width,rep){
       await dl.saveAs(out+"/"+id+"-reopened.json");
       assert.deepEqual(JSON.parse(await readFile(await dl.path(),"utf8")),net);
     }finally{await fresh.close();}
+    await solveAssembly({page,click,choose,fill,shot,download,save,checks},net);
     if(process.env.STUDIES)for(const k of ["branch","acoustic","tee"])await run(k);
+    if(process.env.REFINE)await refine("tee",{page,click,choose,fill,download,shot});
     return;
   }
   const {pipingNetwork:n}=await save("route");
@@ -303,7 +308,7 @@ async function trial(type,width,rep){
  }
  try{
   await session();
-  await ({A:beam,C:connections,B:branch,P:branch,W:interchange,F:historical,D:delayed,T:classAndPorts}[type])();
+  await ({G:()=>guideSweep({page,click,choose,fill,download,shot,checks},out+"/P-1366-1-with-inputs.g3d.json"),Q:()=>flowTrial({page,click,choose,fill,summary,shot,download,save,checks,span,selectNode}),A:beam,C:connections,B:branch,P:branch,W:interchange,F:historical,D:delayed,T:classAndPorts}[type])();
   assert.deepEqual(errors,[]);console.log("PASS",id,JSON.stringify(checks).slice(0,330));
  }catch(e){
   console.log(e.stack?.slice(-850));errors.push(String(e).slice(0,700));await shot("error");console.log("FAIL",id,errors);process.exitCode=1;

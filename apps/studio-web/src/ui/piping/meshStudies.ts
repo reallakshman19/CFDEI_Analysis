@@ -9,20 +9,20 @@ import {beamDeck,branchAcoustic,branchBeam,cantileverMode,localTee} from "./stud
 export type Engines={beam?:PipeStressPort;tee?:TeeSubmodelPort;acoustic?:AcousticNetworkPort};
 export type Method="beam"|"branch"|"tee"|"acoustic"|"channel";
 export type Level=(
-  {kind:"beam"|"branch";deck:NonlinearPipeStressSpec;result:NonlinearPipeStressResult;refHz?:number}|
+  {kind:"beam"|"branch"|"assembly";deck:NonlinearPipeStressSpec;result:NonlinearPipeStressResult;refHz?:number}|
   {kind:"tee";deck:TeeSubmodelStaticRequest;result:TeeSubmodelStaticResult}|
   {kind:"acoustic";deck:AcousticNetworkSpec;result:AcousticNetworkResult}|
   {kind:"channel";deck:LbmPreviewSpec;result:LbmSliceFrame[]}
 )&{n:number;elapsedMs:number};
 export const methods:Record<Method,{title:string;scope:string;levels:string}>={
-  beam:{title:"Beam refinement",levels:"1,2,4",scope:"Uniform subdivisions per member, same reviewed load cases and supports. The modal comparison is available for a single cantilever."},
+  beam:{title:"Beam refinement",levels:"1,2,4",scope:"Uniform subdivisions per member, reviewed loads with the uniform contents and lagging below replacing member masses. The modal comparison is available for a single cantilever."},
   branch:{title:"Elbow & blind end",levels:"1,2,4",scope:"Local gravity comparison. Fixed upstream cut, bare tube, straight chords through the bend. No flexibility correction, attachments or code check."},
   tee:{title:"Local tee shell",levels:"16,24,32",scope:"Circumferential divisions. Unpadded local shell in its own axes, with header ends restrained by the tee solver. Excludes remote fittings."},
   acoustic:{title:"Blind branch acoustics",levels:"1,2,4",scope:"Open upstream cut, closed terminal with harmonic injection. Uniform fluid, acoustic arc length. Excludes the main run and structural feedback."},
   channel:{title:"CFD · plane channel",levels:"12,16,20",scope:"Periodic plane Poiseuille validation in a separate domain. Rows include walls. No plant geometry, turbulence, temperature or second phase."}
 };
 export const settings={
-  allowable:["Sc = Sh · MPa",138],alpha:["Expansion · µm/m/K",12.8],modes:["Modes",4],
+  added:["Lagging · kg/m",4],allowable:["Sc = Sh · MPa",138],alpha:["Expansion · µm/m/K",12.8],modes:["Modes",4],
   young:["E · GPa",192.4],nu:["Poisson ratio",.3],rho:["Metal · kg/m³",7850],contents:["Contents · kg/m³",18],
   header:["Header cut · m",1],branch:["Branch cut · m",.5],pressure:["Internal · MPa",1],moment:["Local Mx · N m",0],
   lo:["Start · Hz",5],hi:["Stop · Hz",150],samples:["Frequencies",291],source:["Flow · m³/s",.001],
@@ -32,7 +32,7 @@ export const settings={
 } as const;
 export type Param=keyof typeof settings;
 export const params:Record<Method,Param[]>={
-  beam:[],branch:["young","nu","rho","contents","allowable","alpha","modes"],tee:["header","branch","pressure","moment","young","nu","rho"],
+  beam:["contents","added"],branch:["young","nu","rho","contents","allowable","alpha","modes"],tee:["header","branch","pressure","moment","young","nu","rho"],
   acoustic:["lo","hi","samples","source","damping","viscosity"],channel:["gap","speed","kinematic","columns","depth","steps","stride","temp"]
 };
 
@@ -86,7 +86,12 @@ export async function runLevel(method:Method,state:EngineeringWorkspaceState,lay
   }
   if(!engines.beam)throw Error("Stress WASM unavailable");
   const deck=method==="beam"?beamDeck(state,n):branchBeam(net,layout,id,n,material,p.contents,p.allowable,p.alpha,p.modes);
-  const refHz=method==="beam"?cantileverMode(state.pipeStressSpec!):undefined;
+  let refHz:number|undefined;
+  if(method==="beam"){
+    if(Math.min(p.contents,p.added)<0)throw Error("Use nonnegative masses.");
+    deck.elements=deck.elements.map(e=>({...e,fluidDensityKgM3:p.contents,insulationMassKgM:p.added}));
+    refHz=cantileverMode({...state.pipeStressSpec!,elements:state.pipeStressSpec!.elements.map(e=>({...e,fluidDensityKgM3:p.contents,insulationMassKgM:p.added}))});
+  }
   const result=await engines.beam.solvePipeStressWasm(deck);
   return {kind:method,deck,result,...stamp(),refHz};
 }

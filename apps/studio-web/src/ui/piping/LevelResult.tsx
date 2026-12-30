@@ -5,7 +5,7 @@ import {triggerTextDownload} from "../eiReportExporter";
 import {ChannelField} from "./ChannelField";
 import type {Level} from "./meshStudies";
 
-type Beam=Extract<Level,{kind:"beam"|"branch"}>;
+type Beam=Extract<Level,{kind:"beam"|"branch"|"assembly"}>;
 type Props={
   level:Level;viewport:MutableRefObject<ViewportCanvasHandle|null>;
   revision:number;selected?:string;pick:(id:string)=>void;
@@ -25,7 +25,9 @@ function BeamProbe({level:l,viewport,revision,selected,pick}:Omit<Props,"level">
   const [component,setComponent]=useState(1);
   const c=l.result.caseResults?.find(x=>x.caseId===key)??l.result.caseResults?.[0];
   const nodeId=(i:number)=>l.deck.reviewedSource?.nodeIds[i];
-  const active=c?.supportReactions.find(r=>nodeId(r.nodeIndex)===selected)??c?.supportReactions[0];
+  const [support,focus]=useState<number>();
+  const active=c?.supportReactions.find(r=>r.supportIndex===support&&nodeId(r.nodeIndex)===selected)
+    ??c?.supportReactions.find(r=>nodeId(r.nodeIndex)===selected)??c?.supportReactions[0];
   const direction=onSupport?"on support":"on pipe",values=active?signed(active,onSupport):[];
   const axes=["Fx","Fy","Fz","Mx","My","Mz"];
   const probe=values[component];
@@ -64,11 +66,13 @@ function BeamProbe({level:l,viewport,revision,selected,pick}:Omit<Props,"level">
     <p className="mf-note" data-testid="signed-probe">Global {axes[component]} {direction} · {fmt(probe)} {component<3?"N":"N·m"}</p>
     {c.supportReactions.map(r=>{
       const v=signed(r,onSupport);
-      return <button key={r.supportIndex} aria-pressed={r===active} onClick={()=>{const id=nodeId(r.nodeIndex);if(id)pick(id);}}>
-        S{r.supportIndex+1} · node {r.nodeIndex+1} · {r.status}<br/>
+      return <button key={r.supportIndex} aria-pressed={r===active} onClick={()=>{const id=nodeId(r.nodeIndex);focus(r.supportIndex);if(id)pick(id);}}>
+        S{r.supportIndex+1} · {l.deck.supports[r.supportIndex].kind} · node {r.nodeIndex+1} · {r.status}<br/>
         F (N) {v.slice(0,3).map(fmt).join(" / ")}<br/>M (N·m) {v.slice(3).map(fmt).join(" / ")}
       </button>;
     })}
+    {c.rigidBodyPortLoads?.map(r=><details key={r.bodyId}><summary>{r.bodyId} · {r.massKg} kg</summary>
+      {[r.start,r.end].map((w,i)=><p key={i}>Port {i?"B":"A"} · global N / N·m<br/>{[...w.forceN,...w.momentNm].map(fmt).join(" / ")}</p>)}</details>)}
     <button onClick={download}>Export signed reactions</button>
     <label>Deformation scale<input type="number" value={scale} onChange={e=>setScale(+e.target.value)}/></label>
     <button onClick={()=>setScale(0)}>Undeformed</button>

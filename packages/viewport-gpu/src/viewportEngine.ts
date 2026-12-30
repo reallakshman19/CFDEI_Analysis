@@ -290,7 +290,11 @@ export class ViewportEngine {
     this.ndcPointer.set((cssX / w) * 2 - 1, 1 - (cssY / h) * 2);
     this.raycaster.setFromCamera(this.ndcPointer, this.cameraRig.activeCamera);
   }
-  centerlines(enabled:boolean){this.pipingLayer.centerlines(enabled);this.requestRender();}
+  centerlines(enabled:boolean){
+    this.pipingLayer.centerlines(enabled);
+    this.renderer.setPixelRatio(enabled?.5:Math.min(window.devicePixelRatio || 1,2));
+    this.requestRender();
+  }
   private arrow?:THREE.ArrowHelper;
   studyArrow(pos:readonly number[]|null,dir:readonly number[],moment:boolean){
     if(this.arrow){this.scene.remove(this.arrow);this.arrow.dispose();this.arrow=undefined;}

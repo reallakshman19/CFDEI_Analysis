@@ -1,31 +1,30 @@
-import {useEffect,useRef,useState,type ReactNode,type MutableRefObject} from "react";
-import type {EngineeringWorkspaceState,InstalledLayout} from "@g3d/core-contracts";
-import type {ViewportCanvasHandle} from "../../viewport/ViewportCanvas";
+import {FlowPanel} from "./FlowPanel";
+import {useEffect,useRef,useState} from "react";
+import type {StudyProps} from "./studyProps";
 import {triggerTextDownload} from "../eiReportExporter";
-import {cancelStudy,methods,params,runLevel,settings,type Engines,type Level,type Method,type Param} from "./meshStudies";
+import {cancelStudy,methods,params,runLevel,settings,type Level,type Method,type Param} from "./meshStudies";
+import {comparisons,memberSections} from "./convergence";
 import {levels} from "./studyProjection";
 import {LevelResult,measure} from "./LevelResult";
 
-type Props={
- state:EngineeringWorkspaceState;layout:InstalledLayout;engines:Engines;results:boolean;
- viewport:MutableRefObject<ViewportCanvasHandle|null>;selected?:string;pick:(id:string)=>void;
- show:(tab:"Analysis"|"Results")=>void;children:ReactNode;saved:ReactNode;
-};
-export function StudyPanel(p:Props){
- const [method,change]=useState<Method|"review">("review");
+import {AssemblyPanel} from "./AssemblyPanel";
+export function StudyPanel(p:StudyProps){
+ const [method,change]=useState<Method|"flow"|"assembly"|"review">(p.layout.bodies.size?"assembly":"review");
  return <>
    <label>Study type<select aria-label="Study type" value={method} onChange={e=>{
-     change(e.target.value as Method|"review");p.show("Analysis");
+     change(e.target.value as Method|"flow"|"assembly"|"review");p.show("Analysis");
    }}>
+     <option value="assembly">Installed assembly</option>
+     <option value="flow">Flow · installed path</option>
      <option value="review">Stress · review & transfer</option>
      {Object.entries(methods).map(([k,v])=><option key={k} value={k}>{v.title}</option>)}
    </select></label>
-   {method==="review"?p.results?p.saved:p.state.pipingNetwork?.nodes.some(n=>n.installed||n.supports?.some(s=>s.localGuide))?
-    <p className="mf-note">Full assembly transfer is unavailable for dimensioned parts or local guide pairs. Choose a local study above. The route alone omits fitting faces and offsets.</p>:p.children:
+   {method==="flow"?<FlowPanel {...p}/>:method==="assembly"?<AssemblyPanel {...p}/>:method==="review"?p.results?p.saved:p.state.pipingNetwork?.nodes.some(n=>n.installed||n.supports?.some(s=>s.localGuide))?
+    <p className="mf-note">Choose Installed assembly to include dimensioned parts and local guide pairs. The route alone omits fitting faces and offsets.</p>:p.children:
     <MeshStudy key={method} {...p} method={method}/>}
  </>;
 }
-function MeshStudy({state,method,layout,engines,viewport,pick,selected,show,results}:Props&{method:Method}){
+function MeshStudy({state,method,layout,engines,viewport,pick,selected,show,results}:StudyProps&{method:Method}){
  useEffect(()=>{
     if(!results)return;
     viewport.current?.setPipingToolMode("select");
@@ -36,7 +35,16 @@ function MeshStudy({state,method,layout,engines,viewport,pick,selected,show,resu
  const targeted=["tee","branch","acoustic"].includes(method);
  const [id,target]=useState(targeted?(targets.find(t=>t.node===selected)??(targets.length===1?targets[0]:null))?.node??"":"");
  const [grid,refine]=useState<string>(methods[method].levels);
- const [fields,edit]=useState(()=>Object.fromEntries(params[method].map(k=>[k,String(settings[k][1])])));
+ const [fields,edit]=useState(()=>{
+   const input=Object.fromEntries(params[method].map(k=>[k,String(settings[k][1])]));
+   if(method==="beam"&&state.pipeStressSpec){
+     const members=state.pipeStressSpec.elements;
+     const uniform=(x:number[])=>new Set(x).size===1?String(x[0]):"";
+     input.contents=uniform(members.map(e=>e.fluidDensityKgM3));
+     input.added=uniform(members.map(e=>e.insulationMassKgM??0));
+   }
+   return input;
+ });
  const [rows,list]=useState<Level[]>([]),[index,choose]=useState(0);
  const [message,notify]=useState(""),[running,start]=useState(false);
  const job=useRef<AbortController|null>(null);
@@ -63,7 +71,7 @@ function MeshStudy({state,method,layout,engines,viewport,pick,selected,show,resu
  };
  const revision=state.pipingRevision??0;
  const save=()=>{
-   const report={status:"Study only · verify model scope and convergence",network:state.pipingNetwork?.id,revision,method,target:id,scope:methods[method].scope,inputs:values,
+   const report={comparisons:comparisons(rows),sections:memberSections(rows[0]),status:"Study only · verify model scope and convergence",network:state.pipingNetwork?.id,revision,method,target:id,scope:methods[method].scope,inputs:values,
      backend:method==="channel"?rows[0]?.kind==="channel"&&rows[0].result[0].backend:"WASM",levels:rows};
    triggerTextDownload(method+"-r"+revision+".json",JSON.stringify(report,(_,v)=>ArrayBuffer.isView(v)?Array.from(v as unknown as number[]):v),"application/json");
  };
@@ -88,6 +96,13 @@ function MeshStudy({state,method,layout,engines,viewport,pick,selected,show,resu
    {results&&rows[index]&&<>
      <div className="mf-grid"><button onClick={()=>show("Analysis")}>Study inputs</button>
        {rows.length===3&&<button onClick={save}>Export study JSON</button>}</div>
+     {comparisons(rows).length>0&&<details open>
+       <summary>Convergence · review above 2%</summary>
+       {comparisons(rows).map(r=><p key={r.grid+r.quantity} style={r.review?{color:"#ffbc6b"}:{}}>
+         {r.review?"Review · ":""}{r.grid} · {r.quantity} · {r.errorPct===null?"unavailable":r.errorPct.toFixed(3)+"%"}
+       </p>)}
+       {method==="tee"&&<p>Pressure hoop checks the mean section only. Hotspot changes are mesh differences, with no independent local stress reference.</p>}
+     </details>}
      <LevelResult key={rows[index].n} level={rows[index]} viewport={viewport} revision={revision} selected={selected} pick={pick}/>
    </>}
  </>;
