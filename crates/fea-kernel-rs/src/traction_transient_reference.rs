@@ -4,7 +4,7 @@ use std::io::Write;
 #[ignore="actual bounded native history replay"]
 fn native_coherent_surface_traction_history(){
  let root=std::path::PathBuf::from(std::env::var("CA_TRANSIENT_OUTPUT").unwrap());
- for name in ["coupon","coupon_fine","actual","actual_fine"]{
+ for name in ["coupon","coupon_fine","coupon_extra","actual","actual_fine"]{
   let p=root.join(name);
   let rows=|file:&str|std::fs::read_to_string(p.join(file)).unwrap().lines().map(|l|l.split(',').map(|x|x.parse::<f64>().unwrap()).collect::<Vec<_>>()).collect::<Vec<_>>();
   let z=rows("settings.csv").remove(0);

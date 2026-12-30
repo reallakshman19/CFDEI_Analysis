@@ -8,7 +8,7 @@ export interface SurfaceTractionHistory {
 export interface SurfaceTractionDynamicSettings {
  shell:SurfaceTractionShellSettings; reviewConfirmed:boolean;
  rayleighAlphaPerS:number;rayleighBetaS:number;dampingEvidenceRef:string;
- substeps:1|2|4;gaugeNodeIds:string[];
+ substeps:1|2|4|8;gaugeNodeIds:string[];
  initialState:"STATIC_EQUILIBRIUM_FIRST_SAMPLE";
 }
 export interface SurfaceTractionDynamicResult {

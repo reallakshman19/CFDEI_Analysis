@@ -30,11 +30,11 @@ def calc(name):
  print(json.dumps(out));assert max(out["displacementPeakScaledPct"],out["topSignedStressPeakScaledPct"],out["bottomSignedStressPeakScaledPct"])<5,out
  (p/"independent.json").write_text(json.dumps({"comparison":out,"history":results},indent=2))
  return out
-rows=[calc(n) for n in ["coupon","coupon_fine"]]
+rows=[calc(n) for n in ["coupon","coupon_fine","coupon_extra"]]
 def convergence(a,b):
  x=json.loads((root/a/"native.json").read_text())["points"];y=json.loads((root/b/"native.json").read_text())["points"][::2];assert len(x)==len(y)
  def err(k):
   u=np.asarray([p[k] for p in x]);v=np.asarray([p[k] for p in y]);return 100*float(np.linalg.norm(u-v)/max(np.linalg.norm(v),1e-30))
  return {"case":a,"sharedTimes":len(x),"maxDisplacementRmsChangePct":err("max_displacement_m"),"signedTopTensorRmsChangePct":err("gauge_top_pa"),"signedBottomTensorRmsChangePct":err("gauge_bottom_pa")}
-report={"independentCoupon":rows,"convergence":[convergence("coupon","coupon_fine"),convergence("actual","actual_fine")],"actual":"Actual CFD field source; synthetic structural model; no independently matched industrial dynamic reference."}
+report={"independentCoupon":rows,"convergence":[convergence("coupon","coupon_fine"),convergence("coupon_fine","coupon_extra"),convergence("actual","actual_fine")],"actual":"Actual CFD field source; synthetic structural model; no independently matched industrial dynamic reference."}
 print(json.dumps(report));(root/"comparison.json").write_text(json.dumps(report,indent=2))

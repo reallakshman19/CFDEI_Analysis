@@ -28,7 +28,7 @@ fn norm(x:&Col<f64>)->f64{(0..x.nrows()).map(|i|x[i]*x[i]).sum::<f64>().sqrt()}
 pub fn solve(c:&Config)->Result<ResultHistory,String>{
  let n=c.node_coords.len()/3;let d=n*6;let ne=c.quad_conn.len()/4;
  if n<4||n>2000||ne<1||ne>4000||c.node_coords.len()!=3*n||c.quad_conn.len()!=4*ne||
-    c.loads_6dof.len()<2||c.loads_6dof.len()>129||![1,2,4].contains(&c.substeps)||
+    c.loads_6dof.len()<2||c.loads_6dof.len()>129||![1,2,4,8].contains(&c.substeps)||
     c.loads_6dof.len()*c.substeps>513||c.gauge_nodes.is_empty()||c.gauge_nodes.len()>16||
     c.gauge_nodes.iter().any(|&i|i>=n)||c.node_coords.iter().any(|x|!x.is_finite())||
     c.loads_6dof.iter().any(|v|v.len()!=d||v.iter().any(|x|!x.is_finite()))||

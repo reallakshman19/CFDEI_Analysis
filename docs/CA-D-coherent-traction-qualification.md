@@ -6,3 +6,5 @@
 5. CA-D05: actual source history and coupon browser UI fresh exact-source Rust/WASM, all previous static regressions and gates. Owner-only benchmark archives; keep draft unmerged.
 
 Acceptance: per-sample independent force and moment <=1%, virtual work relative <=1e-10; independent coupon signed histories and displacement peak-scaled errors <=5%; actual browser/native signed component parity with explicit near-zero absolute tolerances. Report time-step/mesh/source bandwidth as separate holds, no gate relaxation. Nonuniform samples and arbitrary meshes outside this bounded candidate.
+
+First 2→4 subdivision coupon replay disclosed a >5% time-step change despite exact independent same-step agreement. Add the third 8-substep control without retuning material or source loads. Keep initial discrepancy in the report; actual eight-field record time-step refinement does not establish CFD bandwidth.

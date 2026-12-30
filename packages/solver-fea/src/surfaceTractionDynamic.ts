@@ -4,7 +4,7 @@ import {transferSurfaceTraction} from "./surfaceTractionTransfer";
 /** Fixed topology, all simultaneous vector components, no reconstructed phase or invented samples. */
 export function prepareSurfaceTractionDynamic(h:SurfaceTractionHistory,s:SurfaceTractionDynamicSettings){
  if(!s.reviewConfirmed||!s.shell.reviewConfirmed||s.initialState!=="STATIC_EQUILIBRIUM_FIRST_SAMPLE"||!s.dampingEvidenceRef?.trim()||!h.historyEvidenceRef?.trim()||
- ![s.rayleighAlphaPerS,s.rayleighBetaS].every(v=>Number.isFinite(v)&&v>=0)||![1,2,4].includes(s.substeps)||
+ ![s.rayleighAlphaPerS,s.rayleighBetaS].every(v=>Number.isFinite(v)&&v>=0)||![1,2,4,8].includes(s.substeps)||
  (s.shell.refinementLevels??0)!==0||h.frames.length<2||h.frames.length>129||h.base.targetNodes.length>2000||
  !Array.isArray(s.gaugeNodeIds)||s.gaugeNodeIds.length<1||s.gaugeNodeIds.length>16||new Set(s.gaugeNodeIds).size!==s.gaugeNodeIds.length)throw Error("Review bounded unrefined shell/history, first-sample static equilibrium, nonnegative Rayleigh damping and signed gauge IDs.");
  const dt=h.frames[1].timeS-h.frames[0].timeS;if(!Number.isFinite(dt)||dt<=0||new Set(h.frames.map(f=>f.sourceId)).size!==h.frames.length)throw Error("Distinct exact source samples and positive uniform interval required.");
