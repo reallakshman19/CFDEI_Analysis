@@ -1,0 +1,80 @@
+name: CA-H03 transient hydraulic resolution control
+on:
+  push:
+    branches: [dot/ca-h03-hydraulic-urans-20261230]
+jobs:
+  urans:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {tag: wall1, tier: 40D_wall1, dt: '0.0001'}
+          - {tag: guard10, tier: 40D_guard10, dt: '0.0001'}
+          - {tag: guard10_time, tier: 40D_guard10, dt: '0.00005'}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: CA_G_VENTURI_MODE=RAW_L1_LIMITER8 CA_G_VENTURI_OUTPUT="$PWD/source-proxy" npm test -- apps/studio-web/tests/caGVenturiCavitation.test.ts
+      - run: |
+          python3 scripts/prepare_ca_g_pressure_proxy.py source-proxy/reentrant_coarse
+          cp -a source-proxy/reentrant_coarse h03
+          python3 scripts/prepare_ca_g_hydraulic_control.py h03 "${{ matrix.tier }}"
+      - name: Actual checked mesh and same-grid single-phase steady checkpoint
+        run: |
+          image=opencfd/openfoam-default@sha256:1cf4efd92bfc8d5429bb924e7992e6fe481cdd7ee5974dd49ec36313cdb6cfc1
+          docker pull "$image"
+          docker run --rm --network none --user "$(id -u):$(id -g)" --entrypoint /bin/bash -v "$PWD/h03:/cases:rw" -w /cases "$image" -c '
+            set +e
+            source /usr/lib/openfoam/openfoam2512/etc/bashrc
+            set -e
+            echo "$WM_PROJECT_VERSION" > solver-version.txt
+            blockMesh > log.blockMesh 2>&1
+            checkMesh -allTopology -allGeometry > log.checkMesh 2>&1
+            grep -F "Mesh OK" log.checkMesh
+            timeout 3300s simpleFoam > log.simpleFoam 2>&1
+            grep -x End log.simpleFoam
+          '
+      - run: python3 scripts/prepare_ca_h03_urans.py h03 "${{ matrix.dt }}"
+      - name: Physical-time transient single-phase control
+        run: |
+          image=opencfd/openfoam-default@sha256:1cf4efd92bfc8d5429bb924e7992e6fe481cdd7ee5974dd49ec36313cdb6cfc1
+          docker run --rm --network none --user "$(id -u):$(id -g)" --entrypoint /bin/bash -v "$PWD/h03:/cases:rw" -w /cases "$image" -c '
+            set +e
+            source /usr/lib/openfoam/openfoam2512/etc/bashrc
+            set -e
+            echo STARTED > transient-status.txt
+            set +e
+            timeout --kill-after=30s 16500s pimpleFoam > log.pimpleFoam 2>&1
+            rc=$?
+            set -e
+            if [ "$rc" -ne 0 ]; then
+              printf "EXIT_%s\n" "$rc" > transient-status.txt
+              exit "$rc"
+            fi
+            grep -x End log.pimpleFoam
+            echo EXECUTED > transient-status.txt
+          '
+      - if: always()
+        run: python3 scripts/verify_ca_h03_urans.py h03
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: h03-${{ matrix.tag }}
+          path: |
+            h03/*.json
+            h03/log.*
+            h03/solver-version.txt
+            h03/transient-status.txt
+            h03/system
+            h03/steady-initial0
+            h03/0
+            h03/constant/transportProperties
+            h03/constant/turbulenceProperties
+            h03/steady-postProcessing
+            h03/postProcessing
