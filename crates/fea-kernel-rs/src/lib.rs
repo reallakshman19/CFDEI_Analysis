@@ -46,6 +46,8 @@ mod cylinder_harmonic_reference;
 mod mapped_traction_reference;
 #[cfg(test)]
 mod weld_gauge_coupon_reference;
+#[cfg(test)]
+mod weld_fillet_reference;
 
 #[cfg(feature = "wasm-threads")]
 pub use wasm_bindgen_rayon::init_thread_pool;

@@ -350,3 +350,51 @@ jobs:
         with:
           name: actual-signed-weld-coupon
           path: weld-gauge-evidence
+  weld-fillet-native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Exact 3D solid double fillet, actual Tet10 and independent C3D10
+        run: |
+          python3 scripts/prepare_ca_weld_fillet.py fillet-evidence
+          sudo apt-get update -qq
+          sudo apt-get install -y calculix-ccx
+          dpkg-query -W calculix-ccx > fillet-evidence/solver-version.txt
+          CA_WELD_FILLET_OUTPUT="$PWD/fillet-evidence" cargo +stable test --release --locked --manifest-path crates/fea-kernel-rs/Cargo.toml native_actual_fillet_gauge_controls -- --ignored --nocapture
+          python3 scripts/verify_ca_weld_fillet_ccx.py fillet-evidence
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: actual-solid-weld-fillet
+          path: fillet-evidence
+  weld-fillet-browser:
+    needs: [frontend, weld-fillet-native]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: actions/download-artifact@v4
+        with:
+          name: actual-solid-weld-fillet
+          path: fillet-evidence
+      - run: npm ci && npm run build
+      - run: npm install --no-save --package-lock=false playwright@1.51.1
+      - run: npx playwright install --with-deps chromium
+      - name: Actual physical 3D fillet signed gauge into browser
+        run: |
+          npm --workspace=@g3d/studio-web run preview -- --host 127.0.0.1 --port 4188 > preview.log 2>&1 &
+          for i in $(seq 1 60); do curl -sf http://127.0.0.1:4188/ >/dev/null && break; sleep 1; done
+          PIPE_STRESS_BROWSER_URL=http://127.0.0.1:4188/ node scripts/ca-fillet-source-browser.mjs fillet-evidence
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: actual-fillet-gauge-browser
+          path: |
+            fillet-browser-evidence
+            preview.log
