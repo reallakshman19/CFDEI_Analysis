@@ -1,0 +1,8 @@
+# CA-D bounded prototype work queue
+1. CA-D01: full simultaneous signed v2512 per-face total traction at eight uniform retained times, independently compared against force.dat/moment.dat at each time. Save immutable shared topology and exact field provenance; pressure-only is not total force.
+2. CA-D02: map every complete record to one fixed explicitly reviewed structural midsurface; force, moment and virtual-work checks. Reject skipped times, missing vectors, duplicate identities and stale review.
+3. CA-D03: direct consistent-mass linear MITC4 Newmark average acceleration, C=alpha M+beta K, explicitly static equilibrium at first sample, piecewise-linear samples. Independent scalar axial-strip FE at two integration steps with signed stress (not VM). No inferred fluid added mass, prestress, support or measured damping.
+4. CA-D04: actual retained CFD history with explicit synthetic wall and clamp, gauge tensor histories in shared nodal tangent axes; compare time-step changes. No claim of independently qualified actual industrial bend dynamics, weld notch, S-N damage or measured resonance.
+5. CA-D05: actual source history and coupon browser UI fresh exact-source Rust/WASM, all previous static regressions and gates. Owner-only benchmark archives; keep draft unmerged.
+
+Acceptance: per-sample independent force and moment <=1%, virtual work relative <=1e-10; independent coupon signed histories and displacement peak-scaled errors <=5%; actual browser/native signed component parity with explicit near-zero absolute tolerances. Report time-step/mesh/source bandwidth as separate holds, no gate relaxation. Nonuniform samples and arbitrary meshes outside this bounded candidate.

@@ -398,3 +398,69 @@ jobs:
           path: |
             fillet-browser-evidence
             preview.log
+  coherent-transient-native:
+    needs: [cad-fvm-native]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/download-artifact@v4
+        with:
+          name: actual-v2512-full-3d-cad-elbow
+          path: cad-fvm-evidence
+      - run: npm ci
+      - name: Generate exact physical load histories through shared compiler
+        run: CA_TRANSIENT_SOURCE="$PWD/cad-fvm-evidence/transient_bodyfit_rans/surface-traction-history.json" CA_TRANSIENT_OUTPUT="$PWD/transient-evidence" npm test -- apps/studio-web/tests/surfaceTractionDynamic.test.ts
+      - name: Actual MITC4 Newmark transient
+        run: CA_TRANSIENT_OUTPUT="$PWD/transient-evidence" cargo +stable test --release --locked --manifest-path crates/fea-kernel-rs/Cargo.toml native_coherent_surface_traction_history -- --ignored --nocapture
+      - name: Independent axial strip consistent mass and signed stress histories
+        run: |
+          python3 -m venv "$RUNNER_TEMP/transient-numpy"
+          "$RUNNER_TEMP/transient-numpy/bin/pip" install numpy==2.2.6
+          OPENBLAS_NUM_THREADS=1 "$RUNNER_TEMP/transient-numpy/bin/python" scripts/verify_ca_transient_coupon.py transient-evidence
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: coherent-transient-native
+          path: transient-evidence
+  coherent-transient-browser:
+    needs: [coherent-transient-native, shell-candidate-wasm]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: actions/download-artifact@v4
+        with:
+          name: coherent-transient-native
+          path: transient-evidence
+      - uses: actions/download-artifact@v4
+        with:
+          name: shell-harmonic-candidate-wasm
+          path: fresh-shell-runtime
+      - run: |
+          cp fresh-shell-runtime/fea_kernel_rs* packages/solver-fea/src/wasm-shell-candidate/
+          npm ci
+          npm run build && npm run check:dist
+          npm install --no-save --package-lock=false playwright@1.51.1
+          npx playwright install --with-deps chromium
+      - name: Actual dynamic UI, fresh Rust WASM, signed gauge parity
+        run: |
+          npm --workspace=@g3d/studio-web run preview -- --host 127.0.0.1 --port 4188 > preview.log 2>&1 &
+          for i in $(seq 1 60); do curl -sf http://127.0.0.1:4188/ >/dev/null && break; sleep 1; done
+          PIPE_STRESS_BROWSER_URL=http://127.0.0.1:4188/ node scripts/ca-coherent-transient-browser.mjs transient-evidence
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: coherent-transient-browser
+          path: |
+            dynamic-browser-evidence
+            preview.log

@@ -75,4 +75,26 @@ for case in [root/n for n in ["bodyfit_elbow_8","bodyfit_elbow_12","bodyfit_elbo
  packet={"sourceId":f"v2512:{case.name}:{time}:{field_id}","sourceMeshId":mesh_id,"targetMeshId":"EXACT_INTERFACE:"+mesh_id,"frameId":"OpenFOAM global XYZ SI (identity only)","patchId":patch,"evidenceRef":"actual OpenFOAM v2512 force.dat/moment.dat and archived face field; reference origin (0,0,0)","timeS":time,"loadBasis":row["kind"],"pressureBasis":"kinematic gauge p x rhoInf; zero external reference in this control; not operating absolute pressure","fullPatchReviewed":False,"expectedFaceCount":n,"maxOffsetM":0,"momentOriginM":[0,0,0],"sourceVertices":v,"sourceFaces":records,"targetNodes":[{"id":"interface:"+x["id"],"sourceVertexId":x["id"],"positionM":x["positionM"]} for x in v],"targetFaces":[{"sourceFaceId":f["id"],"nodes":["interface:"+k for k in f["vertices"]]} for f in records],"referenceForceN":refF,"referenceMomentNm":refM}
  name="surface-traction-total-source.json" if total else "surface-traction-pressure-source.json"
  (case/name).write_text(json.dumps(packet,separators=(",",":")));ledger.append(row)
+ if total and case.name=="transient_bodyfit_rans" and spec.get("forceFieldWriteIntervalSteps"):
+  def by_time(kind):
+   path=next((case/"postProcessing/physicalWallForce").glob(f"*/{kind}.dat"))
+   rows=[list(map(float,l.split())) for l in path.read_text().splitlines() if l.strip() and not l.startswith("#")]
+   assert all(len(r)==10 for r in rows)
+   return {r[0]:r[1:4] for r in rows}
+  rf,rm=by_time("force"),by_time("moment")
+  frames=[];checks=[]
+  for tdir in sorted((q for q in case.iterdir() if q.is_dir() and (q/"force").exists() and (q/"moment").exists()),key=lambda q:float(q.name)):
+   ts=float(tdir.name);assert ts in rf and ts in rm,(tdir,ts)
+   fp,mp=tdir/"force",tdir/"moment"
+   ff=boundary_data(fp,patch,n,3);mm=boundary_data(mp,patch,n,3)
+   assert all(norm(d(cross(r["centroidM"],f),m))<=1e-12+1e-7*norm(m) for r,f,m in zip(records,ff,mm))
+   F2=sumv(ff);M2=sumv([cross(r["centroidM"],f) for r,f in zip(records,ff)])
+   eF=100*norm(d(F2,rf[ts]))/max(norm(rf[ts]),1e-6);eM=100*norm(d(M2,rm[ts]))/max(norm(rm[ts]),1e-8)
+   assert eF<=1 and eM<=1,(ts,eF,eM)
+   frames.append({"sourceId":f"v2512:{case.name}:{ts}:{sha([fp,mp])}","timeS":ts,"faceForcesN":ff,"referenceForceN":rf[ts],"referenceMomentNm":rm[ts]})
+   checks.append({"timeS":ts,"forceErrorPct":eF,"momentErrorPct":eM})
+  assert len(frames)==spec["maxIterations"]//spec["forceFieldWriteIntervalSteps"],len(frames)
+  (case/"surface-traction-history.json").write_text(json.dumps({"base":packet,"historyEvidenceRef":"Actual v2512 simultaneous full force/moment fields, independently recorded total wall patch loads at each exact retained source time; startup record, not stationary turbulence.","frames":frames},separators=(",",":")))
+  (case/"surface-traction-history-comparison.json").write_text(json.dumps(checks,indent=2))
+
 (root/("surface-traction-total-comparison.json" if total else "surface-traction-pressure-comparison.json")).write_text(json.dumps(ledger,indent=2))

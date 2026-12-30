@@ -211,6 +211,8 @@ mergeTolerance 1e-6;
   const isVof = p.spec.solver === "interFoam";
   const isLes = isLesOrDesModel(p.spec.turbulence);
   const physicalForceBlocks=physicalBoundaryForceFunctions(p.spec,physicalPatches),forceHistory=!!physicalForceBlocks;
+  const stride=p.spec.forceFieldWriteIntervalSteps;
+  if(stride!==undefined&&(!forceHistory||!p.isTransient||!Number.isInteger(stride)||stride<1||stride>p.maxIter||p.maxIter%stride!==0))throw Error("Explicit face-field write stride must divide transient step count.");
   const dt = isCompressible ? 1e-5 : isVof ? 0.001 : p.isTransient ? (forceHistory?p.spec.forceTimeStepS!:0.005) : 1;
   const endT = isCompressible ? (p.maxIter * dt).toFixed(5) : p.isTransient ? (forceHistory?p.maxIter*dt:(p.maxIter * 0.005).toFixed(3)) : p.maxIter;
 
@@ -224,7 +226,7 @@ stopAt          endTime;
 endTime         ${endT};
 deltaT          ${dt};${isVof ? "\nadjustTimeStep  yes;\nmaxCo           0.45;\nmaxAlphaCo      0.45;\nmaxDeltaT       0.005;" : ""}
 writeControl    timeStep;
-writeInterval   ${forceHistory&&p.isTransient?p.maxIter:Math.max(20, Math.floor(p.maxIter / 5))};
+writeInterval   ${forceHistory&&p.isTransient?(stride??p.maxIter):Math.max(20, Math.floor(p.maxIter / 5))};
 purgeWrite      0;
 writeFormat     ascii;
 writePrecision  ${forceHistory?14:6};
