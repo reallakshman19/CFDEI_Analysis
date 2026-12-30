@@ -1,0 +1,133 @@
+"""Independent CA-H03 three-run numerical comparison; never physical qualification.
+
+Usage: python compare_ca_h03_urans.py wall1.zip guard10.zip guard10_time.zip
+Reads exact provider archive members without extracting paths. Actual raw traces,
+not just self-reported mean loss coefficients, determine the comparison.
+"""
+from __future__ import annotations
+import argparse, hashlib, json, math, re, statistics, zipfile
+from pathlib import Path
+
+TAGS = ("wall1", "guard10", "guard10_time")
+EXPECTED = dict(zip(TAGS, (("40D_wall1", 1e-4), ("40D_guard10", 1e-4), ("40D_guard10", 5e-5))))
+GATES = ("stationarityGate", "fluxGate", "CourantGate", "linearResidualGate")
+METRICS = ("KplaneMean", "KwallMean", "ThroatPressurePaMean", "ThroatWallPressurePaMean")
+
+def require(condition, message):
+    if not condition:
+        raise ValueError(message)
+
+class Archive:
+    def __init__(self, path):
+        self.path = Path(path)
+        self.z = zipfile.ZipFile(path)
+        names = [x.filename for x in self.z.infolist() if not x.is_dir()]
+        require(len(names) == len(set(names)), "duplicate archive path")
+        self.names = names
+
+    def read(self, suffix):
+        hit = [n for n in self.names if n == suffix or n.endswith("/" + suffix)]
+        require(len(hit) == 1, "member not unique: " + suffix)
+        return self.z.read(hit[0])
+
+    def series(self, group, file, columns):
+        pattern = re.compile(r"(?:^|/)postProcessing/" + re.escape(group) + r"/[^/]+/" + re.escape(file) + r"$")
+        hit = [n for n in self.names if pattern.search(n)]
+        require(len(hit) == 1, "missing or ambiguous time series: " + group)
+        rows = {}
+        last = float("-inf")
+        for line in self.z.read(hit[0]).decode().splitlines():
+            if not line.strip() or line.lstrip().startswith("#"):
+                continue
+            vals = [float(x) for x in line.replace("(", " ").replace(")", " ").split()]
+            require(len(vals) == columns + 1 and all(map(math.isfinite, vals)), "invalid trace: " + group)
+            t = vals[0]
+            require(t > last, "non-monotonic time: " + group)
+            index = round(t / .002)
+            require(abs(t - index * .002) < 1e-8, "off-grid sample: " + group)
+            require(index not in rows, "duplicate sample: " + group)
+            rows[index], last = vals[1:], t
+        require(set(range(151, 301)).issubset(rows), "incomplete final window: " + group)
+        return rows
+
+def review_run(tag, path):
+    a = Archive(path)
+    try:
+        r = json.loads(a.read("uransControl.json"))
+        receipt = json.loads(a.read("h03-urans-result.json"))
+        tier, dt = EXPECTED[tag]
+        require(r["tier"] == tier and r["dtS"] == dt and r["endTimeS"] == .6 and r["sampleIntervalS"] == .002, "wrong run identity: " + tag)
+        require(r["Qm3s"] == .002948 and r["rhoKgM3"] == 998.3 and r["sourceDoi"] == "10.1016/j.ijmultiphaseflow.2018.04.019", "wrong pinned physical source")
+        require(a.read("transient-status.txt").decode().strip() == "EXECUTED", "transient incomplete")
+        require(re.search(r"(?m)^End\s*$", a.read("log.pimpleFoam").decode()), "missing actual solver End")
+        mesh = a.read("log.checkMesh").decode()
+        require("Mesh OK" in mesh, "mesh not checked")
+        require(int(re.search(r"(?m)^\s*cells:\s+(\d+)\s*$", mesh)[1]) == r["cells"], "mesh count mismatch")
+        require(hashlib.sha256(a.read("system/blockMeshDict")).hexdigest() == r["geometrySha256"], "mesh hash mismatch")
+        require(receipt["numericalCompletion"] is True and receipt["actualCells"] == r["cells"], "receipt not completed")
+        p1, p2, throat, qin, qout = [a.series(n, "surfaceFieldValue.dat", 1) for n in ("P1","P2","Throat","InletFlux","OutletFlux")]
+        taps, tw = a.series("wallTaps","p",2), a.series("throatWall","p",7)
+        yp, shear = a.series("zoneWall","yPlus",6), a.series("zoneWall","wallShearStress",18)
+        blocks = []
+        for start in (151, 201, 251):
+            data = []
+            for i in range(start, start + 50):
+                q = -qin[i][0]
+                require(q > 0, "nonpositive inlet flow")
+                velocity = q/(math.pi*(.05/3)**2/4)
+                dyn = velocity**2/2
+                data.append(((p1[i][0]-p2[i][0])/dyn, (taps[i][0]-taps[i][1])/dyn,
+                    (throat[i][0]-p2[i][0])*r["rhoKgM3"], (min(tw[i])-p2[i][0])*r["rhoKgM3"],
+                    100*abs(q/r["Qm3s"]-1), 100*abs(qout[i][0]/q-1)))
+            means = dict(zip(METRICS, [statistics.mean(x[j] for x in data) for j in range(4)]))
+            means.update(maxQErrorPct=max(x[4] for x in data), maxFluxResidualPct=max(x[5] for x in data),
+                         yPlusMean=[statistics.mean(yp[i][j] for i in range(start,start+50)) for j in range(6)],
+                         shearPaMean=[r["rhoKgM3"]*statistics.mean(math.sqrt(sum(x*x for x in shear[i][3*j:3*j+3])) for i in range(start,start+50)) for j in range(6)])
+            blocks.append(means)
+        for block, reported in zip(blocks, receipt["blocks"], strict=True):
+            require(math.isclose(block["KplaneMean"],reported["KplaneMean"],rel_tol=1e-10,abs_tol=1e-12), "raw/receipt K disagreement")
+        stationarity = max(100*abs(x["KplaneMean"]-y["KplaneMean"])/max(abs(y["KplaneMean"]),1e-12) for x,y in zip(blocks,blocks[1:]))
+        flow = max(max(x["maxQErrorPct"],x["maxFluxResidualPct"]) for x in blocks)
+        independent = stationarity <= 2 and flow <= .5
+        return dict(tag=tag, archiveSha256=hashlib.sha256(Path(path).read_bytes()).hexdigest(), control=r,
+                    blocks=blocks, KstationarityPct=stationarity, flowGatePct=flow,
+                    independentlyReplayed=True, receiptGates={k:receipt[k] for k in GATES},
+                    numericalGates=independent and all(receipt[k] is True for k in GATES))
+    finally:
+        a.z.close()
+
+def compare(paths):
+    runs = {tag:review_run(tag,path) for tag,path in zip(TAGS,paths,strict=True)}
+    ref = runs["guard10"]["control"]
+    time = runs["guard10_time"]["control"]
+    wall = runs["wall1"]["control"]
+    fields = ("Qm3s","rhoKgM3","nuM2s","entranceDiameters","outletXM","P2Interior","sectionCells","zoneProbeLocationsM","postStartupWindowsS")
+    for tag, run in runs.items():
+        require(all(run["control"][f] == ref[f] for f in fields), "non-equivalent physical inputs: "+tag)
+    require(ref["geometrySha256"] == time["geometrySha256"] and ref["cells"] == time["cells"], "time-step mesh changed")
+    require(ref["checkpointSHA256"] == time["checkpointSHA256"], "time-step initial checkpoint differs")
+    require(wall["geometrySha256"] != ref["geometrySha256"] and wall["radialCells"] != ref["radialCells"], "wall control not distinct")
+    differences = {}
+    for label, coarse, finer in (("wall_and_radial_resolution", "wall1", "guard10"), ("time_step_same_mesh", "guard10", "guard10_time")):
+        x, y = runs[coarse]["blocks"][-1], runs[finer]["blocks"][-1]
+        differences[label] = {key:{"first":x[key],"second":y[key],"signedDelta":y[key]-x[key],
+            "absolutePctOfSecond":100*abs(y[key]-x[key])/abs(y[key]) if abs(y[key])>1e-12 else None} for key in METRICS}
+        differences[label]["zoneYPlusSignedDelta"] = [b-a for a,b in zip(x["yPlusMean"], y["yPlusMean"],strict=True)]
+        differences[label]["zoneWallShearPaSignedDelta"] = [b-a for a,b in zip(x["shearPaMean"], y["shearPaMean"],strict=True)]
+    return {"status":"NUMERICAL_REVIEW_PHYSICAL_HOLD", "runs":runs,"comparisons":differences,
+            "allRunNumericalGates":all(r["numericalGates"] for r in runs.values()),
+            "interpretation":"Three case sensitivity, not a mesh convergence order or a measured liquid-only K validation. Wall/radial resolution varies together; time-step comparison requires identical initial field and mesh."}
+
+if __name__ == "__main__":
+    p=argparse.ArgumentParser(description=__doc__)
+    p.add_argument("archives",nargs=3)
+    p.add_argument("--output",type=Path)
+    a=p.parse_args()
+    try:
+        result=compare(a.archives)
+    except (ValueError,KeyError,IndexError,OSError,AttributeError,zipfile.BadZipFile,TypeError,ZeroDivisionError) as e:
+        result={"status":"HOLD_INCOMPLETE_OR_NON_EQUIVALENT","reason":str(e)}
+    out=json.dumps(result,indent=2,allow_nan=False)
+    if a.output: a.output.write_text(out+"\n")
+    print(out)
+    if result["status"].startswith("HOLD_"):raise SystemExit(1)
