@@ -15,7 +15,7 @@ import type {
 import { computeEisingerAllowablePwlDb, supportSpanClass } from "@g3d/core-contracts";
 import { buildEmpiricalHandoffPayload, defaultAcousticSource, type PreferredEmpiricalHandoff } from "./aivFivNetworkOps";
 import { CommittedNumInput } from "./CommittedNumInput";
-import { formatSegmentDisplay, matchScheduleNps } from "./pipingDisplayUtils";
+import { formatSegmentDisplay } from "./pipingDisplayUtils";
 import { PipingNodeAttachments } from "./PipingNodeAttachments";
 import { buildEiScreeningCsv, buildEiScreeningReportHtml, triggerTextDownload } from "../eiReportExporter";
 
@@ -96,7 +96,7 @@ export function PipingInspectorPanel(props: PipingInspectorPanelProps) {
 
       {seg && report.segmentResults[seg.id] && (() => {
         const r = report.segmentResults[seg.id];
-        const matchedNps = matchScheduleNps(seg.npsLabel, seg.outerDiameterMm, props.schedules);
+        const matchedNps = props.schedules.find(r=>Math.abs(r.odMm-seg.outerDiameterMm)<0.01)?.nps??"";
         const schedRow = props.schedules.find((s) => s.nps === matchedNps);
         return (
           <div className="space-y-2.5">
@@ -127,16 +127,18 @@ export function PipingInspectorPanel(props: PipingInspectorPanelProps) {
                 <select value={matchedNps} onChange={(e) => {
                   const row = props.schedules.find((s) => s.nps === e.target.value);
                   if (!row) return;
-                  const wall = row.wallsMm[seg.schedule] ?? Object.values(row.wallsMm)[0] ?? seg.wallThicknessMm;
-                  props.onUpdateSegment({ ...seg, npsLabel: `${row.nps}"`, outerDiameterMm: row.odMm, wallThicknessMm: wall });
+                  const wall = row.wallsMm[seg.schedule];
+                  if(!wall)return;
+                  props.onUpdateSegment({ ...seg, npsLabel: row.nps+'"', outerDiameterMm: row.odMm, wallThicknessMm: wall, sectionSource:"ASME B36 · NPS "+row.nps+" Sch "+seg.schedule });
                 }} className="w-full rounded border border-slate-700 bg-slate-950 px-1.5 py-1 font-mono">
-                  {props.schedules.map((s) => <option key={s.nps} value={s.nps}>{s.nps}"</option>)}
+                  {!matchedNps&&<option value="">Unresolved OD</option>}
+                  {props.schedules.map((s) => <option key={s.nps} value={s.nps} disabled={!s.wallsMm[seg.schedule]}>{s.nps}"</option>)}
                 </select>
               </label>
               <label className="space-y-0.5"><span className="text-[10px] text-slate-400">Schedule</span>
                 <select value={seg.schedule} onChange={(e) => {
                   const wall = schedRow?.wallsMm[e.target.value] ?? seg.wallThicknessMm;
-                  props.onUpdateSegment({ ...seg, schedule: e.target.value, wallThicknessMm: wall });
+                  props.onUpdateSegment({ ...seg, schedule: e.target.value, wallThicknessMm: wall, sectionSource:"ASME B36 · NPS "+matchedNps+" Sch "+e.target.value });
                 }} className="w-full rounded border border-slate-700 bg-slate-950 px-1.5 py-1 font-mono">
                   {Object.keys(schedRow?.wallsMm ?? { [seg.schedule]: seg.wallThicknessMm }).map((w) => (
                     <option key={w} value={w}>{w}</option>
@@ -144,10 +146,10 @@ export function PipingInspectorPanel(props: PipingInspectorPanelProps) {
                 </select>
               </label>
               <label className="space-y-0.5"><span className="text-[10px] text-slate-400">OD (mm)</span>
-                <CommittedNumInput syncKey={`${seg.id}:od`} value={seg.outerDiameterMm} min={20} onCommit={(v) => props.onUpdateSegment({ ...seg, outerDiameterMm: v })} className="w-full rounded border border-slate-700 bg-slate-950 px-1.5 py-1 font-mono" />
+                <CommittedNumInput syncKey={`${seg.id}:od`} value={seg.outerDiameterMm} min={20} onCommit={(v) => props.onUpdateSegment({ ...seg, outerDiameterMm: v, sectionSource:"Manual OD · legacy inspector",npsLabel:"Manual" })} className="w-full rounded border border-slate-700 bg-slate-950 px-1.5 py-1 font-mono" />
               </label>
               <label className="space-y-0.5"><span className="text-[10px] text-slate-400">Wall t (mm)</span>
-                <CommittedNumInput syncKey={`${seg.id}:wt`} value={seg.wallThicknessMm} min={0.5} onCommit={(v) => props.onUpdateSegment({ ...seg, wallThicknessMm: v })} className="w-full rounded border border-slate-700 bg-slate-950 px-1.5 py-1 font-mono" />
+                <CommittedNumInput syncKey={`${seg.id}:wt`} value={seg.wallThicknessMm} min={0.5} onCommit={(v) => props.onUpdateSegment({ ...seg, wallThicknessMm: v, sectionSource:"Manual wall · legacy inspector", schedule:"Manual" })} className="w-full rounded border border-slate-700 bg-slate-950 px-1.5 py-1 font-mono" />
               </label>
               <label className="space-y-0.5"><span className="text-[10px] text-slate-400">Support (<button type="button" onClick={() => { try { props.onUpdateSegment({ ...seg, supportClass: supportSpanClass(seg.outerDiameterMm, r.lengthM) }); } catch { /* ood */ } }} className="text-sky-400 underline">Auto</button>)</span>
                 <select value={seg.supportClass} onChange={(e) => props.onUpdateSegment({ ...seg, supportClass: e.target.value as PipingSupportClass })}

@@ -1,5 +1,5 @@
 import {
-  reviewNetworkForPipeStress,buildPriorColdMechanicalSpec,type PriorColdMechanicalProjection,type PriorColdScheduleReceipt,
+  modelInputs, bindStress, reviewNetworkForPipeStress,buildPriorColdMechanicalSpec,type PriorColdMechanicalProjection,type PriorColdScheduleReceipt,
   type PipeStressReviewInput,
   buildTeeSubmodelFromEiNode,
   type AcousticNetworkResult,
@@ -36,6 +36,15 @@ export function commitEngineeringPatch(
   label: string
 ): void {
   const prevEng = doc.engineering ?? {};
+  if (patch.pipingNetwork) {
+    const before = prevEng.pipingNetwork;
+    if (before && JSON.stringify(before) === JSON.stringify(patch.pipingNetwork) && Object.keys(patch).length === 1) return;
+    if (!before || modelInputs(before) !== modelInputs(patch.pipingNetwork)) {
+      patch = { ...patch, pipingRevision: (prevEng.pipingRevision ?? 0) + 1 };
+    }
+  }
+  if (patch.stressBinding) patch={...patch,stressBinding:{...patch.stressBinding,revision:patch.pipingRevision??prevEng.pipingRevision??0}};
+  if (patch.pipeStressSpec && !patch.stressBinding) patch = { ...patch, stressBinding: undefined };
   const inversePatch: Partial<EngineeringWorkspaceState> = {};
   for (const key of Object.keys(patch) as Array<keyof EngineeringWorkspaceState>) {
     (inversePatch as Record<string, unknown>)[key] =
@@ -76,7 +85,7 @@ export function handoffEiNetworkToPipeStress(
 ): { ok: boolean; message: string } {
   const result = reviewNetworkForPipeStress(network, reviewed);
   if (!result.spec) return { ok: false, message: `Pipe Stress HOLD: ${result.issues.length} unresolved review issues.` };
-  commitEngineeringPatch(doc, { pipingNetwork: network, pipeStressSpec: result.spec }, `Reviewed EI -> B31.3 Stress (${network.name})`);
+  commitEngineeringPatch(doc, { pipingNetwork: network, pipeStressSpec: result.spec, stressBinding: bindStress(network, result.spec, doc.engineering) }, `Reviewed EI -> B31.3 Stress (${network.name})`);
   return { ok: true, message: `Transferred ${result.spec.elements.length} reviewed members and ${result.spec.supports.length} exact restraint records. Candidate only.` };
 }
 

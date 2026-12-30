@@ -1,0 +1,212 @@
+import {useEffect,useMemo,useState,type MutableRefObject} from "react";
+import {networkLength,reviewNetworkForPipeStress,stressState,type Generic3dDocument,type PipingScreeningReport,
+  type PipingNetworkSpec as Net,type PipeScheduleInfo,type PipeStressReviewInput,type Vec3} from "@g3d/core-contracts";
+import type {PipingPickHit as Hit,PipingDrawCommit} from "@g3d/viewport-gpu";
+import {historyManager} from "../../state";
+import {changeKind,emptyNetwork,resection,route,section,setGuideGap,splitSpan,type RouteSection} from "./modelCommands";
+import {canvasSourceProtected} from "./pipingCanvasActions";
+import {ProjectClass} from "./ProjectClass";
+import {ModelStudy} from "./ModelStudy";
+import {CommittedNumInput} from "./CommittedNumInput";
+import {triggerTextDownload} from "../eiReportExporter";
+import "./workbench.css";
+
+type Props={
+ report:PipingScreeningReport|null;doc:Generic3dDocument;net:Net;rows:readonly PipeScheduleInfo[];sel:Hit|null;dirty:boolean;
+ pick:(h:Hit|null)=>void;commit:(net:Net,label:string)=>void;save:()=>void;open:()=>void;
+ exit:()=>void;fit:()=>void;solve:()=>void;exportXml:()=>void;status:string;focused:boolean;
+ draw:MutableRefObject<((c:PipingDrawCommit)=>void)|null>;
+ transfer:(input:PipeStressReviewInput,grade?:string,temp?:number)=>void;
+};
+const tabs=["Project","3D Model","Validate","Analysis","Results"] as const;
+const xyz=["X","Y","Z"];
+const types=["free","anchor","guide","tee","elbow","reducer","valve","flange","dead_leg"] as const;
+const processFields=[
+ ["operatingPressurePa","Pressure · Pa"],["fluidDensityKgM3","ρ · kg/m³"],
+ ["fluidVelocityMs","Velocity · m/s"],["speedOfSoundMs","Sound · m/s"]
+] as const;
+type Process=Pick<RouteSection,"operatingPressurePa"|"fluidDensityKgM3"|"fluidVelocityMs"|"speedOfSoundMs"|"supportClass"|"fluidPhase">;
+// Same editable screening basis as the existing route tool. Never a stress load case.
+const screening:Process={fluidPhase:"gas",fluidDensityKgM3:18,fluidVelocityMs:24,speedOfSoundMs:420,operatingPressurePa:2e6,supportClass:"medium"};
+
+function settings(s:Process):Process{
+ return {fluidPhase:s.fluidPhase,fluidDensityKgM3:s.fluidDensityKgM3,fluidVelocityMs:s.fluidVelocityMs,
+  speedOfSoundMs:s.speedOfSoundMs,operatingPressurePa:s.operatingPressurePa,supportClass:s.supportClass};
+}
+
+export default function ModelWorkbench(p:Props) {
+ const {net,rows,sel,commit,pick}=p, bound=canvasSourceProtected(net);
+ const [tab,show]=useState<typeof tabs[number]>("3D Model");
+ const [axis,setAxis]=useState(0),[length,setLength]=useState(""),[target,setTarget]=useState("");
+ const [error,warn]=useState(""),[station,setStation]=useState(""),[tree,setTree]=useState(false);
+ const [nps,setSize]=useState(""),[sch,setSch]=useState("");
+ const [fluid,setFluid]=useState<Process>(screening);
+ const [query,search]=useState("");
+ const node=net.nodes.find(n=>n.id===sel?.id), span=net.segments.find(s=>s.id===sel?.id);
+ const start=node??net.nodes.find(n=>n.id===span?.endNodeId)??(net.nodes.length===1?net.nodes[0]:undefined);
+ const parent=net.segments.find(s=>s.endNodeId===start?.id)??net.segments.find(s=>s.startNodeId===start?.id);
+ const line=net.lineClass;
+ const projectPart=line&&section(rows,line.nps,line.schedule);
+ const choice=section(rows,nps,sch);
+ const origin=span??parent;
+ const freshness=stressState(p.doc.engineering);
+ const review=useMemo(()=>tab==="Validate"?reviewNetworkForPipeStress(net):null,[net,tab]);
+ const run=(fn:()=>void)=>{warn("");try{fn();}catch(e){warn(String(e));}};
+ const focus=(kind:Hit["kind"],id:string)=>{pick({kind,id});setTree(false);show("3D Model");};
+ const apply=(next:Net,id:string,label:string)=>{commit(next,label);focus("node",id);setTarget("");setLength("");p.fit();};
+ function add(from:string,d:Vec3,to?:string){
+   const host=net.segments.find(s=>s.endNodeId===from)??net.segments.find(s=>s.startNodeId===from);
+   if(nps&&!choice)throw Error("Unresolved section. Choose an available row or explicitly use the host.");
+   const part=choice??host??projectPart;
+   if(!part)throw Error("Select a pipe section before drawing.");
+   const next=route(net,from,d,{...settings(host??fluid),npsLabel:part.npsLabel,schedule:part.schedule,
+     outerDiameterMm:part.outerDiameterMm,wallThicknessMm:part.wallThicknessMm,sectionSource:part.sectionSource},to);
+   if(choice&&!net.lineClass?.nps)next.net.lineClass={...net.lineClass,nps,schedule:sch};
+   setSize("");setSch("");apply(next.net,next.id,to?"Connect ports":"Route pipe");
+ }
+ useEffect(()=>{
+   p.draw.current=c=>run(()=>add(c.fromNodeId??start?.id??"",c.deltaM,c.snapNodeId??undefined));
+   return ()=>{p.draw.current=null;};
+ });
+ useEffect(()=>{setTarget("");setStation("");setSize("");setSch("");warn("");},[sel?.id]);
+ const selectSection=(v:string)=>{const [n,s]=v.split("/");setSize(n??"");setSch(s??"");};
+ const selectedIds=new Set(net.nodes.map(n=>n.id));
+ const anchorCount=net.nodes.flatMap(n=>n.supports??[]).length;
+ const lineLength=networkLength(net);
+ return <>
+  <header className="mf mf-top">
+    <strong>CFDEI <span>/ PIPING</span></strong>
+    <nav>{tabs.map(t=><button key={t} aria-pressed={tab===t} onClick={()=>{show(t);setTree(false);warn("");}}>{t}</button>)}</nav>
+    <div className="mf-actions">
+      <button onClick={()=>historyManager.undo()} title={historyManager.undoLabel()}>Undo</button>
+      <button onClick={()=>historyManager.redo()} title={historyManager.redoLabel()}>Redo</button>
+      <button onClick={p.save}>Save{p.dirty?" *":""}</button>
+      <button onClick={p.exit}>All tools</button>
+    </div>
+  </header>
+  {!p.focused&&p.report&&net.segments.length>0&&<div className="mf-legend">
+    <span>EI screening</span> · {p.report.governingMechanism} {p.report.maxLof.toFixed(2)} · {p.report.governingBand}
+    <br/><small>Green low · Amber medium · Red high</small>
+  </div>}
+  {!p.focused&&<aside className={"mf mf-panel"+(tab==="Analysis"?" mf-wide":"")} aria-label="Piping properties">
+    <div className="mf-line"><span>REV {p.doc.engineering?.pipingRevision??0} · {lineLength.toFixed(3)} m</span>
+      <button onClick={()=>{setTree(!tree);show("3D Model");}}>{tree?"Properties":"Tree"} ({net.nodes.length})</button></div>
+    {error&&<p role="alert" className="mf-alert">{error}</p>}
+    {["historical","unverified"].includes(freshness)&&<p className="mf-alert">Historical stress inputs · Review again</p>}
+    {tree&&<>
+      <input aria-label="Find model item" placeholder="Find port or span" value={query} onChange={e=>search(e.target.value)}/>
+      {net.nodes.map((n,i)=><button key={n.id} hidden={!n.label.toLowerCase().includes(query.toLowerCase())}
+        className="mf-item" onClick={()=>focus("node",n.id)}>{i+1} · {n.label} / {n.kind}</button>)}
+      <h3>Pipe spans</h3>
+      {net.segments.map((s,i)=><button key={s.id} hidden={!s.label.toLowerCase().includes(query.toLowerCase())}
+        className="mf-item" onClick={()=>focus("segment",s.id)}>{i+1} · {s.label.startsWith(s.npsLabel)?s.label:s.npsLabel+" · "+s.label}</button>)}
+    </>}
+    {tab==="Project"&&<>
+      <h3>Project files</h3>
+      <label>Line name<input key={net.name} defaultValue={net.name} onBlur={e=>{
+        if(e.target.value.trim())commit({...net,name:e.target.value.trim()},"Rename network");
+      }}/></label>
+      {!bound&&<ProjectClass key={JSON.stringify(line)} rows={rows} commit={commit} net={net}/>}
+      <button className="mf-primary" onClick={p.open}>Open project or UXML</button>
+      <button onClick={()=>{const q=emptyNetwork();apply(q,q.nodes[0].id,"New blank line");}}>New blank line</button>
+      <button onClick={p.exportXml}>Export UXML</button>
+      <button onClick={()=>triggerTextDownload(net.id+".json",JSON.stringify(net,null,2),"application/json")}>Export network JSON</button>
+      <p>Coordinates in metres · Y up. Cross-sections in mm. Save keeps editable model data and study inputs.</p>
+      {bound&&<p className="mf-alert">UXML preserves original source records and reviewed guide gaps. Save other display edits to the native project.</p>}
+      <p>{p.status}</p>
+    </>}
+    {!tree&&tab==="3D Model"&&<>
+      <h3>{span?"Span properties":bound?"Source topology":"Route pipe"}</h3>
+      <p className="mf-note">{span?.label??start?.label??"Pick a port on the model or in Tree"} {start&&!span&&" · "+start.kind}</p>
+      {bound?<><p>Source geometry · {net.segments.length} displayed spans, {anchorCount} restraint laws. Edit source gaps in Validate.</p>
+        {span&&<p>{span.npsLabel} · OD {span.outerDiameterMm} × {span.wallThicknessMm} mm</p>}
+        <button onClick={()=>show("Validate")}>Review source</button></>:<>
+      {start&&!span&&<>
+        <label>Port type<select aria-label="Port type" value={start.kind} onChange={e=>commit(changeKind(net,start.id,e.target.value as typeof start.kind),"Change port type")}>
+          {types.map(t=><option key={t}>{t}</option>)}</select></label>
+        <div className="mf-grid three">{xyz.map((a,i)=><label key={a}>{a} · m
+          <CommittedNumInput className="" syncKey={start.id+a} value={start.positionM[i]} onCommit={v=>{
+            const pos=[...start.positionM] as Vec3;pos[i]=v;
+            commit({...net,nodes:net.nodes.map(n=>n.id===start.id?{...n,positionM:pos}:n)},"Move "+start.label);
+          }}/></label>)}</div></>}
+      <label>{span?"Override section":"Next section"} · ASME B36
+        <select aria-label="Pipe section" value={nps?nps+"/"+sch:""} onChange={e=>selectSection(e.target.value)}>
+          <option value="">{origin?"Use host "+origin.npsLabel+" Sch "+origin.schedule:projectPart?"Class "+projectPart.npsLabel+" Sch "+projectPart.schedule:"Choose NPS and schedule"}</option>
+          {rows.map(r=><optgroup key={r.nps} label={"NPS "+r.nps}>{Object.keys(r.wallsMm).map(k=>
+            <option key={k} value={r.nps+"/"+k}>NPS {r.nps} · Sch {k}</option>)}</optgroup>)}
+        </select></label>
+      {!origin&&line?.nps&&!projectPart&&<p className="mf-alert">Unavailable project row {line.nps}/{line.schedule}</p>}
+      {origin&&<p>Host · {origin.npsLabel} / {origin.outerDiameterMm} × {origin.wallThicknessMm} mm</p>}
+      {choice&&<p className="mf-note">Selected · {choice.outerDiameterMm} × {choice.wallThicknessMm} mm</p>}
+      {nps&&!choice&&<p className="mf-alert">Missing catalog row. Enter manual dimensions with a source.</p>}
+      {span?<><button disabled={!choice} onClick={()=>choice&&commit(resection(net,span.id,choice),"Override section")}>Apply to span</button>
+        <p>{span.sectionSource??"No catalog receipt"}</p>
+        {span.sectionHistory?.length ? <details><summary>Section history</summary>
+          {span.sectionHistory.map((entry,i)=><p key={i}>{entry}</p>)}</details>:null}
+        <ManualSection key={span.id} apply={part=>commit(resection(net,span.id,part),"Manual section")}/>
+        <label>Split from start · m<input type="number" step="any" value={station} onChange={e=>setStation(e.target.value)}/></label>
+        <button onClick={()=>run(()=>{const v=splitSpan(net,span.id,+station);apply(v.net,v.id,"Split span");})}>Split at station</button>
+        <button onClick={()=>focus("node",span.endNodeId)}>Continue at end</button></>:start&&<>
+        <form onSubmit={e=>{e.preventDefault();run(()=>add(start.id,xyz.map((_,i)=>i===axis?+length:0) as Vec3));}}>
+          <div className="mf-grid three">{xyz.map((a,i)=><button key={a} type="button" aria-pressed={axis===i} onClick={()=>setAxis(i)}>{a}</button>)}</div>
+          <label>Signed length · m<input type="number" step="any" placeholder="± distance" value={length} onChange={e=>setLength(e.target.value)}/></label>
+          {length&&<output className="mf-preview">End · {start.positionM.map((x,i)=>(x+(i===axis?+length:0)).toFixed(3)).join(" / ")} m</output>}
+          <button type="submit" className="mf-primary">Add span ↵</button>
+        </form>
+        <details><summary>Connect existing ports</summary>
+          <select aria-label="Destination" value={target} onChange={e=>setTarget(e.target.value)}><option value="">Choose end port</option>
+            {net.nodes.filter(n=>n.id!==start.id).map(n=><option value={n.id} key={n.id}>{n.label}</option>)}</select>
+          <button disabled={!target} onClick={()=>run(()=>add(start.id,[0,0,0],target))}>Connect ports</button>
+        </details>
+      </>}
+      <details><summary>{origin?"Span":"Initial"} screening properties</summary>
+        <p>Editable screening basis, separate from the reviewed stress case.</p>
+        <ProcessEditor data={origin??fluid} change={next=>origin?commit(resection(net,origin.id,next),"Screening properties"):setFluid(next)}/>
+      </details>
+      </>}
+    </>}
+    {tab==="Validate"&&<>
+      <h3>Model review</h3>
+      <p>{net.segments.length} spans · {anchorCount} restraint laws</p>
+      {net.nodes.flatMap(n=>(n.supports??[]).filter(s=>s.family==="GUIDE"&&s.gapMm!==undefined&&net.structuralSource).map(s=>
+        <label key={s.id}>{s.id} · guide gap (mm)
+          <CommittedNumInput className="" syncKey={s.id} value={s.gapMm!} onCommit={g=>run(()=>commit(setGuideGap(net,s.id,g),"Edit gap "+s.id))}/></label>))}
+      <p>Preflight before study inputs · {review?.issues.length} items</p>
+      {review?.issues.map((i,k)=><button key={k} className="mf-issue" onClick={()=>{
+        if(selectedIds.has(i.id))focus("node",i.id);
+        else if(net.segments.some(q=>q.id===i.id))focus("segment",i.id);
+        else warn(i.id+" · "+i.message);
+      }}>{i.code} · {i.message}</button>)}
+    </>}
+    {tab==="Analysis"&&<ModelStudy key={p.doc.engineering?.pipingRevision} net={net} transfer={p.transfer} pick={focus}/>}
+    {tab==="Results"&&<>
+      <h3>Stress study</h3><p>Input status · {freshness}</p>
+      <p>Numerical results are calculated on demand. Reopening a file requires a new run.</p>
+      {freshness!=="none"&&<button onClick={p.solve}>{freshness==="current"?"Open stress solver":"Inspect saved inputs"}</button>}
+      <button className="mf-primary" onClick={()=>show("Analysis")}>Review analysis inputs</button>
+    </>}
+  </aside>}
+ </>;
+}
+
+function ProcessEditor({data,change}:{data:Process;change:(next:Process)=>void}){
+ return <>
+  {processFields.map(([id,label])=><label key={id}>{label}<CommittedNumInput syncKey={id} className=""
+    value={data[id]} min={id==="speedOfSoundMs"?0.001:0} onCommit={v=>change({...settings(data),[id]:v})}/></label>)}
+  <label>Phase<select value={data.fluidPhase} onChange={e=>change({...settings(data),fluidPhase:e.target.value as Process["fluidPhase"]})}>
+    {["gas","liquid","two_phase"].map(t=><option key={t}>{t}</option>)}</select></label>
+  <label>Support class<select value={data.supportClass} onChange={e=>change({...settings(data),supportClass:e.target.value as Process["supportClass"]})}>
+    {["stiff","medium_stiff","medium","flexible"].map(t=><option key={t}>{t}</option>)}</select></label>
+ </>;
+}
+
+function ManualSection({apply}:{apply:(s:Partial<RouteSection>)=>void}){
+ const [od,a]=useState(""),[wall,b]=useState(""),[reason,c]=useState("");
+ const valid=Number.isFinite(+od)&&+wall>0&&+od>2*+wall&&reason.trim();
+ return <details><summary>Manual dimensions</summary>
+  <label>OD · mm<input type="number" value={od} onChange={e=>a(e.target.value)}/></label>
+  <label>Wall · mm<input type="number" value={wall} onChange={e=>b(e.target.value)}/></label>
+  <label>Source and reason<input value={reason} onChange={e=>c(e.target.value)}/></label>
+  <button disabled={!valid} onClick={()=>apply({outerDiameterMm:+od,wallThicknessMm:+wall,npsLabel:"Manual",schedule:"Manual",sectionSource:reason})}>Apply manual dimensions</button>
+ </details>;
+}

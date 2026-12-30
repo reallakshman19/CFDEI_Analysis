@@ -31,17 +31,18 @@ export function CommittedNumInput({ syncKey, value, min, title, placeholder, cla
       onChange={(e) => {
         const s = e.target.value;
         setRaw(s);
-        const n = Number(s);
-        if (s.trim() !== "" && Number.isFinite(n) && (min === undefined || n >= min)) {
-          onCommit(n);
-        }
       }}
-      onBlur={() => {
+      onKeyDown={e => {
+        if (e.key === "Enter") e.currentTarget.blur();
+        if (e.key === "Escape") { e.currentTarget.value = String(value); e.currentTarget.blur(); }
+      }}
+      onBlur={e => {
+        const raw = e.currentTarget.value;
         setFocused(false);
         const n = Number(raw);
         const clamped = !Number.isFinite(n) || raw.trim() === "" ? value : min !== undefined ? Math.max(min, n) : n;
         setRaw(String(clamped));
-        onCommit(clamped);
+        if (clamped !== value) onCommit(clamped);
       }}
     />
   );

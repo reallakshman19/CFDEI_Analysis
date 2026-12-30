@@ -78,6 +78,8 @@ export class HistoryManager {
     };
   }
 
+  undoLabel() { return this.undoStack.at(-1)?.label ?? "No changes"; }
+  redoLabel() { return this.redoStack.at(-1)?.label ?? "No changes"; }
   canUndo(): boolean {
     return this.undoStack.length > 0;
   }

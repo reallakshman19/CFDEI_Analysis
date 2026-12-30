@@ -424,5 +424,7 @@ export function parseUxmlToPipingNetwork(xmlText: string, fileName = "Imported U
     return parsePipingSystemXml(root, fileName);
   }
   const parsed = decodeRawUxml(root);
-  return buildNetworkFromRawUxml(parsed, fileName);
+  const result = buildNetworkFromRawUxml(parsed, fileName);
+  result.network.sourceXml = xmlText;
+  return result;
 }

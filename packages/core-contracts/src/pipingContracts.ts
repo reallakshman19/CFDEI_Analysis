@@ -170,6 +170,8 @@ export interface PipingNodeSpec {
 }
 
 export interface PipingSegmentSpec {
+  sectionSource?: string;
+  sectionHistory?: string[];
   id: string;
   label: string;
   startNodeId: string;
@@ -194,6 +196,8 @@ export interface PipingSegmentSpec {
 }
 
 export interface PipingNetworkSpec {
+  sourceXml?: string;
+  lineClass?: { nps: string; schedule: string; grade?: string; tempC?: number };
   id: string;
   name: string;
   description?: string;

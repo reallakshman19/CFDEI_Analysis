@@ -7,6 +7,7 @@ export type StudioWorkspaceMode = "model" | "simulate" | "piping" | "empirical";
 
 export interface StudioRibbonProps {
   appName: string;
+  onStudioPiping?: () => void;
   workspace: StudioWorkspaceMode;
   displayUnit: DisplayUnit;
   dirty: boolean;
@@ -59,6 +60,7 @@ export function StudioRibbon(props: StudioRibbonProps) {
     <header className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-slate-800 bg-slate-900/95 px-3 py-1.5 text-xs select-none">
       <div className="flex items-center gap-2">
         <span className="font-semibold tracking-tight text-white">{props.appName}</span>
+        <button className="rounded-md bg-teal-300 px-3 py-1.5 font-bold text-slate-950 hover:bg-teal-200" onClick={props.onStudioPiping}>3D Piping</button>
         <div className="flex overflow-hidden rounded-md border border-slate-700 bg-slate-950 p-0.5 text-[11px]">
           <button
             type="button"

@@ -1,6 +1,6 @@
 import type { PipingNetworkSpec } from "@g3d/core-contracts";
 import { computePipeSection } from "./pipeSchedules";
-import { threeMToUxmlMm, UXML_PROFILE, UXML_SCHEMA } from "./uxmlModel";
+import { parseXmlElementTree, decodeRawUxml, threeMToUxmlMm, UXML_PROFILE, UXML_SCHEMA } from "./uxmlModel";
 
 function escapeAttr(raw: string): string {
   return raw
@@ -23,6 +23,7 @@ function singleTag(tag: string, obj: unknown): string {
  * profile="UXML-TOPOLOGY-FULL">` document compatible with the legacy CFDEI workbench.
  */
 export function exportPipingNetworkToUxml(spec: PipingNetworkSpec): string {
+  if (spec.structuralSource) return exportSourceTopology(spec);
   const nodeMap = new Map(spec.nodes.map((n) => [n.id, n]));
   const incidentSegs = new Map<string, string[]>();
   for (const n of spec.nodes) incidentSegs.set(n.id, []);
@@ -281,4 +282,36 @@ export function exportPipingNetworkToUxml(spec: PipingNetworkSpec): string {
     "</UXML>",
   ];
   return `${lines.join("\n")}\n`;
+}
+
+/** The display network contains split spans, not the original plant topology.
+ * Only replace explicitly edited, identified source support records. */
+function exportSourceTopology(net: PipingNetworkSpec): string {
+  const source = net.structuralSource!;
+  if (!net.sourceXml) {
+    // Old .g3d files predate lossless source capture. Keep every available record.
+    const section = (tag:string, rows:unknown[]) =>
+      "  <"+tag+">\n"+rows.map(itemTag).join("\n")+"\n  </"+tag+">";
+    return [
+      `<UXML schemaVersion="${UXML_SCHEMA}" profile="${UXML_PROFILE}">`,
+      singleTag("Header",{modelId:net.name,axes:source.axes,purpose:"Recovered source records. Original XML unavailable."}),
+      singleTag("Units",source.units), singleTag("Adapter",{schema:"CFDEI-recovered"}),
+      "  <Sources/>","  <Mappings/>","  <Pipelines/>",
+      section("Components",source.components), section("Anchors",source.anchors),
+      section("Ports",source.ports), section("Segments",source.segments),
+      section("Supports",source.supports), section("TopologyHints",source.topologyHints),
+      "  <RayEvidence/>",section("LossContract",source.lossContract),"  <Diagnostics/>","</UXML>",
+    ].join("\n");
+  }
+  const xml=net.sourceXml;
+  const raw=decodeRawUxml(parseXmlElementTree(xml));
+  if(JSON.stringify(raw.supports)===JSON.stringify(source.supports)) return xml;
+  const edits = new Map(source.supports.map(row=>[row.id,row]));
+  return xml.replace(/<Supports\s*>([\s\S]*?)<\/Supports>/, section =>
+    section.replace(/<Item\s+data\s*=\s*(?:"[^"]*"|'[^']*')\s*(?:\/>|>\s*<\/Item>)/g, tag => {
+      const original=JSON.parse(parseXmlElementTree(tag).attrs.data);
+      const edited=edits.get(original.id);
+      return edited && JSON.stringify(edited)!==JSON.stringify(original) ? itemTag(edited).trim() : tag;
+    })
+  );
 }
