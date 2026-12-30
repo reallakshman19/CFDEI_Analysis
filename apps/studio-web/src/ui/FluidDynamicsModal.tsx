@@ -1,3 +1,4 @@
+import {SurfaceTractionPanel} from "./SurfaceTractionPanel";
 import {ReviewedPressureFieldPanel} from "./ReviewedPressureFieldPanel";
 import {ReviewedForceSpectrumPanel} from "./ReviewedForceSpectrumPanel";
 import {ElbowPlugMomentumPanel} from "./ElbowPlugMomentumPanel";
@@ -18,7 +19,7 @@ export interface FluidDynamicsModalProps {
 }
 
 export function FluidDynamicsModal({ open, initialTab="tmm", fluidEngine, onClose }: FluidDynamicsModalProps) {
-  const [tab, setTab] = useState<"tmm" | "moc" | "beam" | "plug" | "forceSpectrum" | "pressureField">(initialTab);
+  const [tab, setTab] = useState<"tmm" | "moc" | "beam" | "plug" | "forceSpectrum" | "pressureField" | "surfaceTraction">(initialTab);
 
   // Tab 1: 1D Acoustic Pulsation TMM (API 618 / BPF / Dead-Leg)
   const [tmmLenM, setTmmLenM] = useState(12.0);
@@ -120,6 +121,7 @@ export function FluidDynamicsModal({ open, initialTab="tmm", fluidEngine, onClos
               </button>
               <button type="button" onClick={()=>setTab("plug")} className="rounded px-2.5 py-0.5">Slug / phase source</button>
               <button type="button" onClick={()=>setTab("forceSpectrum")} className="rounded px-2.5 py-0.5">FIT force spectrum</button>
+              <button type="button" onClick={()=>setTab("surfaceTraction")} className="rounded px-2.5 py-0.5">Surface traction</button>
               <button type="button" onClick={()=>setTab("pressureField")} className="rounded px-2.5 py-0.5">Cavitation / flash</button>
             </div>
           </div>
@@ -127,6 +129,7 @@ export function FluidDynamicsModal({ open, initialTab="tmm", fluidEngine, onClos
         </div>
 
         <div className="grid grid-cols-1 gap-4 overflow-y-auto p-4 text-xs md:grid-cols-12">
+          {tab === "surfaceTraction" && <SurfaceTractionPanel engine={fluidEngine}/>}
           {tab === "pressureField" && <ReviewedPressureFieldPanel engine={fluidEngine}/>}
           {tab === "forceSpectrum" && <ReviewedForceSpectrumPanel engine={fluidEngine}/>}
           {tab === "plug" && <ElbowPlugMomentumPanel engine={fluidEngine}/>}

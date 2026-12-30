@@ -1,3 +1,5 @@
+import {transferSurfaceTraction} from "./surfaceTractionTransfer";
+import type {SurfaceTractionSource} from "@g3d/core-contracts";
 import {reviewPressureField} from "./reviewedPressureField";
 import type {ReviewedPressureFieldSpec} from "@g3d/core-contracts";
 import {solveReviewedForceSpectrum} from "./reviewedForceSpectrum";
@@ -406,6 +408,7 @@ export function evaluatePipeSpanModalTs(spec: PipeSpanModalSpec): PipeSpanModalR
 }
 
 export class FluidDynamicsEngine implements FluidDynamicsPort {
+ transferSurfaceTraction(spec:SurfaceTractionSource){return transferSurfaceTraction(spec);}
   reviewPressureField(spec:ReviewedPressureFieldSpec){return reviewPressureField(spec);}
   solveReviewedForceSpectrum(spec:ReviewedForceHistorySpec){return solveReviewedForceSpectrum(spec);}
   solveElbowPlugMomentum(spec:ElbowPlugMomentumSpec){return solveElbowPlugMomentum(spec);}

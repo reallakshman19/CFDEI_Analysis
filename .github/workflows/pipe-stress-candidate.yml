@@ -196,6 +196,7 @@ jobs:
           path: cad-fvm-evidence
       - run: npm ci && npm run build
       - run: node --experimental-strip-types scripts/replay_ca_3d_force_spectrum.mjs cad-fvm-evidence
+      - run: node --experimental-strip-types scripts/replay_ca_surface_traction.mjs cad-fvm-evidence
       - run: npm install --no-save --package-lock=false playwright@1.51.1
       - run: npx playwright install --with-deps chromium
       - name: Actual v2512 signed force source from CSV into browser
@@ -210,6 +211,7 @@ jobs:
           path: |
             force-source-browser-evidence
             cad-fvm-evidence/transient_bodyfit_rans/independent-force-spectrum-reference.json
+            cad-fvm-evidence/surface-traction-transfer-summary.json
             preview.log
   tee-ccx:
     runs-on: ubuntu-24.04
@@ -282,6 +284,8 @@ jobs:
         run: |
           python3 scripts/verify_ca_bodyfit_elbow.py cad-fvm-evidence
           python3 scripts/verify_ca_3d_boundary_force.py cad-fvm-evidence
+          python3 scripts/prepare_ca_surface_traction.py cad-fvm-evidence
+          python3 scripts/prepare_ca_surface_traction.py cad-fvm-evidence --total
       - uses: actions/upload-artifact@v4
         if: always()
         with:

@@ -1,3 +1,4 @@
+import type {SurfaceTractionSource,SurfaceTractionReceipt} from "./surfaceTractionContracts";
 export type AcousticElementSpec =
   | { kind: "pipe"; lengthM: number; innerDiameterMm: number; dampingFactor?: number }
   | { kind: "orifice"; resistancePaSM3: number }
@@ -132,6 +133,7 @@ export interface PipeSpanModalResult {
 }
 
 export interface FluidDynamicsPort {
+ transferSurfaceTraction?(spec:SurfaceTractionSource):SurfaceTractionReceipt;
   reviewPressureField?(spec:ReviewedPressureFieldSpec):ReviewedPressureFieldResult;
   solveReviewedForceSpectrum?(spec:ReviewedForceHistorySpec):ReviewedForceSpectrumResult;
   solveElbowPlugMomentum?(spec:ElbowPlugMomentumSpec):ElbowPlugMomentumResult;

@@ -1,0 +1,25 @@
+import type {Vec3} from "./math3d";
+/** One source time, fluid-on-structure signed SI force, explicit common frame.
+ * The reference is an independently integrated patch force/moment, not a fitted target. */
+export interface SurfaceTractionSource {
+ sourceId:string; sourceMeshId:string; targetMeshId:string; frameId:string; patchId:string;
+ evidenceRef:string; timeS:number; loadBasis:"PRESSURE_ONLY"|"TOTAL_TRACTION";
+ pressureBasis:string; fullPatchReviewed:boolean; expectedFaceCount:number;
+ maxOffsetM:number; momentOriginM:Vec3;
+ sourceVertices:{id:string;positionM:Vec3}[];
+ sourceFaces:{id:string;vertices:[string,string,string,string];forceN:Vec3;centroidM:Vec3}[];
+ targetNodes:{id:string;sourceVertexId:string;positionM:Vec3}[];
+ targetFaces:{sourceFaceId:string;nodes:[string,string,string,string]}[];
+ referenceForceN:Vec3;referenceMomentNm:Vec3;
+}
+export interface SurfaceTractionReceipt {
+ method:"CONFORMING_FACE_CENTROID_WORK_CONJUGATE";
+ status:"HOLD_STRUCTURAL_SOLVE_AND_FATIGUE";
+ source:SurfaceTractionSource;
+ nodalLoads:{id:string;positionM:Vec3;forceN:Vec3;coupleNm:Vec3}[];
+ sourceForceN:Vec3;sourceMomentNm:Vec3;targetForceN:Vec3;targetMomentNm:Vec3;
+ referenceForceErrorPct:number;referenceMomentErrorPct:number;
+ forceResidualRelative:number;momentResidualRelative:number;virtualWorkResidualRelative:number;
+ maxActualOffsetM:number;
+ limitations:string[];
+}

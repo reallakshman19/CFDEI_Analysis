@@ -45,4 +45,31 @@ try{
  assert(Math.abs(pp.minAbsolutePa-ref.minimumPa)<1e-8);assert.equal(errors.length,0);
  await page.screenshot({path:resolve(out,"real-v2512-pressure-vapor-map.png")});await writeFile(resolve(out,"actual-pressure-ui-receipt.json"),JSON.stringify({receipt:pp,independent:ref,pageErrors:errors},null,2));
 
+ await fluid.getByRole("button",{name:"Surface traction",exact:true}).click();
+ const traction=fluid.getByRole("region",{name:"Reviewed distributed surface traction"});
+ await traction.getByRole("button",{name:"Load offset-face hand benchmark"}).click();
+ await traction.getByRole("checkbox",{name:/Reviewed complete patch/}).check();
+ await traction.getByRole("button",{name:"Transfer reviewed surface traction"}).click();
+ await traction.getByText("HOLD_STRUCTURAL_SOLVE_AND_FATIGUE",{exact:true}).waitFor();
+ let dl=page.waitForEvent("download");await traction.getByRole("button",{name:"Download surface traction receipt"}).click();
+ const hand=JSON.parse(await readFile(await(await dl).path(),"utf8"));
+ assert.deepEqual(hand.targetForceN,[2,-4,10]);assert(hand.targetMomentNm.every((v,i)=>Math.abs(v-[5,-10,-5][i])<1e-12));assert(hand.virtualWorkResidualRelative<1e-12);
+ await writeFile(resolve(out,"surface-traction-offset-hand-ui.json"),JSON.stringify(hand,null,2));
+ for(const basis of ["pressure","total"]){
+  const file=resolve(process.argv[3],"transient_bodyfit_rans","surface-traction-"+basis+"-source.json"),expected=JSON.parse(await readFile(resolve(process.argv[3],"transient_bodyfit_rans","surface-traction-"+basis+"-receipt.json"),"utf8"));
+  const raw=await readFile(file,"utf8");
+  await traction.getByLabel("Import reviewed surface traction JSON",{exact:true}).setInputFiles(file);
+  await page.waitForFunction(want=>document.querySelector('textarea[aria-label="Surface traction source JSON"]')?.value===want,raw);
+  await traction.getByRole("checkbox",{name:/Reviewed complete patch/}).check();await traction.getByRole("button",{name:"Transfer reviewed surface traction"}).click();
+  await traction.getByText("HOLD_STRUCTURAL_SOLVE_AND_FATIGUE",{exact:true}).waitFor();
+  dl=page.waitForEvent("download");await traction.getByRole("button",{name:"Download surface traction receipt"}).click();const receipt=JSON.parse(await readFile(await(await dl).path(),"utf8"));
+  assert.deepEqual(receipt.source,expected.source);assert.equal(receipt.nodalLoads.length,expected.nodalLoads.length);
+  let maxError=0;for(let i=0;i<receipt.nodalLoads.length;i++){const a=receipt.nodalLoads[i],b=expected.nodalLoads[i];assert.equal(a.id,b.id);assert.deepEqual(a.positionM,b.positionM);
+   for(const k of ["forceN","coupleNm"])for(let j=0;j<3;j++){const e=Math.abs(a[k][j]-b[k][j]);maxError=Math.max(maxError,e);assert(e<1e-12+1e-10*Math.abs(b[k][j]));}}
+  assert(receipt.referenceForceErrorPct<1&&receipt.referenceMomentErrorPct<1&&receipt.virtualWorkResidualRelative<1e-10);
+  await page.screenshot({path:resolve(out,"actual-3d-"+basis+"-surface-transfer.png")});
+  await writeFile(resolve(out,"actual-3d-"+basis+"-surface-transfer.json"),JSON.stringify({receipt,maxError,pageErrors:errors}));
+ }
+ assert.equal(errors.length,0);
+
 }finally{await browser.close();}
