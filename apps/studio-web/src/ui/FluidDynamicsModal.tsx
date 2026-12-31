@@ -1,3 +1,5 @@
+import {CompressibleCavityControlPanel} from "./CompressibleCavityControlPanel";
+import {EquilibriumFlashPanel} from "./EquilibriumFlashPanel";
 import {SignedWeldGaugePanel} from "./SignedWeldGaugePanel";
 import {SurfaceTractionPanel} from "./SurfaceTractionPanel";
 import {ReviewedPressureFieldPanel} from "./ReviewedPressureFieldPanel";
@@ -133,7 +135,7 @@ export function FluidDynamicsModal({ open, initialTab="tmm", fluidEngine, onClos
         <div className="grid grid-cols-1 gap-4 overflow-y-auto p-4 text-xs md:grid-cols-12">
           {tab === "weldGauge" && <SignedWeldGaugePanel engine={fluidEngine}/>}
           {tab === "surfaceTraction" && <SurfaceTractionPanel engine={fluidEngine}/>}
-          {tab === "pressureField" && <ReviewedPressureFieldPanel engine={fluidEngine}/>}
+          {tab === "pressureField" && <><ReviewedPressureFieldPanel engine={fluidEngine}/><CompressibleCavityControlPanel engine={fluidEngine}/><EquilibriumFlashPanel engine={fluidEngine}/></>}
           {tab === "forceSpectrum" && <ReviewedForceSpectrumPanel engine={fluidEngine}/>}
           {tab === "plug" && <ElbowPlugMomentumPanel engine={fluidEngine}/>}
           {tab === "tmm" && (

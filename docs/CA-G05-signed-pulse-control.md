@@ -1,0 +1,18 @@
+# CA-G05 signed pressure-pulse transfer: qualification boundary
+
+This is an opt-in **synthetic** verification control of signed pressure/traction mapping and linear structural response. It is neither a multiphase CFD solution nor a measured cavitation, flashing or slug source. Arbitrary imported source histories are accepted for conservative impulse audit only. The existing separately reviewed shell history analysis remains available; no beam or solid geometry is inferred from imported CFD data.
+
+## Defined control
+
+Pressure is a piecewise-linear triangular 0→1000→0 Pa increment over 0–4 ms. The planar complete source coupon is 0.30 m × 0.10 m; only x=0.20–0.30 m, z=±0.05 m is loaded. Face vectors are derived independently from the ordered exact geometry and pressure; the closed-form reference resultants are separately F=pA and M=(r−o)×F. Positive Y orientation yields force peak +10 N and moment peak +2.5 N·m around the original origin, impulses +0.020 N·s and +0.005 N·m·s. Shift the origin to x=0.10 m: force unchanged, peak moment +1.5 N·m and moment impulse +0.003 N·m·s. Reverse orientation: all corresponding signed values reverse. The work-conjugate transfer uses the existing reviewed conforming face-centroid mapper. Force and moment impulse are integrated trapezoidally, preserving signs and actual time intervals.
+
+Structural controls share the mapped resultant and pressure footprint: a 0.30 m long, 0.10 m wide, 10 mm thick steel coupon clamped through x≤0.05 m. MITC4 shell uses an explicitly offset midsurface with complete paired face topology and nodal couples from the mapper. Tet10 mesh uses conforming structured subdivisions, a separately checked exterior Tri6 load patch, and the mapped force applied uniformly to the exact matching area. Linear Euler–Bernoulli beam idealization integrates the audited resultant over the same last 0.10 m using exact uniform Hermite equivalent loads and consistent mass; it uses 10 elements, a 0.25 m free length and no damping. Independent continuous Euler–Bernoulli exact piecewise-ramp modal convolution validates that bounded beam. Beam, shell and solid kinematics are different; matching local stresses across these idealizations is not the acceptance criterion.
+
+## Evidence and gates
+
+- Sixteen combinations of orientation, origin, and time interval count compare against analytic force, moment and impulse.
+- Reject altered moment origin/reference, reversed vectors with unchanged reference, duplicate/nonincreasing time and incomplete face history.
+- Compare beam response vs 24-mode continuous cantilever modal convolution and independent static distributed-load deflection.
+- Fresh exact-source Rust/WASM performs shell and solid transient solutions at 32/64/128 source intervals for both signs. Report signed gauge displacement reversal; global solid stress reversal; common-time final refinement of shell and solid gauge histories. Coarse spatial mesh is fixed: these are time-refinement controls, not mesh convergence.
+- Actual browser loads fixture, runs all three solvers, downloads and verifies receipt for both signs, tests stale state and rejects imported source-only history as structural authorization. The browser numerical check also compares all gauge components with direct fresh WASM output.
+- Optional actual earlier CA-F FVM full-patch history can be audited by specifying the exact archive-extracted source with CA_G_ACTUAL_SOURCE; it must not be counted as a CA-G multiphase result. Do not claim experimental, fatigue, measured damping, FSI, material nonlinearity or general arbitrary geometry validation.

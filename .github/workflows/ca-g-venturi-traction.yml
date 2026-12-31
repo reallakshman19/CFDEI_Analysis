@@ -1,0 +1,88 @@
+name: CA-G05 actual multiphase pressure transfer
+on:
+  pull_request:
+  workflow_dispatch:
+jobs:
+  source:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: CA_G_VENTURI_TRACTION="$PWD/ca-g-actual-pressure" npm test -- apps/studio-web/tests/caGVenturiTraction.test.ts
+      - name: Actual 3D phase-change pressure field and independent force/moment
+        run: |
+          image=opencfd/openfoam-default@sha256:1cf4efd92bfc8d5429bb924e7992e6fe481cdd7ee5974dd49ec36313cdb6cfc1
+          docker pull "$image"
+          docker run --rm --network none --user "$(id -u):$(id -g)" --entrypoint /bin/bash -v "$PWD/ca-g-actual-pressure:/cases:rw" -w /cases "$image" -c '
+            set +e
+            source /usr/lib/openfoam/openfoam2512/etc/bashrc
+            set -e
+            echo "$WM_PROJECT_VERSION" > solver-version.txt
+            blockMesh > log.blockMesh 2>&1
+            checkMesh -allTopology -allGeometry > log.checkMesh 2>&1
+            grep -F "Mesh OK" log.checkMesh
+            interPhaseChangeFoam > log.interPhaseChangeFoam 2>&1
+            grep -x "End" log.interPhaseChangeFoam
+          '
+          python3 scripts/prepare_ca_g_venturi_traction.py ca-g-actual-pressure
+          CA_G_VENTURI_TRACTION="$PWD/ca-g-actual-pressure" CA_G_VENTURI_TRACTION_PACKET="$PWD/ca-g-actual-pressure/actual-venturi-pressure-history.json" npm test -- apps/studio-web/tests/caGVenturiTraction.test.ts
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ca-g-actual-multiphase-pressure
+          path: |
+            ca-g-actual-pressure/constant/polyMesh
+            ca-g-actual-pressure/system
+            ca-g-actual-pressure/venturiBenchmark.json
+            ca-g-actual-pressure/postProcessing
+            ca-g-actual-pressure/actual-venturi-*.json
+            ca-g-actual-pressure/*/p_rgh
+            ca-g-actual-pressure/log.*
+            ca-g-actual-pressure/solver-version.txt
+  structure:
+    needs: source
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: actions/download-artifact@v4
+        with:
+          name: ca-g-actual-multiphase-pressure
+          path: ca-g-actual-pressure
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - run: npm ci
+      - run: cargo install wasm-pack --version 0.13.1 --locked
+      - name: Fresh actual MITC4 Newmark structural response
+        env:
+          RUSTFLAGS: "-C target-feature=+simd128 -C link-arg=--max-memory=1073741824"
+        run: |
+          wasm-pack build crates/fea-kernel-rs --release --target web --out-dir "$PWD/ca-g-actual-runtime" -- --features wasm
+          node scripts/verify_ca_g_venturi_shell.mjs ca-g-actual-pressure ca-g-actual-runtime
+          cp ca-g-actual-runtime/fea_kernel_rs* packages/solver-fea/src/wasm-shell-candidate/
+          npm run build && npm run check:dist
+          npm install --no-save --package-lock=false playwright@1.51.1
+          npx playwright install --with-deps chromium
+      - run: |
+          npm --workspace=@g3d/studio-web run preview -- --host 127.0.0.1 --port 4191 > actual-preview.log 2>&1 &
+          for i in $(seq 1 60); do curl -sf http://127.0.0.1:4191/ >/dev/null && break; sleep 1; done
+          PIPE_STRESS_BROWSER_URL=http://127.0.0.1:4191/ node scripts/ca-g-venturi-traction-browser.mjs ca-g-actual-pressure ca-g-actual-browser
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ca-g-actual-multiphase-shell-and-browser
+          path: |
+            ca-g-actual-pressure/actual-venturi-shell-response*.json
+            ca-g-actual-pressure/actual-venturi-shell-refinement.json
+            ca-g-actual-browser
+            actual-preview.log

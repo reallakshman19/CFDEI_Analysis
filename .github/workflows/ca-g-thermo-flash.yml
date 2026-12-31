@@ -1,0 +1,42 @@
+name: CA-G03 thermodynamic flashing control
+on:
+  pull_request:
+  workflow_dispatch:
+jobs:
+  thermodynamic-source-and-fv:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install --disable-pip-version-check CoolProp==7.2.0 numpy==2.2.6 py7zr==1.0.0
+      - name: Exact public RODARE independent source, measured WMS means and HEOS property evaluation
+        run: python scripts/ca_g_teresa_source.py --download --source ca-g-flash/source --output ca-g-flash/source-receipts.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - name: All 11 independent thermodynamic points; pressure-controlled FV, convergence, falsifiers
+        run: CA_G_FLASH_SOURCE="$PWD/ca-g-flash/source-receipts.json" CA_G_FLASH_OUTPUT="$PWD/ca-g-flash/fv" npm test -- apps/studio-web/tests/caGEquilibriumFlash.test.ts --testTimeout=30000
+      - run: npm run typecheck:src && npm run typecheck:test && npm run build && npm run check:dist
+      - name: Browser runtime
+        run: |
+          npm install --no-save --package-lock=false playwright@1.56.1
+          npx playwright install --with-deps chromium
+      - name: Actual browser, all 11 authored benchmark selections and stale/fail guards
+        run: |
+          npm --workspace=@g3d/studio-web run preview -- --host 127.0.0.1 --port 4193 > ca-g-flash/preview.log 2>&1 &
+          for j in {1..40}; do if curl -fsS http://127.0.0.1:4193/ >/dev/null; then break; fi; sleep 1; done
+          PIPE_STRESS_BROWSER_URL=http://127.0.0.1:4193/ node scripts/ca-g-flash-browser.mjs ca-g-flash/source-receipts.json ca-g-flash/fv/fv-raw-receipts.json ca-g-flash/browser
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ca-g03-thermodynamic-control
+          path: |
+            ca-g-flash/source-receipts.json
+            ca-g-flash/fv/
+            ca-g-flash/browser/
+            ca-g-flash/preview.log

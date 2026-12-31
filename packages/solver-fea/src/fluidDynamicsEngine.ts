@@ -1,3 +1,9 @@
+import {solvePressureControlledFlash} from "./pressureControlledFlash";
+import {runCompressibleCavityControl} from "./compressibleCavityClient";
+import type {EquilibriumFlashSource,EquilibriumFlashSettings,CompressibleCavityControlSpec} from "@g3d/core-contracts";
+import {createPulseTransferControl} from "./pulseTransferControl";
+import {auditTractionImpulse} from "./tractionImpulse";
+import {solvePulseBeamControl} from "./pulseBeamControl";
 import {solveSolidTransient} from "./solidTransient";
 import type {SolidTransientInput} from "@g3d/core-contracts";
 import {solveWetStraightPipeModal} from "./wetStraightPipeModal";
@@ -34,7 +40,6 @@ import type {
   WaterHammerMocSpec,
   WaterHammerTimePoint,
 } from "@g3d/core-contracts";
-
 interface Cpx { re: number; im: number; }
 const cNew = (re: number, im = 0): Cpx => ({ re, im });
 const cAdd = (a: Cpx, b: Cpx): Cpx => ({ re: a.re + b.re, im: a.im + b.im });
@@ -47,7 +52,6 @@ const cDiv = (a: Cpx, b: Cpx): Cpx => {
 const cAbs = (a: Cpx): number => Math.hypot(a.re, a.im);
 const cCosh = (z: Cpx): Cpx => ({ re: Math.cosh(z.re) * Math.cos(z.im), im: Math.sinh(z.re) * Math.sin(z.im) });
 const cSinh = (z: Cpx): Cpx => ({ re: Math.sinh(z.re) * Math.cos(z.im), im: Math.cosh(z.re) * Math.sin(z.im) });
-
 interface Tm2 { a: Cpx; b: Cpx; c: Cpx; d: Cpx; }
 const tmId = (): Tm2 => ({ a: cNew(1), b: cNew(0), c: cNew(0), d: cNew(1) });
 const tmMul = (x: Tm2, y: Tm2): Tm2 => ({
@@ -56,7 +60,6 @@ const tmMul = (x: Tm2, y: Tm2): Tm2 => ({
   c: cAdd(cMul(x.c, y.a), cMul(x.d, y.c)),
   d: cAdd(cMul(x.c, y.b), cMul(x.d, y.d)),
 });
-
 function buildElementMatrix(el: AcousticElementSpec, rho: number, c: number, omega: number): { tm: Tm2; area: number } {
   if (el.kind === "pipe") {
     const d = Math.max(0.005, el.innerDiameterMm * 0.001);
@@ -87,7 +90,6 @@ function buildElementMatrix(el: AcousticElementSpec, rho: number, c: number, ome
   const yIm = (omega * Math.max(1e-6, el.volumeM3)) / (rho * c * c);
   return { tm: { a: cNew(1), b: cNew(0), c: cNew(0, -yIm), d: cNew(1) }, area: 0 };
 }
-
 export function solveAcousticTmmTs(spec: AcousticTmmSpec): AcousticTmmResult {
   const rho = Math.max(0.1, spec.fluidDensityKgM3);
   const c = Math.max(20, spec.speedOfSoundMs);
@@ -421,11 +423,16 @@ export function evaluatePipeSpanModalTs(spec: PipeSpanModalSpec): PipeSpanModalR
 }
 
 export class FluidDynamicsEngine implements FluidDynamicsPort {
+ solvePressureControlledFlash(source:EquilibriumFlashSource,settings:EquilibriumFlashSettings){return solvePressureControlledFlash(source,settings);}
+ solveCompressibleCavityControl(spec:CompressibleCavityControlSpec){return runCompressibleCavityControl(spec);}
  extrapolateSignedWeldGauge(spec:SignedWeldGaugeSource){return extrapolateSignedWeldGauge(spec);}
  transferSurfaceTraction(spec:SurfaceTractionSource){return transferSurfaceTraction(spec);}
  solveSurfaceTractionShell(spec:SurfaceTractionSource,settings:SurfaceTractionShellSettings){return solveSurfaceTractionShell(spec,settings);}
  solveSurfaceTractionDynamic(history:SurfaceTractionHistory,settings:SurfaceTractionDynamicSettings){return solveSurfaceTractionDynamic(history,settings);}
  solveSolidTransient(input:SolidTransientInput){return solveSolidTransient(input);}
+ createPulseTransferControl(orientation:1|-1,originX:number,steps:number){return createPulseTransferControl(orientation,originX,steps);}
+ auditTractionImpulse(history:SurfaceTractionHistory){return auditTractionImpulse(history);}
+ solvePulseBeamControl(orientation:1|-1,steps:number){return solvePulseBeamControl(orientation,steps);}
  solveWetStraightPipeModal(settings:WetStraightPipeSettings){return solveWetStraightPipeModal(settings);}
  compareTractionSampling(history:SurfaceTractionHistory){return compareTractionSampling(history);}
  solveDynamicShellModal(history:SurfaceTractionHistory,settings:SurfaceTractionDynamicSettings){return solveDynamicShellModal(history,settings);}

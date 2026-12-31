@@ -1,0 +1,55 @@
+name: CA-G receipt browser reconciliation
+on:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      venturi_run_id:
+        description: 'Completed source venturi workflow run with retained comparison artifact'
+        default: '52696711091'
+        required: true
+      slug_run_id:
+        description: 'Completed source slug workflow run with retained coarse receipt'
+        default: '52685168466'
+        required: true
+jobs:
+  source-receipt-browser:
+    # Pinned historical artifacts are qualification evidence, not a permanent dependency for unrelated PRs.
+    if: github.event_name == 'workflow_dispatch' || github.head_ref == 'dot/ca-g-multiphase-sources-20261230'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: ${{ inputs.venturi_run_id || '52696711091' }}
+          github-token: ${{ github.token }}
+          name: ca-g-venturi-comparison
+          path: prior-venturi
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: ${{ inputs.slug_run_id || '52685168466' }}
+          github-token: ${{ github.token }}
+          name: ca-g-slug-coarse
+          path: prior-slug
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck:src && npm run typecheck:test && npm test -- apps/studio-web/tests/caGMultiphaseReceipt.test.ts apps/studio-web/tests/archBoundaries.test.ts && npm run build && npm run check:dist
+      - run: npm install --no-save --package-lock=false playwright@1.51.1 && npx playwright install --with-deps chromium
+      - run: |
+          npm --workspace=@g3d/studio-web run preview -- --host 127.0.0.1 --port 4188 > preview.log 2>&1 &
+          for i in $(seq 1 60); do curl -sf http://127.0.0.1:4188/ >/dev/null && break; sleep 1; done
+          VENTURI_RECEIPT_PATH="$PWD/prior-venturi/venturi-comparison.json" SLUG_RECEIPT_PATH="$PWD/prior-slug/slug-comparison.json" node scripts/ca-g-receipt-browser.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ca-g-receipt-browser
+          path: |
+            ca-g-receipt-evidence
+            prior-venturi/venturi-comparison.json
+            preview.log

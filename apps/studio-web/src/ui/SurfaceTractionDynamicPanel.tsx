@@ -1,3 +1,4 @@
+import {PulseTransferPanel} from "./PulseTransferPanel";
 import {WetStraightPipeModalControl} from "./WetStraightPipeModalControl";
 import {SolidTransientPanel} from "./SolidTransientPanel";
 import {DynamicFatigueQualificationPanel} from "./DynamicFatigueQualificationPanel";
@@ -29,6 +30,7 @@ export function SurfaceTractionDynamicPanel({engine}:{engine?:FluidDynamicsPort}
  <button type="button" className="text-sky-300 underline" onClick={()=>{const url=URL.createObjectURL(new Blob([JSON.stringify(active)],{type:"application/json"}));const a=document.createElement("a");a.href=url;a.download="coherent-transient-response.json";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}}>Download coherent transient receipt</button>
  <DynamicFatigueQualificationPanel key={key} receipt={active} engine={engine}/>
  </div>}
+ <PulseTransferPanel engine={engine}/>
  <WetStraightPipeModalControl engine={engine}/>
  <SolidTransientPanel engine={engine}/>
  </section>;
