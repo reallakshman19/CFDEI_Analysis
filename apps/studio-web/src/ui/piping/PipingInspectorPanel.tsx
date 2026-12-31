@@ -107,6 +107,11 @@ export function PipingInspectorPanel(props: PipingInspectorPanelProps) {
               <div>OD {seg.outerDiameterMm} mm × t {seg.wallThicknessMm} mm · D/t {r.dOverT}</div>
               <div>Length: {r.lengthM} m · ID: {r.innerDiameterMm} mm · Ma: {r.machNumber}</div>
               <div>ρv²: {r.kineticEnergyPa.toLocaleString()} Pa · Fv: {r.fvParameter.toLocaleString()} Pa{seg.fluidPhase === "gas" ? ` · FVF ${seg.fluidViscosityPaS ? Math.sqrt(seg.fluidViscosityPaS / 1e-3).toFixed(3) : "1.000"}` : ""}</div>
+              {seg.componentClass && seg.componentClass !== "PIPE" && (
+                <div className="text-cyan-300">
+                  Component: {seg.componentClass}{seg.componentGraphic?.subtype ? ` (${seg.componentGraphic.subtype})` : ""}{seg.componentGraphic?.endPrep ? ` · ${seg.componentGraphic.endPrep}` : ""}
+                </div>
+              )}
               {r.notes.filter((n) => n.includes("Belfroid")).map((n, i) => (
                 <div key={i} className="text-amber-300">{n}</div>
               ))}
@@ -239,7 +244,7 @@ export function PipingInspectorPanel(props: PipingInspectorPanelProps) {
               <label className="space-y-0.5"><span className="text-[10px] text-slate-400">Node Kind</span>
                 <select value={node.kind} onChange={(e) => props.onUpdateNode({ ...node, kind: e.target.value as PipingNodeKind })}
                   className="w-full rounded border border-slate-700 bg-slate-950 px-1.5 py-0.5">
-                  {(["anchor", "guide", "elbow", "tee", "reducer", "valve", "psv", "dead_leg", "sbc", "free"] as const).map((k) => <option key={k} value={k}>{k}</option>)}
+                  {(["anchor", "guide", "elbow", "tee", "reducer", "valve", "psv", "flange", "dead_leg", "sbc", "free"] as const).map((k) => <option key={k} value={k}>{k}</option>)}
                 </select>
               </label>
               <label className="space-y-0.5"><span className="text-[10px] text-slate-400">Weld Detail</span>

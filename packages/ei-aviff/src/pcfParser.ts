@@ -1,4 +1,5 @@
 import type {
+  PipingComponentClass,
   PipingNetworkSpec,
   PipingNodeKind,
   PipingNodeSpec,
@@ -86,13 +87,17 @@ export function parsePcfToPipingNetwork(pcfText: string, name = "Imported PCF Is
   let curEndpoints: Array<{ pos: Vec3; boreMm: number }> = [];
   let curBranchPts: Array<{ pos: Vec3; boreMm: number }> = [];
   let curCenterPt: Vec3 | null = null;
+  let curSkey = "";
 
   const flushComponent = () => {
     if (!curHeader || curEndpoints.length === 0) return;
     const kind = mapPcfKind(curHeader);
 
     if (curHeader === "SUPPORT" && curEndpoints.length >= 1) {
-      getOrCreateNode(curEndpoints[0].pos, "guide", `SUP-${nodes.length + 1}`);
+      const supNode = getOrCreateNode(curEndpoints[0].pos, "guide", `SUP-${nodes.length + 1}`);
+      const supFamily = curSkey.includes("ANC") ? "ANCHOR" : curSkey.includes("REST") ? "REST" : curSkey.includes("LIM") ? "LINE_STOP" : "GUIDE";
+      supNode.kind = supFamily === "ANCHOR" ? "anchor" : "guide";
+      supNode.supports = [...(supNode.supports ?? []), { id: `${supNode.id}_pcf`, family: supFamily }];
       return;
     }
 
@@ -102,6 +107,12 @@ export function parsePcfToPipingNetwork(pcfText: string, name = "Imported PCF Is
       const boreMm = curEndpoints[0].boreMm;
       const npsApprox = String(Math.max(1, Math.round(boreMm / 25.4)));
       const sched = lookupPipeSchedule(npsApprox, "40") ?? { odMm: Math.max(26.7, boreMm), wallMm: 7.11 };
+      const segCompClass: PipingComponentClass =
+        curHeader === "VALVE" || curHeader === "INSTRUMENT" ? "VALVE"
+          : curHeader === "FLANGE" ? "FLANGE"
+            : curHeader.startsWith("REDUCER") ? "REDUCER"
+              : curHeader === "OLET" ? "OLET"
+                : "PIPE";
 
       if (curHeader === "TEE" || curHeader === "TEE-SET-ON" || curHeader === "OLET") {
         const center = curCenterPt ?? [
@@ -128,6 +139,7 @@ export function parsePcfToPipingNetwork(pcfText: string, name = "Imported PCF Is
       }
 
       if (a.id !== b.id) {
+        const endOdMm = curEndpoints[1].boreMm > 0 ? (lookupPipeSchedule(String(Math.max(1, Math.round(curEndpoints[1].boreMm / 25.4))), "40")?.odMm ?? curEndpoints[1].boreMm) : undefined;
         segments.push({
           id: `seg_${segments.length + 1}`,
           label: `${curHeader} ${segments.length + 1}`,
@@ -143,6 +155,13 @@ export function parsePcfToPipingNetwork(pcfText: string, name = "Imported PCF Is
           speedOfSoundMs: 420,
           operatingPressurePa: 3e6,
           supportClass: "medium",
+          componentClass: segCompClass,
+          componentGraphic: segCompClass !== "PIPE" ? {
+            rawType: `${curHeader} ${curSkey}`.trim(),
+            subtype: curSkey || (curHeader === "REDUCER-ECCENTRIC" ? "ECCENTRIC" : undefined),
+            isEccentric: curHeader === "REDUCER-ECCENTRIC",
+            smallOdMm: segCompClass === "REDUCER" ? endOdMm : undefined,
+          } : undefined,
         });
       }
     }
@@ -158,6 +177,7 @@ export function parsePcfToPipingNetwork(pcfText: string, name = "Imported PCF Is
       curEndpoints = [];
       curBranchPts = [];
       curCenterPt = null;
+      curSkey = "";
       continue;
     }
     if (!curHeader) continue;
@@ -171,6 +191,8 @@ export function parsePcfToPipingNetwork(pcfText: string, name = "Imported PCF Is
     } else if (firstToken === "CENTRE-POINT") {
       const pt = parsePointLine(trimmed, unitScaleToM);
       if (pt) curCenterPt = pt.pos;
+    } else if (firstToken === "SKEY" || firstToken === "SUPPORT-TYPE") {
+      curSkey = trimmed.slice(firstToken.length).trim().toUpperCase();
     }
   }
   flushComponent();

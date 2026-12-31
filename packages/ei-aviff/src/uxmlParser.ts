@@ -3,11 +3,14 @@ import type {
   PipingNodeSpec,
   PipingSegmentSpec,
   PipingSupportClass,
+  PipingSupportRecordSpec,
   UxmlParseResult,
   Vec3,
 } from "@g3d/core-contracts";
 import { supportSpanClass } from "@g3d/core-contracts";
 import {
+  extractUxmlComponentGraphic,
+  extractUxmlSupportRecords,
   hydrateNodeAttachmentsFromAttrs,
   mapUxmlComponentKind,
   parsePipingSystemXml,
@@ -107,6 +110,7 @@ function buildNetworkFromRawUxml(doc: ParsedUxmlDocument, fileName: string): Uxm
   // Resolve supports onto host straight segments cleanly
   type HostStation = { id: string; kind: PipingNodeKind; stationMm: number; label: string; extra?: Partial<PipingNodeSpec> };
   const hostStationsBySeg = new Map<string, HostStation[]>();
+  const compMap = new Map(doc.components.map((c) => [strVal(c.id), c]));
   let unresolvedSupportCount = 0;
 
   for (const sup of doc.supports) {
@@ -123,8 +127,10 @@ function buildNetworkFromRawUxml(doc: ParsedUxmlDocument, fileName: string): Uxm
     }
     const hostSegId = strVal(host.segmentId);
     const stationMm = numOrNull(host.stationMm)!;
+    const supComp = compMap.get(supId);
+    const supRecords = extractUxmlSupportRecords(sup, supComp, supId, doc.axes.storedUp);
     const list = hostStationsBySeg.get(hostSegId) ?? [];
-    list.push({ id: supId, kind: nKind, stationMm, label: `${supId} (${kindUpper || "SUP"})` });
+    list.push({ id: supId, kind: nKind, stationMm, label: `${supId} (${kindUpper || "SUP"})`, extra: { supports: supRecords } });
     hostStationsBySeg.set(hostSegId, list);
   }
 
@@ -149,7 +155,6 @@ function buildNetworkFromRawUxml(doc: ParsedUxmlDocument, fileName: string): Uxm
   }
 
   const segments: PipingSegmentSpec[] = [];
-  const compMap = new Map(doc.components.map((c) => [strVal(c.id), c]));
   let visualElbowCount = 0;
 
   const pushSeg = (comp: RawRecord, aNode: PipingNodeSpec, bNode: PipingNodeSpec, suffixLabel = "") => {
@@ -157,6 +162,7 @@ function buildNetworkFromRawUxml(doc: ParsedUxmlDocument, fileName: string): Uxm
     const compId = strVal(comp.id);
     const sec = resolveSectionMm(comp);
     const op = resolveOperatingProps(comp, doc.pressureScaleToPa, diagnostics, compId);
+    const cg = extractUxmlComponentGraphic(comp, doc.unitScaleToM, doc.axes.storedUp);
     const lenM = Math.hypot(
       bNode.positionM[0] - aNode.positionM[0],
       bNode.positionM[1] - aNode.positionM[1],
@@ -188,6 +194,8 @@ function buildNetworkFromRawUxml(doc: ParsedUxmlDocument, fileName: string): Uxm
       fluidViscosityPaS: op.fluidViscosityPaS,
       operatingPressurePa: op.operatingPressurePa,
       supportClass,
+      componentClass: cg.componentClass,
+      componentGraphic: cg.componentGraphic,
     });
   };
 
@@ -210,6 +218,15 @@ function buildNetworkFromRawUxml(doc: ParsedUxmlDocument, fileName: string): Uxm
     const startNode = ensureNodeForAnchor(startA, mapUxmlComponentKind(cKind));
     const endNode = ensureNodeForAnchor(endA, mapUxmlComponentKind(cKind));
 
+    const mergeSupports = (target: PipingNodeSpec, extra?: Partial<PipingNodeSpec>) => {
+      if (extra?.weldType) target.weldType = extra.weldType;
+      if (extra?.supports?.length) {
+        const cur: PipingSupportRecordSpec[] = [...(target.supports ?? [])];
+        for (const sRec of extra.supports) if (!cur.some((x) => x.id === sRec.id)) cur.push(sRec);
+        target.supports = cur;
+      }
+    };
+
     const stations = [...(hostStationsBySeg.get(strVal(s.id)) ?? [])].sort((x, y) => x.stationMm - y.stationMm);
     if (sType === "PIPE_AXIS" && stations.length > 0 && totalMm > 1) {
       let prevNode = startNode;
@@ -217,12 +234,12 @@ function buildNetworkFromRawUxml(doc: ParsedUxmlDocument, fileName: string): Uxm
       for (const st of stations) {
         if (st.stationMm <= SNAP_MM) {
           if (st.kind === "anchor" || startNode.kind === "free") startNode.kind = st.kind;
-          if (st.extra?.weldType) startNode.weldType = st.extra.weldType;
+          mergeSupports(startNode, st.extra);
           continue;
         }
         if (totalMm - st.stationMm <= SNAP_MM) {
           if (st.kind === "anchor" || endNode.kind === "free") endNode.kind = st.kind;
-          if (st.extra?.weldType) endNode.weldType = st.extra.weldType;
+          mergeSupports(endNode, st.extra);
           continue;
         }
         const t = st.stationMm / totalMm;
