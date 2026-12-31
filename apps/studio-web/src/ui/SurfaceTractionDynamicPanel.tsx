@@ -1,3 +1,4 @@
+import {DynamicFatigueQualificationPanel} from "./DynamicFatigueQualificationPanel";
 import {useState} from "react";
 import type {FluidDynamicsPort,SurfaceTractionHistory,SurfaceTractionDynamicSettings,SurfaceTractionDynamicResult} from "@g3d/core-contracts";
 export function SurfaceTractionDynamicPanel({engine}:{engine?:FluidDynamicsPort}){
@@ -24,6 +25,7 @@ export function SurfaceTractionDynamicPanel({engine}:{engine?:FluidDynamicsPort}
  <svg role="img" aria-label="Signed transient shell stress history" viewBox="0 0 320 110" className="w-full max-h-32 bg-slate-950"><line x1="10" y1="55" x2="310" y2="55" stroke="#64748b"/><polyline fill="none" stroke="#38bdf8" strokeWidth="2" points={plot.map(p=>`${10+300*p[0]/Math.max(1,plot.length-1)},${55-48*p[1]/mx}`).join(" ")}/></svg>
  <p>Range {Math.min(...plot.map(p=>p[1])).toPrecision(4)} to {Math.max(...plot.map(p=>p[1])).toPrecision(4)} MPa (signed).</p>
  <button type="button" className="text-sky-300 underline" onClick={()=>{const url=URL.createObjectURL(new Blob([JSON.stringify(active)],{type:"application/json"}));const a=document.createElement("a");a.href=url;a.download="coherent-transient-response.json";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}}>Download coherent transient receipt</button>
+ <DynamicFatigueQualificationPanel key={key} receipt={active} engine={engine}/>
  </div>}
  </section>;
 }

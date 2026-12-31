@@ -1,3 +1,4 @@
+import type {TractionSamplingComparison,DynamicShellModalReceipt,DynamicGaugeFatigueSettings,DynamicGaugeFatigueReceipt} from "./dynamicFatigueQualificationContracts";
 import type {SurfaceTractionHistory,SurfaceTractionDynamicSettings,SurfaceTractionDynamicResult} from "./surfaceTractionHistoryContracts";
 import type {SignedWeldGaugeSource,SignedWeldGaugeResult} from "./signedWeldGaugeContracts";
 import type {SurfaceTractionSource,SurfaceTractionReceipt,SurfaceTractionShellSettings,SurfaceTractionShellResult} from "./surfaceTractionContracts";
@@ -139,6 +140,9 @@ export interface FluidDynamicsPort {
  transferSurfaceTraction?(spec:SurfaceTractionSource):SurfaceTractionReceipt;
  solveSurfaceTractionShell?(spec:SurfaceTractionSource,settings:SurfaceTractionShellSettings):Promise<SurfaceTractionShellResult>;
  solveSurfaceTractionDynamic?(history:SurfaceTractionHistory,settings:SurfaceTractionDynamicSettings):Promise<SurfaceTractionDynamicResult>;
+ compareTractionSampling?(history:SurfaceTractionHistory):TractionSamplingComparison;
+ solveDynamicShellModal?(history:SurfaceTractionHistory,settings:SurfaceTractionDynamicSettings):Promise<DynamicShellModalReceipt>;
+ evaluateDynamicGaugeFatigue?(result:SurfaceTractionDynamicResult,settings:DynamicGaugeFatigueSettings):DynamicGaugeFatigueReceipt;
   reviewPressureField?(spec:ReviewedPressureFieldSpec):ReviewedPressureFieldResult;
   solveReviewedForceSpectrum?(spec:ReviewedForceHistorySpec):ReviewedForceSpectrumResult;
   solveElbowPlugMomentum?(spec:ElbowPlugMomentumSpec):ElbowPlugMomentumResult;

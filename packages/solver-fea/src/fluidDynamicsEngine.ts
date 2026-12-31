@@ -1,3 +1,7 @@
+import {compareTractionSampling} from "./tractionSampling";
+import {solveDynamicShellModal} from "./dynamicShellModal";
+import {evaluateDynamicGaugeFatigue} from "./dynamicGaugeFatigue";
+import type {SurfaceTractionDynamicResult,DynamicGaugeFatigueSettings} from "@g3d/core-contracts";
 import {solveSurfaceTractionDynamic} from "./surfaceTractionDynamic";
 import type {SurfaceTractionHistory,SurfaceTractionDynamicSettings} from "@g3d/core-contracts";
 import {extrapolateSignedWeldGauge} from "./signedWeldGauge";
@@ -417,6 +421,9 @@ export class FluidDynamicsEngine implements FluidDynamicsPort {
  transferSurfaceTraction(spec:SurfaceTractionSource){return transferSurfaceTraction(spec);}
  solveSurfaceTractionShell(spec:SurfaceTractionSource,settings:SurfaceTractionShellSettings){return solveSurfaceTractionShell(spec,settings);}
  solveSurfaceTractionDynamic(history:SurfaceTractionHistory,settings:SurfaceTractionDynamicSettings){return solveSurfaceTractionDynamic(history,settings);}
+ compareTractionSampling(history:SurfaceTractionHistory){return compareTractionSampling(history);}
+ solveDynamicShellModal(history:SurfaceTractionHistory,settings:SurfaceTractionDynamicSettings){return solveDynamicShellModal(history,settings);}
+ evaluateDynamicGaugeFatigue(result:SurfaceTractionDynamicResult,settings:DynamicGaugeFatigueSettings){return evaluateDynamicGaugeFatigue(result,settings);}
   reviewPressureField(spec:ReviewedPressureFieldSpec){return reviewPressureField(spec);}
   solveReviewedForceSpectrum(spec:ReviewedForceHistorySpec){return solveReviewedForceSpectrum(spec);}
   solveElbowPlugMomentum(spec:ElbowPlugMomentumSpec){return solveElbowPlugMomentum(spec);}

@@ -61,3 +61,4 @@ export * from "./surfaceTractionContracts";
 
 export * from "./signedWeldGaugeContracts";
 export * from "./surfaceTractionHistoryContracts";
+export * from "./dynamicFatigueQualificationContracts";
