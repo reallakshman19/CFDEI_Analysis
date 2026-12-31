@@ -1,3 +1,4 @@
+import {cylinderGauge,type Corner} from "./teeCylinder";
 import {unit3,dot3,cross3,plus,minus,type Vec3 as V,type TeeSubmodelStaticRequest as Request,
  type TeeSignedStation} from "@g3d/core-contracts";
 import {rotationSystem} from "./teeRotations";
@@ -93,10 +94,14 @@ export function signedStations(mesh:Mesh,req:Request,s:Static){
  });
  const {x,relative,it}=system.solve(),sum=new Float64Array(N),weights=sum.slice();
  const start=mesh.elem_region.indexOf(2),stations:TeeSignedStation[]=[];
+ const incident=new Map<number,Corner[]>();
+ for(const ring of [mesh.header_04t_ring,mesh.header_10t_ring,mesh.branch_04t_ring,mesh.branch_10t_ring])
+   for(const id of ring)incident.set(id,[]);
  for(const [element,{g,area}] of elements.entries()){
   const branch=element>=start,e=element-(branch?start:0);
   const values=corners(g,x,req);
-  g.ids.forEach((p,j)=>{sum[p]+=values[j].envelope*area;weights[p]+=area;});
+  g.ids.forEach((p,j)=>{sum[p]+=values[j].envelope*area;weights[p]+=area;
+    incident.get(p)?.push({axes:g.axes,area,...values[j]});});
   if(e>=2*n)continue;
   const corner=branch?1:3,node=g.ids[corner];
   stations.push({side:branch?"branch":"header",angle:360*(e%n)/n,offset:e<n?.4:1,
@@ -104,6 +109,7 @@ export function signedStations(mesh:Mesh,req:Request,s:Static){
  }
  let peak=0,diff=0;
  for(const a of stations){
+  a.cylinder=cylinderGauge(a.side,vec(mesh.node_coords,a.node),incident.get(a.node)??[]);
   const native=s.nodal_von_mises_f32[a.node]/1e6;
   peak=Math.max(peak,native);diff=Math.max(diff,Math.abs(sum[a.node]/weights[a.node]-native));
  }

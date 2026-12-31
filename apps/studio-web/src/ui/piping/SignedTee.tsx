@@ -9,10 +9,12 @@ type Field=keyof typeof labels;
 export function SignedTee({level,view}:{level:Tee;view:MutableRefObject<ViewportCanvasHandle|null>}){
  const {result:r,deck}=level,{signed:s,appliedCap:cap}=r;
  const [index,select]=useState(0),[field,set]=useState<Field|"">(""),[component,choose]=useState(0);
- const point=s?.stations[index];
- function paint(key:Field|"",k:number){
+ const [basis,setBasis]=useState("facet");
+ const point=s?.stations[index],weight=basis==="equal"?"equal":"mean",cyl=basis!=="facet"?point?.cylinder:undefined;
+ const range=field&&cyl?cyl[field]:undefined;
+ function paint(key:Field|"",k:number,frame=basis){
   set(key);choose(k);
-  const band=key?s?.stations.map(x=>({element:x.element,value:x[key][k]})):undefined;
+  const band=key?s?.stations.map(x=>({element:x.element,value:frame!=="facet"&&x.cylinder?x.cylinder[key][frame==="equal"?"equal":"mean"][k]:x[key][k]})):undefined;
   view.current?.setShellSubmodel({...r,deformScale:0,band});
  }
  return <>
@@ -22,25 +24,35 @@ export function SignedTee({level,view}:{level:Tee;view:MutableRefObject<Viewport
    {s&&point&&<details>
      <summary>Signed weld stresses · MPa</summary>
      <p>Facet corner on the toe side of each station. Recovered from native translations by rotational equilibrium. Positive normal stress is tension.</p>
+     {point.cylinder&&<label>Stress frame<select aria-label="Stress frame" value={basis} onChange={e=>{
+       setBasis(e.target.value);paint(field,component,e.target.value);
+     }}>
+       <option value="facet">Single facet · local axes</option>
+       <option value="cylinder">Cylinder · area weighted</option>
+       <option value="equal">Cylinder · equal corners</option>
+     </select></label>}
+     {cyl&&<p>Mesh-sensitive diagnostic. {basis==="equal"?"Equal corner weights.":"Area weights."} A = axial, T = outward normal × A. Rotate each facet to the cylinder before averaging. Check the corner range before using signs.</p>}
      <div className="mf-grid">
        <label>Weld field<select aria-label="Weld field" value={field} onChange={e=>paint(e.target.value as Field|"",component)}>
          <option value="">Equivalent stress</option>
          {Object.entries(labels).map(([v,title])=><option value={v} key={v}>{title}</option>)}
        </select></label>
        <label>Local component<select aria-label="Local component" disabled={!field} value={component} onChange={e=>paint(field,+e.target.value)}>
-        {["xx","yy","xy"].map((v,i)=><option key={v} value={i}>{v}</option>)}
+        {(cyl?["AA","TT","AT"]:["xx","yy","xy"]).map((v,i)=><option key={v} value={i}>{v}</option>)}
        </select></label>
      </div>
-     {field&&<p>Blue − / red + · ±{Math.max(...s.stations.map(x=>Math.abs(x[field][component]))).toFixed(3)} MPa. Grey outside sampled facets.</p>}
+     {field&&<p>Blue − / red + · ±{Math.max(...s.stations.map(x=>Math.abs(cyl&&x.cylinder?x.cylinder[field][weight][component]:x[field][component]))).toFixed(3)} MPa. Grey outside sampled facets.</p>}
      <label>Station<select aria-label="Weld station" value={index} onChange={e=>select(+e.target.value)}>
        {s.stations.map((v,i)=><option key={v.element} value={i}>{v.side} · {v.angle.toFixed(2)}° · {v.offset}t</option>)}
      </select></label>
      <p>Element {point.element} · node {point.node} · zero based</p>
-     <table style={{width:"100%",fontVariantNumeric:"tabular-nums"}}><thead><tr><th>MPa</th><th>xx</th><th>yy</th><th>xy</th></tr></thead>
+     <table style={{width:"100%",fontVariantNumeric:"tabular-nums"}}><thead><tr><th>MPa</th>{(cyl?["AA","TT","AT"]:["xx","yy","xy"]).map(v=><th key={v}>{v}</th>)}</tr></thead>
        <tbody>{(Object.keys(labels) as Field[]).map(key=><tr key={key}><td>{labels[key]}</td>
-         {point[key].map((x,i)=><td key={i}>{x.toFixed(3)}</td>)}</tr>)}</tbody>
+         {(cyl?cyl[key][weight]:point[key]).map((x,i)=><td key={i}>{x.toFixed(3)}</td>)}</tr>)}</tbody>
      </table>
-     <p>Facet x · {format(point.axes[0])}<br/>Facet y · {format(point.axes[1])}<br/>Outward · {format(point.axes[2])}</p>
+     {range&&<p role="status">Four corners · {range.min[component].toFixed(3)} to {range.max[component].toFixed(3)} MPa
+       {range.min[component]<0&&range.max[component]>0&&<strong className="mf-alert"> · Mixed signs at this station</strong>}</p>}
+     {cyl?<p>A · {format(cyl.axial)}<br/>T · {format(cyl.transverse)}<br/>Outward · {format(cyl.normal)}</p>:<p>Facet x · {format(point.axes[0])}<br/>Facet y · {format(point.axes[1])}<br/>Outward · {format(point.axes[2])}</p>}
      <p>Rotation residual {s.residual.toExponential(2)} · {s.iterations} iterations. Maximum averaged envelope difference from native VM {s.maxDifferenceMPa.toPrecision(3)} MPa.</p>
      <button onClick={()=>triggerTextDownload("weld-faces.json",JSON.stringify({deck,cap,...s}),"application/json")}>Export signed faces</button>
    </details>}

@@ -4,6 +4,8 @@ import {pickInstance,spanBatch} from "../../../packages/viewport-gpu/src/install
 import {serviceSteps} from "../src/ui/piping/supportSweep";
 import {verifyCoordinates} from "../src/ui/piping/independentStations";
 import type {Tee} from "../src/ui/piping/toeDistance";
+import {cylinderGauge} from "../../../packages/solver-fea/src/teeCylinder";
+import type {Corner} from "../../../packages/solver-fea/src/teeCylinder";
 
 it("groups exact straight display runs without joining changes in size, direction or band",()=>{
  const a=spanBatch(6,true),b=spanBatch(6),red=new Color("red"),green=new Color("green");
@@ -41,4 +43,17 @@ it("binds station locations by physical position instead of a node number",()=>{
  expect(()=>verifyCoordinates(deck,{...s,angle:45})).toThrow();
  expect(()=>verifyCoordinates(deck,{...s,side:"branch"})).toThrow();
  expect(()=>verifyCoordinates(deck,{...s,positionsM:s.positionsM.slice().reverse()})).toThrow();
+});
+
+it("rotates tensor shear, averages by area and preserves the signed range",()=>{
+ const a:Corner={area:3,axes:[[1,0,0],[0,0,-1],[0,1,0]],membrane:[6,2,-4],bending:[1,2,3]};
+ const b:Corner={...a,area:1,axes:[[0,0,-1],[-1,0,0],[0,1,0]]};
+ const g=cylinderGauge("header",[2,1,0],[a,b,a,b]);
+ expect(g.membrane.mean).toEqual([5,3,-2]);
+ expect(g.outer.equal).toEqual([5.5,5.5,0]);
+ expect(g.outer.mean).toEqual([6.25,4.75,-.5]);
+ expect(g.inner.mean).toEqual([3.75,1.25,-3.5]);
+ expect(g.outer.min[2]).toBe(-1);expect(g.outer.max[2]).toBe(1);
+ expect(()=>cylinderGauge("header",[2,1,0],[a,b])).toThrow();
+ expect(()=>cylinderGauge("header",[2,-1,0],[a,b,a,b])).toThrow();
 });

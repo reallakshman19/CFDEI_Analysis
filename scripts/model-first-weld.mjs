@@ -23,6 +23,22 @@ export async function weldStudy(args,out){
      await choose("Weld station","40");await shot("outer-"+name);
      await choose("Weld field","inner");await choose("Local component","2");await shot("inner-"+name);
    }
+   await choose("Stress frame","cylinder");
+   await choose("Weld field","outer");await choose("Local component","2");
+   const mixed=report.stations.findIndex(x=>x.cylinder.outer.min[2]<0&&x.cylinder.outer.max[2]>0);
+   assert.ok(mixed>=0);
+   await choose("Weld station",String(mixed));
+   const gauge=report.stations[mixed].cylinder;
+   const warning=page.getByText(/Mixed signs at this station/);
+   await warning.scrollIntoViewIfNeeded();
+   assert.ok((await page.locator(".mf-panel").innerText()).includes(gauge.outer.mean[2].toFixed(3)));
+   if(m[0]>0||!m.some(Boolean))await shot("cylinder-"+name);
+   await choose("Stress frame","equal");
+   await warning.scrollIntoViewIfNeeded();
+   assert.ok((await page.locator(".mf-panel").innerText()).includes(gauge.outer.equal[2].toFixed(3)));
+   if(m[0]>0||!m.some(Boolean))await shot("equal-"+name);
+   await choose("Stress frame","facet");
+   await warning.waitFor({state:"hidden"});
    checks.push({p,m,iterations:report.iterations,error:report.maxDifferenceMPa});
    return report;
  };

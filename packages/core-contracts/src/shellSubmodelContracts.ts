@@ -45,6 +45,8 @@ export interface TeeWeldHotspotAngle {
 }
 
 export interface TeeSignedStation {
+  cylinder?:{axial:Vec3;transverse:Vec3;normal:Vec3} &
+    Record<"membrane"|"bending"|"outer"|"inner",{mean:Vec3;equal:Vec3;min:Vec3;max:Vec3}>;
   side:"header"|"branch";angle:number;offset:number;node:number;element:number;axes:Vec3[];
   membrane:Vec3;bending:Vec3;outer:Vec3;inner:Vec3;envelope:number;
 }
