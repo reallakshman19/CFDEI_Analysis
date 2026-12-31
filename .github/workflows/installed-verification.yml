@@ -1,5 +1,12 @@
 name: Installed boundary studies
 on:
+  workflow_dispatch:
+    inputs:
+      study:
+        description: Inlet and duration control
+        type: choice
+        options: [long-ramp, long-step, short-ramp, short-step]
+        default: long-ramp
   pull_request:
     paths:
       - 'apps/studio-web/src/app/phaseMonitors.ts'
@@ -16,10 +23,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        # Run the two missing controls separately from the archived short step and long ramp.
+        study: ${{ fromJSON(inputs.study && format('["{0}"]', inputs.study) || '["long-step","short-ramp"]') }}
         tag: [insert-64, insert-72, insert-80, stratified-80, stratified-96, stratified-120, insert-64-half, insert-72-half, insert-80-half, stratified-80-half, stratified-96-half, stratified-120-half]
     env:
       INSTALLED_FLOW_DIR: ${{ github.workspace }}/cases
-      RAMP_STUDY: "1"
+      RAMP_STUDY: ${{ matrix.study == 'long-ramp' && '1' || matrix.study }}
       TAG: ${{ matrix.tag }}
     steps:
       - uses: actions/checkout@v4
@@ -53,7 +62,7 @@ jobs:
       - if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: installed-${{ matrix.tag }}
+          name: installed-${{ matrix.study }}-${{ matrix.tag }}
           path: |
             cases/${{ matrix.tag }}/log.*
             cases/${{ matrix.tag }}/postProcessing

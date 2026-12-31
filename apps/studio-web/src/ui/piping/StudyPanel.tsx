@@ -37,6 +37,7 @@ function MeshStudy({state,method,layout,engines,viewport,pick,selected,show,resu
  const [id,target]=useState(targeted?(targets.find(t=>t.node===selected)??(targets.length===1?targets[0]:null))?.node??"":"");
  const [grid,refine]=useState<string>(methods[method].levels);
  const [physical,convention]=useState(false);
+ const [aspect,setAspect]=useState("");
  const [spacing,setSpacing]=useState<"graded"|"relocated"|"legacy">("legacy");
  const [fields,edit]=useState(()=>{
    const input=Object.fromEntries(params[method].map(k=>[k,String(settings[k][1])]));
@@ -64,7 +65,7 @@ function MeshStudy({state,method,layout,engines,viewport,pick,selected,show,resu
      const completed:Level[]=[];
      for(const n of levels(grid)){
        notify("Solving level "+n+" …");
-       const l=await runLevel(method,state,layout,engines,id,n,values,controller.signal,spacing==="legacy"?undefined:spacing,physical);
+       const l=await runLevel(method,state,layout,engines,id,n,values,controller.signal,spacing==="legacy"?undefined:spacing,physical,spacing==="graded"&&aspect.trim()?Number(aspect):undefined);
        if(controller.signal.aborted)return;
        completed.push(l);list([...completed]);choose(completed.length-1);
      }
@@ -103,6 +104,10 @@ function MeshStudy({state,method,layout,engines,viewport,pick,selected,show,resu
          <option value="relocated">Move first two rings only</option>
          <option value="graded">0.4t and 1.0t · graded spacing</option>
        </select></label>
+       {spacing==="graded"&&<label>Branch axial / chord limit
+         <input aria-label="Branch axial / chord limit" type="number" step="any" value={aspect}
+           placeholder="Blank keeps original grading" onChange={e=>{reset();setAspect(e.target.value);}}/>
+         <small>Split long branch bands across the circumference. The two weld stations stay fixed.</small></label>}
        <p>{spacing==="legacy"?"Original rings can miss the specified distances. Choose graded spacing for physical samples.":"Cylindrical distances from the shared seam. Compare each side over three refinements."}</p>
      </>}
      {method==="tee"&&<button onClick={()=>{reset();refine("48,56,64");}}>Refined shell · 48 / 56 / 64</button>}

@@ -1,3 +1,4 @@
+import {SignedComparisonPanel} from "./SignedComparisonPanel";
 import {useState,type MutableRefObject} from "react";
 import type {ViewportCanvasHandle} from "../../viewport/ViewportCanvas";
 import type {Vec3} from "@g3d/core-contracts";
@@ -20,6 +21,7 @@ export function SignedTee({level,view}:{level:Tee;view:MutableRefObject<Viewport
  return <>
    <p>Local cap · {deck.rightHand?"right hand":"legacy port"} · entered {format(deck.branchMomentNm)} N m</p>
    {cap&&<p>Applied M · {format(cap.momentNm)} N m<br/>Applied F · {format(cap.forceN)} N</p>}
+   {s&&deck.rightHand&&<SignedComparisonPanel level={level}/>}
    {r.recoveryIssue&&<p className="mf-alert">Signed recovery unavailable · {r.recoveryIssue}</p>}
    {s&&point&&<details>
      <summary>Signed weld stresses · MPa</summary>

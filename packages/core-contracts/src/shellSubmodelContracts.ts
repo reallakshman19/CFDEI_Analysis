@@ -53,6 +53,7 @@ export interface TeeSignedStation {
 export interface TeeSubmodelStaticRequest {
   /** Physical moment about the branch cap. Absent preserves the native port signs. */
   rightHand?:boolean;
+  branchAspectLimit?:number;
   stationLayout?: "relocated" | "graded";
   mesh: TeeSubmodelMeshSpec;
   youngsModulusPa: number;
@@ -63,6 +64,7 @@ export interface TeeSubmodelStaticRequest {
 }
 
 export interface TeeSubmodelStaticResult {
+  branchBands?:{bands:number;originalMaxMm:number;maxMm:number;pitchMm:number;maxRatio:number};
   appliedCap?:{originM:Vec3;forceN:Vec3;momentNm:Vec3;forcesN:Vec3[];nodes:number[]};
   signed?:{stations:TeeSignedStation[];iterations:number;residual:number;peakMPa:number;maxDifferenceMPa:number};
   recoveryIssue?:string;

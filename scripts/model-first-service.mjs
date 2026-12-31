@@ -111,3 +111,31 @@ export async function sweepTrial(args,out){
  assert.equal(failures.length,0,JSON.stringify(checks));
  for(const i of [2,3,5,191]){await choose("Service case",String(i));await shot("sweep-"+i);}
 }
+
+export async function restrainedTrial({page,click,choose,fill,download,shot,checks,selectNode},out){
+ await reopenService({page,click,paths:async()=>{}},out+"/P-1366-1-with-inputs.g3d.json");
+ await selectNode(9);await choose("Port type","anchor");await shot("anchor");
+ await click("Analysis");await choose("Study type","assembly");
+ await fill("Load & mass reference","Two restraints bounding the arc");
+ await choose("Assembly grade","SA_106_B");await fill("Table temperature · °C",200);
+ await choose("Assembly study","service");await choose("Pressure transfer","cut");await page.getByLabel("External N-7").check();
+ await fill("Gauges · MPa","0,1,2");await fill("Temperature rises · K","0,110");
+ await choose("Service boundaries","both");await choose("Load path","combined");
+ await fill("Rest friction μ",0);
+ await page.getByRole("checkbox",{name:/I reviewed the service/}).check();
+ await shot("setup");await click("Run service combinations");
+ await page.getByRole("button",{name:"Export service matrix"}).waitFor({timeout:90000});
+ const m=JSON.parse(await download("Export service matrix","constrained.json"));
+ assert.equal(m.rows.length,12);
+ const ok=m.rows.filter(r=>r.service);
+ checks.push({solved:ok.length,issues:[...new Set(m.rows.map(r=>r.issue).filter(Boolean))]});
+ await choose("Service case","11");await page.getByText(/Thermal chord/).scrollIntoViewIfNeeded();await shot("constrained");
+ assert.equal(ok.length,12,JSON.stringify(checks));
+ assert.equal(ok.filter(r=>r.loads.tangents.length===1).length,6);
+ await click("Service inputs");await choose("Load path","derived");
+ await page.getByRole("checkbox",{name:/I reviewed the service/}).check();
+ await click("Run service combinations");await page.getByRole("button",{name:"Export service matrix"}).waitFor({timeout:90000});
+ const other=JSON.parse(await download("Export service matrix","derived.json"));
+ assert.equal(other.rows.length,12);
+ checks.push({derived:other.rows.filter(r=>r.service).length});
+}

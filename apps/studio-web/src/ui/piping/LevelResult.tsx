@@ -115,6 +115,8 @@ export function LevelResult(props:Props){
   },[l,viewport]);
   if(l.kind==="tee")return <><h3>Local shell · MPa</h3>
     <p>Header hoop {fmt(l.result.barlowHoopMpa)} · header hotspot {fmt(l.result.maxHeaderHotspotMpa)} · branch hotspot {fmt(l.result.maxBranchHotspotMpa)}</p>
+    {l.result.branchBands&&<p>Branch · {l.result.branchBands.bands} bands · longest edge {fmt(l.result.branchBands.originalMaxMm)} → {fmt(l.result.branchBands.maxMm)} mm
+       <br/>Axial / chord ≤ {l.result.branchBands.maxRatio.toFixed(3)} · pitch {fmt(l.result.branchBands.pitchMm)} mm</p>}
     <SignedTee key={JSON.stringify(l.deck)} level={l} view={viewport}/>
     <TeeReference key={JSON.stringify(l.deck)} level={l}/>
     <details><summary>Weld toe paths · {l.result.polarHotspots.length} stations</summary>

@@ -85,6 +85,11 @@ async function run(n,source,i){
    assert.ok(stats.frames.length>0);
    return {...stats,totalMs,frameRate:stats.frames.length*1000/totalMs};
    }
+   const solid=process.env.SOLID_RATIO||"native";
+   if(solid!=="native"){
+     await page.getByLabel("Solid rendering").selectOption(solid);
+     await page.waitForFunction(r=>{const c=document.querySelector("canvas");return Math.abs(c.width-r*c.clientWidth)<2},Number(solid));
+   }
    const full=await orbit("full");
    await button("Fit").click();
    await button("Centerlines").click();
@@ -119,7 +124,7 @@ async function run(n,source,i){
    const reopened=JSON.parse(await readFile(await again.path(),"utf8"));
    assert.deepEqual(reopened,net);assert.deepEqual(errors,[]);
    assert.equal(new Set(chosen).size,100);
-   const row={n,joined,chosen,generated:!source,view:"centerlines",initMs:ready-start,loadFitMs:loaded-ready,times,p95:times.slice().sort((a,b)=>a-b)[94],...stats,full,ratio,errors,exact:true,version:browser.version()};
+   const row={n,solid,joined,chosen,generated:!source,view:"centerlines",initMs:ready-start,loadFitMs:loaded-ready,times,p95:times.slice().sort((a,b)=>a-b)[94],...stats,full,ratio,errors,exact:true,version:browser.version()};
    await writeFile(key+".json",JSON.stringify(row));console.log(n,row.p95,row.frameRate,row.gpu);
  }catch(e){await page.screenshot({path:key+"-error.png"});console.log(errors,String(e).slice(0,500));process.exitCode=1;}
  finally{await page.close();}

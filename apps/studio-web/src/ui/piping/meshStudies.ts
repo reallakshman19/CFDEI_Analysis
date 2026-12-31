@@ -55,7 +55,7 @@ export function cancelStudy(engines:Engines,method:Method){
   if(method==="tee")engines.tee?.cancelAdvancedWasm?.();
 }
 export async function runLevel(method:Method,state:EngineeringWorkspaceState,layout:InstalledLayout,
-  engines:Engines,id:string,n:number,p:Record<Param,number>,signal:AbortSignal,stationLayout?:TeeSubmodelStaticRequest["stationLayout"],rightHand=false):Promise<Level>{
+  engines:Engines,id:string,n:number,p:Record<Param,number>,signal:AbortSignal,stationLayout?:TeeSubmodelStaticRequest["stationLayout"],rightHand=false,branchAspectLimit?:number):Promise<Level>{
   const start=performance.now(),stamp=()=>({n,elapsedMs:performance.now()-start});
   if(signal.aborted)throw Error("Cancelled");
   const net=state.pipingNetwork;
@@ -84,6 +84,7 @@ export async function runLevel(method:Method,state:EngineeringWorkspaceState,lay
     deck.branchMomentNm=[p.moment,p.my,p.mz];
     if(stationLayout)deck.stationLayout=stationLayout;
     if(rightHand)deck.rightHand=true;
+    if(branchAspectLimit!==undefined)deck.branchAspectLimit=branchAspectLimit;
     const result=await engines.tee.solveStaticSubmodel(deck);
     return {kind:method,deck,result,...stamp()};
   }

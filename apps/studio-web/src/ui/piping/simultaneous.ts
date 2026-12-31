@@ -1,4 +1,5 @@
-import {unit3,plus,minus,times,type PipeStressCaseResult as Case,type NonlinearPipeStressResult as Native,
+import {tangentOffsets} from "./thermalTangent";
+import {dot3,unit3,plus,minus,times,type PipeStressCaseResult as Case,type NonlinearPipeStressResult as Native,
  type Vec3} from "@g3d/core-contracts";
 import {addPoint} from "./thrust";
 import type {assembly} from "./assembly";
@@ -6,8 +7,7 @@ import {finishService,restraintLaw} from "./serviceCases";
 type Input=ReturnType<typeof assembly>;
 type Deck=Input["deck"];
 
-// A curved tube with two restrained paths needs thermal end moments. The point-force
-// port cannot carry them. A completely free side can instead move by the stress-free
+// A completely free side can move by the stress-free
 // chord increment, with no rotation change and no work at any restraint.
 function freeSide(deck:Deck,skip:number){
  const e=deck.elements[skip],graph=deck.nodesM.map(()=>[] as number[]);
@@ -20,7 +20,7 @@ function freeSide(deck:Deck,skip:number){
    if(component.has(other)||deck.supports.some(s=>component.has(s.nodeIndex)))continue;
    return {nodes:[...component],chord:minus(deck.nodesM[node],deck.nodesM[other])};
  }
- throw Error("Bend "+e.id+" needs a thermal moment on a constrained path. Simultaneous forces alone are insufficient.");
+ return undefined;
 }
 
 export function simultaneous(data:Input,point?:import("./supportSweep").Step){
@@ -36,22 +36,35 @@ export function simultaneous(data:Input,point?:import("./supportSweep").Step){
    addPoint(combined,i,point.forceN);
  }
  const shifts=deck.nodesM.map(():Vec3=>[0,0,0]);
+ const tangents:ReturnType<typeof tangentOffsets>[]=[];
+ deck.elements.forEach((e,i)=>{
+   const strain=deck.thermalAlphaPerK!*e.deltaTempC;
+   if(!strain||!e.physicalArc)return;
+   const free=freeSide(deck,i);
+   if(free){
+     free.nodes.forEach(j=>shifts[j]=plus(shifts[j],times(free.chord,strain)));
+   }else{
+     const change=tangentOffsets(deck,i,strain);
+     shifts[e.startNode]=plus(shifts[e.startNode],change.start);
+     shifts[e.endNode]=plus(shifts[e.endNode],change.end);
+     tangents.push(change);
+   }
+ });
  const axial=deck.elements.map((e,i)=>{
    const strain=deck.thermalAlphaPerK!*e.deltaTempC;
-   if(!strain)return 0;
-   if(e.physicalArc){
-     const {nodes,chord}=freeSide(deck,i);
-     nodes.forEach(j=>shifts[j]=plus(shifts[j],times(chord,strain)));
-     return 0;
-   }
+   if(e.physicalArc)return 0;
+   const jump=minus(shifts[e.endNode],shifts[e.startNode]);
+   if(!strain&&!Math.hypot(...jump))return 0;
    if(e.fittingKind!=="straight")throw Error("Review thermal strain basis for "+e.id);
-   const axis=unit3(minus(deck.nodesM[e.endNode],deck.nodesM[e.startNode]));
-   const force=deck.youngsModulusPa*data.members[i].areaM2*strain;
+   const chord=minus(deck.nodesM[e.endNode],deck.nodesM[e.startNode]),axis=unit3(chord);
+   const along=dot3(jump,axis);
+   if(Math.hypot(...minus(jump,times(axis,along)))>1e-10)throw Error("Non-axial thermal offset at "+e.id);
+   const force=deck.youngsModulusPa*data.members[i].areaM2*(strain-along/Math.hypot(...chord));
    addPoint(combined,e.startNode,times(axis,-force));
    addPoint(combined,e.endNode,times(axis,force));
    return force;
  });
- return {combined,axial,shifts,...point?{point}:{}};
+ return {combined,axial,shifts,tangents,...point?{point}:{}};
 }
 
 export function recoverSimultaneous(data:Input,result:Native,loads:ReturnType<typeof simultaneous>){
@@ -93,5 +106,6 @@ export function recoverSimultaneous(data:Input,result:Native,loads:ReturnType<ty
  }
  const fields:Case={...c,caseId:"SERVICE",nodeDofs,memberEndForces,supportReactions};
  const solution=finishService(data,fields,true);
+ if(loads.tangents.length)solution.scope="Restrained bend expansion resolved along adjoining tangents. Elastic end moments remain in the curved member. No pressure stiffening or code utilization.";
  return loads.point?{...solution,formula:"W + T + P + point force · independent equilibrium"}:solution;
 }

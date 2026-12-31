@@ -46,8 +46,10 @@ export default function ModelWorkbench(p:Props) {
  const [tab,show]=useState<typeof tabs[number]>("3D Model");
  const [lines,simplify]=useState(false);
  const [join,setJoin]=useState(false),combine=join&&net.segments.length>=500;
+ const [solid,setSolid]=useState("native");
+ const preview=net.segments.length>=500&&solid!=="native"?Number(solid):undefined;
  const [ratio,resolution]=useState(.5),active=lines&&net.segments.length>=500;
- useEffect(()=>{p.viewport.current?.centerlines(active,ratio,combine);},[active,ratio,combine,p.viewport]);
+ useEffect(()=>{p.viewport.current?.centerlines(active,ratio,combine,preview);},[active,ratio,combine,preview,p.viewport]);
  useEffect(()=>()=>p.viewport.current?.centerlines(false),[p.viewport]);
  const [connect,setConnect]=useState(false);
  const [axis,setAxis]=useState(0),[length,setLength]=useState(""),[target,setTarget]=useState("");
@@ -122,6 +124,12 @@ export default function ModelWorkbench(p:Props) {
       <button onClick={()=>{setTree(!tree);show("3D Model");}}>{tree?"Properties":"Tree"} ({net.nodes.length})</button></div>
     {net.segments.length>=500&&<button title="Line view, grid pauses during orbit" aria-pressed={lines} onClick={()=>simplify(!lines)}>Centerlines</button>}
     {net.segments.length>=500&&<button title="Group consecutive straight cylinders of equal radius and color for drawing only" aria-pressed={combine} onClick={()=>setJoin(!join)}>Join straight runs</button>}
+    {!active&&net.segments.length>=500&&<label>Solid rendering<select aria-label="Solid rendering" value={solid} onChange={e=>setSolid(e.target.value)}>
+      <option value="native">Native · shadows</option>
+      <option value="1">Fast · 100% · no shadows</option>
+      <option value="0.75">Fast · 75% · no shadows</option>
+      <option value="0.5">Fast · 50% · no shadows</option>
+    </select></label>}
     {active&&<select aria-label="Centerline resolution" value={ratio} onChange={e=>resolution(Number(e.target.value))}>
       <option value="0.25">25%</option><option value="0.5">50%</option><option value="1">100%</option>
     </select>}

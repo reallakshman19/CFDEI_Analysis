@@ -58,3 +58,19 @@ it("applies a physical right-hand couple and recovers native surface envelopes",
  expect(result.signed?.stations).toHaveLength(96);
  expect(result.signed!.maxDifferenceMPa).toBeLessThan(.01);
 });
+
+it("bounds the actual branch bands while retaining the seam, both gauge rings and cap",()=>{
+ const {result:r}=run({branchAspectLimit:4,rightHand:true,branchMomentNm:[500,0,0]});
+ expect(r.branchBands!.maxRatio).toBeLessThanOrEqual(4);
+ expect(r.branchBands!.bands).toBeGreaterThan(6);
+ expect(r.appliedCap!.momentNm[0]).toBeCloseTo(500,6);
+ expect(r.signed!.stations).toHaveLength(96);
+ const start=r.elemRegion.indexOf(2),q=r.quadConnU32,x=r.nodeCoordsF32;
+ for(let i=start;i<r.quadCount;i++){
+   const a=q[4*i],b=q[4*i+1];
+   expect(x[3*b+1]-x[3*a+1]).toBeGreaterThan(0);
+   if(i>=start+24)expect(a).toBe(q[4*(i-24)+1]);
+   else expect(a).toBe(r.weldToeRing[i-start]);
+ }
+ for(const limit of [0,NaN,-1,.0001])expect(()=>run({branchAspectLimit:limit})).toThrow();
+});

@@ -7,6 +7,7 @@ export async function weldStudy(args,out){
  const solve=async(p,m)=>{
    await click("Analysis");await choose("Study type","tee");
    await choose("Weld mesh","graded");await choose("Branch moment convention","physical");
+   if(process.env.AXIAL_LIMIT)await fill("Branch axial / chord limit",process.env.AXIAL_LIMIT);
    await click("Refined shell · 48 / 56 / 64");await fill("Internal · MPa",p);
    for(const [j,x] of m.entries())await fill("Local M"+"xyz"[j]+" · N m",x);
    await click("Run three levels");
@@ -39,6 +40,26 @@ export async function weldStudy(args,out){
    if(m[0]>0||!m.some(Boolean))await shot("equal-"+name);
    await choose("Stress frame","facet");
    await warning.waitFor({state:"hidden"});
+   if(process.env.AXIAL_LIMIT){
+     const levels=JSON.parse(await download("Export study JSON","section-"+name+".json")).levels;
+     assert.equal(levels.length,3);
+     for(const {result,deck} of levels){
+       assert.ok(result.branchBands.maxRatio<=+process.env.AXIAL_LIMIT+1e-8);
+       assert.equal(deck.branchAspectLimit,+process.env.AXIAL_LIMIT);
+     }
+   }
+   if(process.env.FACE_DIR&&m.some(Boolean)){
+     await summary("Compare signed cylinder stresses");
+     const src=page.getByLabel("Signed reference JSON");
+     const prefix=process.env.FACE_DIR+"/";
+     await src.setInputFiles(prefix+(3-p)+"-"+m.join("_")+".json");
+     await page.getByText(/Check load, geometry, axes/).waitFor();
+     await src.setInputFiles(prefix+name+".json");
+     const {result}=JSON.parse(await download("Export signed comparison","compare-"+name+".json"));
+     assert.equal(result.samples.length,384);
+     await page.getByText(/opposite signs/).scrollIntoViewIfNeeded();
+     if(m[0]>0)await shot("comparison-"+name);
+   }
    checks.push({p,m,iterations:report.iterations,error:report.maxDifferenceMPa});
    return report;
  };

@@ -1,3 +1,4 @@
+import {splitBranch} from "./branchBands";
 import {signedStations} from "./teeSigned";
 import {cross3,minus,plus,type Vec3} from "@g3d/core-contracts";
 import type {TeeSubmodelStaticRequest as Request,TeeSubmodelStaticResult as Result} from "@g3d/core-contracts";
@@ -73,6 +74,7 @@ export function positionStations(mesh:Mesh,req:Request){
 // point takes the assembled mesh, without regenerating uniform parametric rings.
 export function stationSolve(mesh:Mesh,req:Request,solve:(input:object)=>Static):Result{
  positionStations(mesh,req);
+ const branchBands=req.branchAspectLimit===undefined?undefined:splitBranch(mesh,req.branchAspectLimit);
  const n=mesh.weld_toe_ring.length,p=req.internalPressurePa,r=mesh.branch_mean_radius_m;
  const [mx,my,mz]=req.branchMomentNm.map(v=>req.rightHand?-v:v),arm=n*r/2;
  const nodal_loads=mesh.branch_top_ring.map((node_index,i)=>{
@@ -105,7 +107,7 @@ export function stationSolve(mesh:Mesh,req:Request,solve:(input:object)=>Static)
  if(req.rightHand){
    try{signed=signedStations(mesh,req,s);}catch(err){recoveryIssue=String(err);}
  }
- return {appliedCap,signed,recoveryIssue,nodeCount:mesh.node_coords.length/3,quadCount:mesh.quad_conn.length/4,dofCount:s.dof_count,
+ return {branchBands,appliedCap,signed,recoveryIssue,nodeCount:mesh.node_coords.length/3,quadCount:mesh.quad_conn.length/4,dofCount:s.dof_count,
    barlowHoopMpa:hoop,maxDispMm:s.max_disp_m*1000,maxVonMisesMpa:s.max_von_mises_pa/1e6,
    maxHeaderHotspotMpa:h,maxBranchHotspotMpa:b,governingScf:hoop>1e-4?Math.max(h,b)/hoop:1,
    saddleHotspotMpa:Math.max(peak(0),peak(n/2)),crotchHotspotMpa:Math.max(peak(n/4),peak(3*n/4)),

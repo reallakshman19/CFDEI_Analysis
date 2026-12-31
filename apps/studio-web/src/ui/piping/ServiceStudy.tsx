@@ -79,7 +79,7 @@ export function ServiceStudy({state,layout,engines,v,edit,show,results,viewport,
        <label>Scale factors<input value={v.sequenceFactors??""} onChange={e=>edit({sequenceFactors:e.target.value})}/></label>
        <label>Fx, Fy, Fz per step · N<textarea rows={6} value={v.sequence??""} onChange={e=>edit({sequence:e.target.value})}/></label>
      </>}
-     {direct?<p>Preload by gravity. Apply thrust and equivalent thermal forces together with native contact and friction. A heated bend requires a free subtree. Each row starts from gravity.</p>:<p>Choose external equipment above to mark cut ends. A service row uses OPE + pressure-only OCC − SUS and checks each combined gap and reaction. Friction and incompatible contact changes require a coupled analysis.</p>}
+     {direct?<p>Preload by gravity. Apply thrust and equivalent thermal forces together with native contact and friction. A heated bend needs a free side or two unobstructed straight tangents. Each row starts from gravity.</p>:<p>Choose external equipment above to mark cut ends. A service row uses OPE + pressure-only OCC − SUS and checks each combined gap and reaction. Friction and incompatible contact changes require a coupled analysis.</p>}
      <label><input type="checkbox" checked={review} onChange={e=>accept(e.target.checked)}/>I reviewed the service combinations, pressure ends, rigid mass and restraint laws.</label>
      <button className="mf-primary" onClick={solve}>Run service combinations</button>
    </fieldset>}
@@ -103,6 +103,8 @@ export function ServiceStudy({state,layout,engines,v,edit,show,results,viewport,
      {row.issue&&<p className="mf-alert">{row.issue}</p>}
      {solution&&row.native&&row.input&&<>
        <p>{solution.formula} · {solution.scope}</p>
+       {row.loads?.tangents.map(t=><p key={t.id}>Thermal chord · {t.id}<br/>
+         {t.chord.map(x=>(x*1000).toFixed(4)).join(" / ")} mm · closure {(t.residual*1000).toExponential(2)} mm</p>)}
        <p>Residual · {solution.check.forcePct.toPrecision(3)}% force · {solution.check.momentPct.toPrecision(3)}% moment</p>
        <details><summary>Axial stress · tension positive</summary>
          <p>Net local end force / metal area in MPa. The closed-end pA comparison is separate and is never added again.</p>
