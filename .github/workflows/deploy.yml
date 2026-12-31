@@ -1,7 +1,9 @@
 name: Deploy CFDEI Analysis to GitHub Pages
 
-# Publish only when explicitly dispatched from main.
+# Publish the resulting main revision after a merge or direct push.
 on:
+  push:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
