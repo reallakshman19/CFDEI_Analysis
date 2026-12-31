@@ -45,6 +45,7 @@ export interface TeeWeldHotspotAngle {
 }
 
 export interface TeeSignedStation {
+  shearTerms?:Record<"inner"|"outer",{translation:number;curvature:number;director:number;total:number}>;
   gradients?: Record<"director"|"patch",Record<"membrane"|"bending"|"outer"|"inner",Vec3> & {
     outerGradient:[number,number,number,number];innerGradient:[number,number,number,number]
   }>;

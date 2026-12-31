@@ -1,6 +1,6 @@
 import {useMemo,useState,useRef} from "react";
 import {triggerTextDownload} from "../eiReportExporter";
-import {workAudit,heading,probeRecovery} from "./transferChecks";
+import {workAudit,heading,momentHeading,probeRecovery} from "./transferChecks";
 
 function read<T>(f:()=>T){try{return {data:f()};}catch(e){return {issue:String(e)};}}
 const fmt=(x:number)=>Number(x.toPrecision(7));
@@ -16,6 +16,11 @@ export function TransferCheck({work}:{work:boolean}){
   <h3>{work?"Interface work":"Pressure histories"}</h3>
   {work?<><p>Use simultaneous CFD and FEA samples, one row per point. Index accepted frames from 0. Express both forces acting on the structure in the same global axes. IDs must persist within each side.</p>
    <p className="mf-note">{heading}</p>
+   <details><summary>Include moment work</summary>
+    <p>Use small global rotations in radians, with moments about the same point as each translation. Include the offset once. For a source with motion already at the force application point, enter zero couples.</p>
+    <p className="mf-note">{momentHeading}</p>
+    <p>Add ½(M₀ + M₁) · (θ₁ − θ₀) in every interval.</p>
+   </details>
    <p>Each increment sums ½(F₀ + F₁) · (x₁ − x₀). Compare absolute window differences against the larger sum of absolute increments. This checks transfer only.</p></>:<>
    <p>Load a scalar OpenFOAM probe file with its original header. Keep pressure basis and patch identity in the source. Reduced pressure stays reduced.</p>
    <label>Sample axis<select value={clock} onChange={e=>timing(e.target.value)}><option value="">Unverified</option><option>Time (s)</option><option>Steady iteration</option></select></label>
@@ -33,6 +38,7 @@ export function TransferCheck({work}:{work:boolean}){
   <label>{work?"Paired work rows":"Probe data"}<textarea aria-label={work?"Paired work rows":"Probe data"} rows={5} spellCheck={false} value={raw} onChange={e=>{version.current++;warn("");set(e.target.value);}}/></label>
   {(error||result?.issue)&&<p role="alert" className="mf-alert">{error||result?.issue}</p>}
   {data&&("windows" in data?<><p className="mf-note">{data.windows.length} windows · {data.reversals} sign reversals</p>
+    {data.rotational?<p>Rotational work included · CFD {fmt(data.cfdRotationJ)} J · FEA {fmt(data.feaRotationJ)} J</p>:<p>Translation only</p>}
     <p>CFD {fmt(data.cfdJ)} J · FEA {fmt(data.feaJ)} J</p>
     <p>Absolute discrepancy {fmt(data.discrepancyJ)} J · scale {fmt(data.scaleJ)} J</p>
     <p className={data.reversals||data.relative===null||data.relative>.05?"mf-alert":"mf-note"}>Paired error {pct(data.relative)} · peak {pct(data.peakRelative)}</p>

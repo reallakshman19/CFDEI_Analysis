@@ -1,4 +1,4 @@
-import {pairedGauge} from "./pairedGauge";
+import {pairedGauge,seriesGauge} from "./pairedGauge";
 import {recoverSolid} from "./hexRecovery";
 import {weldDisclosure} from "./weldDisclosure";
 import {useRef,useState} from "react";
@@ -9,16 +9,17 @@ import {triggerTextDownload} from "../eiReportExporter";
 type Sample=ReturnType<typeof compareSigned>["samples"][number];
 export function SignedComparisonPanel({level,inspect}:{level:Tee;inspect:(sample:Sample,frame:string)=>void}){
  const [opposite,filter]=useState(false);
+ const [resolution,setResolution]=useState("1e-9");
  const ticket=useRef(0),[msg,say]=useState("");
  const [threshold,limit]=useState(""),[surface,restrict]=useState(false);
  const [method,select]=useState<Recovery>("reference");
- const [report,save]=useState<{solidReview?:ReturnType<typeof pairedGauge>["solidReview"];reference:FaceReference;result:ReturnType<typeof compareSigned>}>();
- async function read(file:File,other?:File){
+ const [report,save]=useState<{solidReview?:ReturnType<typeof pairedGauge>["solidReview"]|ReturnType<typeof seriesGauge>["solidReview"];reference:FaceReference;result:ReturnType<typeof compareSigned>}>();
+ async function read(file:File,other?:File,more?:File[]){
    const id=++ticket.current;save(undefined);say("");
    try{
      const raw=JSON.parse(await file.text());
      if(other){
-       const pair=pairedGauge(level,raw,JSON.parse(await other.text()),method);
+       const pair=more?seriesGauge(level,[raw,...await Promise.all(more.map(async f=>JSON.parse(await f.text())))],method,resolution.trim()?Number(resolution):NaN):pairedGauge(level,raw,JSON.parse(await other.text()),method,resolution.trim()?Number(resolution):NaN);
        if(id===ticket.current)save(pair);
        return;
      }
@@ -50,14 +51,27 @@ export function SignedComparisonPanel({level,inspect}:{level:Tee;inspect:(sample
   <label>Signed reference JSON<input type="file" accept=".json" onChange={e=>{
     const f=e.target.files?.[0];if(f)void read(f);e.target.value="";
   }}/></label>
-  <label>Two HEX20 fields · primary then check<input type="file" aria-label="Paired solid fields" multiple accept=".json" onChange={e=>{
+  <label>Zero resolution · MPa<input type="number" min="0" step="any" value={resolution} onChange={e=>{
+    ++ticket.current;setResolution(e.target.value);if(report?.solidReview)save(undefined);
+  }}/></label>
+  <label>Two HEX20 fields (primary then check) or four by sector count<input type="file" aria-label="Paired solid fields" multiple accept=".json" onChange={e=>{
     const files=Array.from(e.target.files??[]);e.target.value="";
     if(files.length===2)void read(files[0],files[1]);
-    else{++ticket.current;save(undefined);say("Choose exactly two displacement files.");}
+    else if(files.length===4)void read(files[0],files[1],files.slice(1));
+    else{++ticket.current;save(undefined);say("Choose two or four displacement files.");}
   }}/></label>
   {report?.solidReview&&<section>
     <h4>Solid shear · MPa</h4>
     <p>Primary {report.solidReview.primaryMesh.slice(0,12)} · check {report.solidReview.checkMesh.slice(0,12)}</p>
+    <p>{report.solidReview.rows.filter(r=>r.rawOpposite&&r.nearZero).length} sign differences below resolution on all fields. Raw values retained.</p>
+    {method==="ring"&&<details><summary>Shell shear contributions · MPa</summary>
+      <p>Translation on the middle surface, change from the curved face at fixed relative director, then director rotation. These signed terms sum to the original shell value.</p>
+      {report.solidReview.rows.filter(r=>r.shellConflict&&r.terms).map(r=><p key={r.gauge}>{r.gauge} · {[r.terms!.translation,r.terms!.curvature,r.terms!.director].map(v=>v.toPrecision(5)).join(" + ")} = {r.shell.toPrecision(5)}</p>)}
+    </details>}
+    {"sectors" in report.solidReview&&<details><summary>Mesh history · {report.solidReview.sectors.join(" → ")} sectors</summary>
+      <p>Finest first. Four signs must agree above resolution. The 5% comparison uses the two finest fields. Verify equal wall layering and boundary conditions.</p>
+      {report.solidReview.rows.filter(r=>r.shellConflict).map(r=><p key={r.gauge}>{r.gauge} · {r.trend.values.map(v=>v.toPrecision(5)).join(" / ")} MPa · {r.trend.consistent?"same sign":"check signs"}</p>)}
+    </details>}
     <p>Showing signed AT from the primary solid only where both signs agree and the difference is within 5% of the larger magnitude. Check both meshes and supports independently. Shell contours remain experimental.</p>
     <p>{report.solidReview.rows.filter(r=>r.shellConflict&&r.stable).length} shell reversals with consistent solid values</p>
     {report.solidReview.rows.filter(r=>r.shellConflict).map(r=><p key={r.gauge}>{r.gauge} · shell {r.shell.toPrecision(5)} · solid {r.solidMPa?.toPrecision(5)??"unresolved"} · check {r.second.toPrecision(5)}</p>)}

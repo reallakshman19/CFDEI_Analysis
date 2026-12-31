@@ -137,6 +137,27 @@ export function signedStations(mesh:Mesh,req:Request,s:Static){
       });
       a.ring=branchRing(a.cylinder,around,wall/1000,req.youngsModulusPa/1e6,req.poissonsRatio,a.gradients.patch);
     }
+    // Isolate the three terms without altering the solved motion or the recovery.
+    // Freeze the relative director at the central value, preserving rigid motion.
+    if(a.angle%45===0){
+      const frame=a.cylinder,rotation=vec(x,a.node),patch=a.gradients.patch;
+      const frozen=(i:number)=>({p:vec(mesh.node_coords,i),u:vec(s.nodal_disp_f32,i),rotation});
+      const evaluate=(h:number)=>{
+        const E=req.youngsModulusPa/1e6,nu=req.poissonsRatio;
+        const f=faceGradients(frame,a.node,neighbours.get(a.node)!,frozen,h,E,nu).patch;
+        if(a.side==="header")return f;
+        const ring=a.offset===.4?mesh.branch_04t_ring:mesh.branch_10t_ring;
+        const j=ring.indexOf(a.node);
+        return branchRing(frame,[-2,-1,0,1,2].map(k=>frozen(ring[(j+k+ring.length)%ring.length])),h,E,nu,f);
+      };
+      const middle=evaluate(0),face=evaluate(wall/1000);
+      function terms(key:"outer"|"inner"){
+        const translation=middle[key][2],curvature=face[key][2]-translation;
+        const total=(a.ring??patch)[key][2];
+        return {translation,curvature,director:total-face[key][2],total};
+      }
+      a.shearTerms={outer:terms("outer"),inner:terms("inner")};
+    }
   }catch(err){a.gradientIssue=String(err);}
   const native=s.nodal_von_mises_f32[a.node]/1e6;
   peak=Math.max(peak,native);diff=Math.max(diff,Math.abs(sum[a.node]/weights[a.node]-native));

@@ -23,9 +23,24 @@ export async function exceptions(ui,out){
      await choose("Compare recovery","ring");
      if(process.env.PAIRED_SOLIDS){
        const pair=page.getByLabel("Paired solid fields");
-       await pair.setInputFiles(["w6","x6"].map(m=>process.env.HEX_FIELDS+"/"+m+".json"));
+       const series=process.env.HEX_SERIES?.split(",");
+       await pair.setInputFiles((series??["w6","x6"]).map(m=>process.env.HEX_FIELDS+"/"+m+".json"));
        const r=JSON.parse(await download("Export solid shear","paired-"+file));
        assert.equal(r.rows.length,56);assert.equal(r.deck.internalPressurePa,+pressure*1e6);
+       if(series){
+         assert.equal(r.sectors.length,4);
+         assert.ok(r.sectors.slice(1).every((n,i)=>n<r.sectors[i]));
+         for(const row of r.rows){
+           const {translation,curvature,director}=row.terms;
+           assert.ok(Math.abs(translation+curvature+director-row.shell)<1e-9);
+           assert.equal(row.trend.values.length,4);
+           assert.equal(row.stable,row.trend.consistent&&row.pct!==null&&row.pct<=5);
+         }
+         await summary("Shell shear contributions · MPa");
+         await shot("terms-"+tag);
+         await page.locator("summary").filter({hasText:"Mesh history ·"}).first().click();
+         await shot("trend-"+tag);
+       }
        if(tag==="1-500_0_0")await shot("paired-solid");
        checks.push({tag,count:r.rows.length});continue;
      }

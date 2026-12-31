@@ -174,3 +174,29 @@ describe("Paired recovery follow-up",()=>{
    expect(()=>make("+X 2 "+part+":12:0:0:0 3")).toThrow();
  });
 });
+
+import {gridEffects} from "../src/ui/piping/Refinements";
+import {momentHeading} from "../src/ui/piping/transferChecks";
+describe("Offset moment and rotation work",()=>{
+ const row=(side:string,i:number,m:number,r:number)=>[side,i,i,"p",0,0,0,0,0,0,0,0,m,0,0,r].join(",");
+ const trace=(r:number)=>[momentHeading,row("CFD",0,2,0),row("CFD",1,4,.1),row("FEA",0,2,0),row("FEA",1,4,r)].join("\n");
+ it("integrates varying torque with its signed small rotation",()=>{
+   const r=workAudit(trace(.1));expect(r.feaRotationJ).toBeCloseTo(.3,12);
+   expect(r.relative).toBe(0);expect(r.windows[0].feaTranslationJ).toBe(0);
+ });
+ it("retains opposite and missing work",()=>{
+   expect(workAudit(trace(-.1)).reversals).toBe(1);
+   expect(workAudit(trace(0)).relative).toBe(1);
+ });
+ it.each(["NaN","Infinity","0,0",""])("refuses malformed rotations %s",x=>{
+   expect(()=>workAudit(trace(.1).replace(/0\.1$/,x))).toThrow();
+ });
+ it("keeps the mesh and step contrasts additive",()=>{
+   expect(gridEffects()).toHaveLength(18);
+   for(const r of gridEffects())for(const m of r.metrics){
+     if(m.finest==null)continue;
+     expect(m.finest+m.meshDelta!+m.timeDelta!+m.interaction!).toBeCloseTo(m.value!,12);
+     if(r.mesh===r.fine||r.step===r.dt)expect(m.interaction).toBeCloseTo(0,12);
+   }
+ });
+});

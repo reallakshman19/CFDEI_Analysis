@@ -25,6 +25,22 @@ export function differences(g:Series,metric:string,temporal:boolean){
  });
 }
 
+// Exact two-factor contrast. The finest observation is a comparator, not an extrapolated truth.
+export function gridEffects(){
+ return groups.filter(g=>g.id==="DFG-20"||g.id==="DFG-100").flatMap(g=>{
+   const fine=Math.max(...g.rows.map(r=>r.mesh)),dt=Math.min(...g.rows.map(r=>r.step_s!));
+   return g.rows.map(r=>{
+     const metrics=Object.keys(g.metrics).map(metric=>{
+       const at=(n:number,t:number|null)=>g.rows.find(v=>v.mesh===n&&v.step_s===t)?.actual[metric];
+       const x=r.actual[metric],a=at(r.mesh,dt),b=at(fine,r.step_s),z=at(fine,dt);
+       if(x==null||a==null||b==null||z==null)return {metric,missing:true};
+       return {metric,value:x,finest:z,meshDelta:a-z,timeDelta:b-z,interaction:x-a-b+z,
+         finestAssessment:compareValue(z,g.metrics[metric].range)};
+     });
+     return {series:g.id,id:r.id,mesh:r.mesh,step:r.step_s,fine,dt,metrics};
+   });
+ });
+}
 export function discrepancyReview(){
  return groups.flatMap(g=>g.rows.filter(r=>r.status==="REFERENCE_DISCREPANCY").map(r=>{
    const misses=Object.entries(g.metrics).flatMap(([metric,m])=>{
@@ -57,6 +73,13 @@ export default function Refinements(){
       {r.misses.map(m=><p key={m.metric}>{m.metric} · {m.value??"missing"} · {m.range.join(" to ")} · {m.mesh?"mesh ":""}{m.time?"time":""}{!m.mesh&&!m.time?"no recovery observed":""}</p>)}
     </details>)}
     <button onClick={()=>triggerTextDownload("discrepancies.json",JSON.stringify(discrepancyReview(),null,2),"application/json")}>Export discrepancy review</button>
+  </details>
+  <details><summary>Separate mesh and time effects · 18 DFG cases</summary>
+    <p>Changes are relative to the finest observed mesh and shortest step. Each axis is varied alone. Interaction is the remaining change when both vary. A reference miss at the finest point is still unexplained.</p>
+    {gridEffects().map(r=><details key={r.id}><summary>{r.series} · n {r.mesh} · {r.step} s</summary>
+     {r.metrics.map(v=><p key={v.metric}>{v.metric} · {v.finest==null?"missing":<>{fmt(v.finest)} ({v.finestAssessment}) · mesh {fmt(v.meshDelta!)} · time {fmt(v.timeDelta!)} · interaction {fmt(v.interaction!)}</>}</p>)}
+    </details>)}
+    <button onClick={()=>triggerTextDownload("grid-effects.json",JSON.stringify(gridEffects(),null,2),"application/json")}>Export grid effects</button>
   </details>
   <label>Reference series<select value={id} onChange={e=>{choose(e.target.value);pick("");mode("mesh");}}>
     <option value="">Choose method and case</option>
