@@ -1,7 +1,7 @@
 import {unit3,dot3,cross3,plus,minus,type Vec3 as V,type TeeSubmodelStaticRequest as Request,
  type TeeSignedStation} from "@g3d/core-contracts";
 import {rotationSystem} from "./teeRotations";
-import type {Mesh,Static} from "./teeStations";
+import type {Mesh,Static} from "./teeMeshTypes";
 const signs=[[-1,-1],[1,-1],[1,1],[-1,1]];
 const vec=(x:ArrayLike<number>,i:number):V=>[x[3*i],x[3*i+1],x[3*i+2]];
 const vm=([a,b,c]:V)=>Math.sqrt(a*a+b*b-a*b+3*c*c);
