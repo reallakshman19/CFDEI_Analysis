@@ -1,3 +1,4 @@
+import {weldDisclosure,shearConflict} from "./weldDisclosure";
 import {transferEnds} from "./reactionTransfer";
 import {SolidRefinement} from "./SolidRefinement";
 import {SignedComparisonPanel} from "./SignedComparisonPanel";
@@ -18,6 +19,11 @@ export function SignedTee({level,view}:{level:Tee;view:MutableRefObject<Viewport
  const point=s?.stations[index],cyl=basis!=="facet"?point?.cylinder:undefined;
  const gradient=basis==="ring"?(point?.side==="branch"?point.ring:point?.gradients?.patch):
    basis==="director"||basis==="patch"?point?.gradients?.[basis]:undefined;
+ const recovery=basis==="ring"&&point?.side==="header"?"patch":basis;
+ const conflicts=point&&(recovery==="ring"||recovery==="director"||recovery==="patch")?
+   (["outer","inner"] as const).flatMap(face=>{
+     const c=shearConflict(point,face,recovery);return c?[c]:[];
+   }):[];
  const range=field&&cyl?cyl[field]:undefined;
  function values(x:TeeSignedStation,key:Field,frame=basis):Vec3{
    if(frame==="ring")return (x.side==="branch"?x.ring!:x.gradients!.patch)[key];
@@ -51,7 +57,7 @@ export function SignedTee({level,view}:{level:Tee;view:MutableRefObject<Viewport
        {transfer&&<details><summary>Transfer to adjacent bodies</summary>
          <p>Opposite action at each header end centre. Tee axes in SI. Apply only after mapping the frame and cut location. Excludes any additional cap thrust.</p>
          {transfer.map(t=><p key={t.side}>X {t.pointM[0]} m · F {format(t.forceN)} N<br/>M {format(t.momentNm)} N m</p>)}
-         <button onClick={()=>triggerTextDownload("tee-end-actions.json",JSON.stringify({deck,source:level.source,units:"m,N,Nm,Pa",frame:"tee",action:"on adjacent bodies",transfer}),"application/json")}>Export end actions</button>
+         <button onClick={()=>triggerTextDownload("tee-end-actions.json",JSON.stringify({weldReview:weldDisclosure(level),deck,source:level.source,units:"m,N,Nm,Pa",frame:"tee",action:"on adjacent bodies",transfer}),"application/json")}>Export end actions</button>
        </details>}
        <p>Free equation residual {s.residual.toExponential(2)}</p>
      </>}
@@ -110,12 +116,17 @@ export function SignedTee({level,view}:{level:Tee;view:MutableRefObject<Viewport
      <label>Station<select aria-label="Weld station" value={index} onChange={e=>select(+e.target.value)}>
        {s.stations.map((v,i)=><option key={v.element} value={i}>{v.side} · {v.angle.toFixed(2)}° · {v.offset}t</option>)}
      </select></label>
-     {gradient&&range&&field&&values(point,field)[component]*range.min[component]<0&&values(point,field)[component]*range.max[component]<0&&
+     {gradient&&range&&field&&!(component===2&&conflicts.some(c=>c.face===field))&&values(point,field)[component]*range.min[component]<0&&values(point,field)[component]*range.max[component]<0&&
        <p className="mf-alert">Recovered sign differs from all four facet corners. Treat this station as unresolved and inspect the solid reference.</p>}
+     {conflicts.map(c=><p key={c.face} className="mf-alert" data-testid="shear-sign-warning">
+       <strong>Unresolved {c.face} AT · {c.recoveredMPa.toFixed(3)} MPa</strong><br/>
+       Four corners span {c.minCornerMPa.toFixed(3)} to {c.maxCornerMPa.toFixed(3)} MPa.
+       Gradient cancellation {(100*c.cancellation).toFixed(2)}%. Check this sign independently.
+     </p>)}
      <p>Element {point.element} · node {point.node} · zero based</p>
      <table style={{width:"100%",fontVariantNumeric:"tabular-nums"}}><thead><tr><th>MPa</th>{(cyl?["AA","TT","AT"]:["xx","yy","xy"]).map(v=><th key={v}>{v}</th>)}</tr></thead>
        <tbody>{(Object.keys(labels) as Field[]).map(key=><tr key={key}><td>{labels[key]}</td>
-         {values(point,key).map((x,i)=><td key={i}>{x.toFixed(3)}</td>)}</tr>)}</tbody>
+         {values(point,key).map((x,i)=><td key={i} className={i===2&&conflicts.some(c=>c.face===key)?"mf-conflict":undefined}>{x.toFixed(3)}</td>)}</tr>)}</tbody>
      </table>
      {point.gradientIssue&&<p className="mf-alert">{point.gradientIssue}</p>}
      {gradient&&<p>Displacement gradients · µstrain units<br/>
@@ -128,7 +139,7 @@ export function SignedTee({level,view}:{level:Tee;view:MutableRefObject<Viewport
        {range.min[component]<0&&range.max[component]>0&&<strong className="mf-alert"> · Mixed signs at this station</strong>}</p>}
      {cyl?<p>A · {format(cyl.axial)}<br/>T · {format(cyl.transverse)}<br/>Outward · {format(cyl.normal)}</p>:<p>Facet x · {format(point.axes[0])}<br/>Facet y · {format(point.axes[1])}<br/>Outward · {format(point.axes[2])}</p>}
      <p>{s.ends?"Direct solve residual":"Rotation residual"} {s.residual.toExponential(2)} {s.ends?"":"· "+s.iterations+" iterations"} . Maximum averaged envelope difference from native VM {s.maxDifferenceMPa.toPrecision(3)} MPa.</p>
-     <button onClick={()=>triggerTextDownload("weld-faces.json",JSON.stringify({deck,cap,transfer,boreTransfer:r.boreTransfer,...s}),"application/json")}>Export signed faces</button>
+     <button onClick={()=>triggerTextDownload("weld-faces.json",JSON.stringify({weldReview:weldDisclosure(level,true),selection:{basis,field,component,side:point.side,angle:point.angle,offset:point.offset},deck,cap,transfer,boreTransfer:r.boreTransfer,...s}),"application/json")}>Export signed faces</button>
    </details>}
  </>;
 }

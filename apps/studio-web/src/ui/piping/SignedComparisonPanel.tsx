@@ -1,3 +1,4 @@
+import {weldDisclosure} from "./weldDisclosure";
 import {useRef,useState} from "react";
 import type {Tee} from "./toeDistance";
 import {compareSigned,type FaceReference,type Recovery} from "./signedComparison";
@@ -41,6 +42,7 @@ export function SignedComparisonPanel({level,inspect}:{level:Tee;inspect:(sample
   }}/></label>
   {msg&&<p role="alert">{msg}</p>}
   {r&&report&&<>
+    {r.directOpposite>0&&<p className="mf-alert">Unresolved signs on {r.directOpposite} exposed components. Filters affect only the list.</p>}
     <p>{report.reference.method} · {report.reference.weight} reference weights · {r.recovery} recovery</p>
     <p>{r.within} / {r.samples.length} within 5% · {r.opposite} opposite signs · {r.zero} zero references without percentages</p>
     <p>{r.directWithin} / {r.exposed} exposed face components within 5% · {r.directOpposite} opposite</p>
@@ -54,7 +56,7 @@ export function SignedComparisonPanel({level,inspect}:{level:Tee;inspect:(sample
       onClick={()=>inspect(v,method==="reference"?(report.reference.weight==="equal"?"equal":"cylinder"):method)}>{v.side} {v.angle}° · {v.offset}t · {v.field} {v.component}<br/>
       {v.ui.toFixed(3)} / {v.ref.toFixed(3)} · Δ {v.delta.toFixed(3)} {v.location==="buried"?" · buried":""}{v.opposite?" · opposite":""}{v.mixed?" · mixed raw corners":""}</button>)}
     </div>
-    <button onClick={()=>triggerTextDownload("signed-comparison.json",JSON.stringify({deck:level.deck,...report}),"application/json")}>Export signed comparison</button>
+    <button onClick={()=>triggerTextDownload("signed-comparison.json",JSON.stringify({weldReview:weldDisclosure(level),deck:level.deck,...report}),"application/json")}>Export signed comparison</button>
   </>}
  </details>;
 }

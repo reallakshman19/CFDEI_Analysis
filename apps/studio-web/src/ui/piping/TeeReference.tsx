@@ -1,3 +1,4 @@
+import {weldDisclosure} from "./weldDisclosure";
 import {physicalDeck,verifyCoordinates,type StationPair} from "./independentStations";
 import {useRef,useState} from "react";
 import {toeDistance,type Tee} from "./toeDistance";
@@ -71,14 +72,14 @@ export function TeeReference({level}:{level:Tee}){
    {warning?<p>{warning}</p>:<details>
      <summary>Measured weld paths · {paths.length} samples</summary>
      <p>Ring positions in wall thicknesses. MPa interpolated along facet edges at 0.4t and 1.0t. Coarse intervals and the shared toe node can bias interpolation. No fatigue qualification.</p>
-     <button onClick={()=>triggerTextDownload("distances.json",JSON.stringify({deck:level.deck,paths}),"application/json")}>Export measured paths</button>
+     <button onClick={()=>triggerTextDownload("distances.json",JSON.stringify({weldReview:weldDisclosure(level),deck:level.deck,paths}),"application/json")}>Export measured paths</button>
      {paths.map(p=><p key={p.side+p.angle}>{p.side} {+p.angle.toFixed(2)}° · {p.ring04.toFixed(3)}t / {p.ring10.toFixed(3)}t<br/>
        {p.s04.toFixed(2)} / {p.s10.toFixed(2)} → {p.mpa.toFixed(2)} MPa</p>)}
    </details>}
    <details>
    <summary>Compare independent shell paths</summary>
    <p>Template uses mesh-edge interpolation at 0.4t and 1.0t every 45° in MPa. Files without a basis compare raw ring values only. Check the reference digest separately. This comparison does not establish mesh convergence.</p>
-   <button onClick={()=>triggerTextDownload("shell-input.json",JSON.stringify({basis:"mesh-edges",deck:level.deck,method:"",digest:"",
+   <button onClick={()=>triggerTextDownload("shell-input.json",JSON.stringify({weldReview:weldDisclosure(level),basis:"mesh-edges",deck:level.deck,method:"",digest:"",
      rows:["header","branch"].flatMap(side=>Array.from({length:8},(_,i)=>({angle:i*45,side,s04:null,s10:null,mpa:null})))}),"application/json")}>Reference template</button>
    <label>Shell reference JSON<input type="file" accept=".json" onChange={e=>{
      const file=e.target.files?.[0];if(file)void read(file);e.target.value="";
@@ -92,7 +93,7 @@ export function TeeReference({level}:{level:Tee}){
       <p>0.4t / 1.0t · corner MPa on reference mesh · change from reconstructed reference to UI</p>
       {rows.map(r=><p key={r.side+r.angle}>{r.side} {r.angle}° · {r.rawMPa?.map(v=>v.toFixed(2)).join(" / ")} · {r.stationErrors.map(v=>v==null?"n/a":v.toFixed(2)+"%").join(" / ")}</p>)}
     </details>}
-    <button onClick={()=>triggerTextDownload("paths.json",JSON.stringify({reference:report.file,rows}),"application/json")}>Export path comparison</button>
+    <button onClick={()=>triggerTextDownload("paths.json",JSON.stringify({weldReview:weldDisclosure(level),deck:level.deck,reference:report.file,rows}),"application/json")}>Export path comparison</button>
     {report.file.signed&&<details>
       <summary>Signed reference components · MPa</summary>
       <p>Local xx / yy / xy, per reference facet. Plus-face bending adds to membrane. The solver returns equivalent stress only.</p>

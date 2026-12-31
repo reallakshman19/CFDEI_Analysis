@@ -1,3 +1,4 @@
+import {weldWarning} from "./piping/weldDisclosure";
 import type {
   Bs7608WeldClass,
   Iec60534AcousticSpec,
@@ -288,7 +289,7 @@ export function TeeSubmodelModal({ open, teePort, savedSeed, onDisplayInViewport
                         {aivRes.passesDirlik ? "CANDIDATE DAMAGE ≤ 1 · NOT QUALIFIED" : "CANDIDATE DAMAGE > 1 · REVIEW"}
                       </span>
                     </div>
-                    <p className="text-amber-300">Local tensor PSD and weld fatigue remain independently unqualified.</p>
+                    <p className="text-amber-300">{weldWarning} Local tensor PSD and weld fatigue remain independently unqualified.</p>
                     <div className="grid grid-cols-2 gap-2">
                       <PolarAivRmsSvg points={aivRes.polarFatigue} />
                       <AivTensorPsdChart curve={aivRes.governingPsdCurve} />
@@ -320,6 +321,7 @@ export function TeeSubmodelModal({ open, teePort, savedSeed, onDisplayInViewport
                       <span className="font-semibold text-slate-200">360° Weld-Toe IIW Hot-Spot ({staticRes.dofCount.toLocaleString()} DOFs)</span>
                       <span className="rounded bg-rose-950 px-2 py-0.5 font-mono text-[11px] font-bold text-rose-300">SCF = {staticRes.governingScf.toFixed(2)}×</span>
                     </div>
+                    <p role="note" className="text-amber-300">{weldWarning}</p>
                     <PolarWeldHotspotSvg points={staticRes.polarHotspots} />
                     <div className="grid grid-cols-2 gap-2 rounded border border-slate-800 bg-slate-950/80 p-2.5 font-mono text-[11px]">
                       <div>Barlow Hoop: <span className="text-slate-300">{staticRes.barlowHoopMpa.toFixed(1)} MPa</span></div>

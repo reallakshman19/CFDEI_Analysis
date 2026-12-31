@@ -1,3 +1,4 @@
+import {disclosure,verifyWarning} from "./model-first-disclosure.mjs";
 import assert from "node:assert/strict";
 import {readdir} from "node:fs/promises";
 import {reopenService} from "./model-first-service.mjs";
@@ -17,6 +18,7 @@ export async function exceptions(ui,out){
    for(const [i,x] of moment.entries())await fill("Local M"+"xyz"[i]+" · N m",x);
    await click("Run three levels");
    await page.getByText(/Three levels returned/).first().waitFor({timeout:180000});
+   if(tag==="1-500_0_0")await disclosure(ui,out,root,tag);
    await summary("Solid mesh convergence");await fill("Mesh change limit · %",2);
    await page.getByRole("combobox",{name:"Shell recovery"}).selectOption("ring");
    const input=page.getByLabel("Three solid references");
@@ -27,7 +29,8 @@ export async function exceptions(ui,out){
    for(const [key,ids] of [["sectors",["s48","s32","s40"]],["throughWall",["w5","s40","w6"]]]){
      await send(ids);
      await page.getByText(new RegExp(key+" · ")).first().waitFor();
-     const r=JSON.parse(await download("Export solid study",key+"-"+file)).result;
+     const packet=JSON.parse(await download("Export solid study",key+"-"+file));
+     verifyWarning(packet.weldReview,tag);const r=packet.result;
      assert.equal(r.axis,key);assert.equal(r.exposed,168);assert.equal(r.buried,24);
      assert.equal(r.recovery,"ring");
      if(key==="throughWall"){
@@ -42,9 +45,19 @@ export async function exceptions(ui,out){
          const text=await page.getByLabel("Weld station").locator("option:checked").innerText();
          assert.ok(text.includes(flips[j].angle.toFixed(2)+"°"));
          if(flips[j].signConflict){
-           await page.getByText(/Recovered sign differs/).scrollIntoViewIfNeeded();
+           const warning=page.getByTestId("shear-sign-warning").filter({hasText:"Unresolved outer AT"});
+           await warning.scrollIntoViewIfNeeded();
+           assert.ok((await warning.innerText()).includes(flips[j].ui.toFixed(3)));
+           const badge=await page.locator(".mf-weld-notice").boundingBox();
+           assert.ok(badge&&badge.y>=0&&badge.y+badge.height<=page.viewportSize().height);
            if(!j)await shot("conflict-"+tag);
          }
+       }
+       if(flips.length){
+         const faces=JSON.parse(await download("Export signed faces","faces-"+file));
+         verifyWarning(faces.weldReview,tag);
+         for(const x of flips)assert.ok(faces.weldReview.rawCornerConflicts.some(c=>c.side===x.side&&
+           c.face===x.face&&c.angle===x.angle&&c.offset===x.offset&&c.method==="patch"&&c.recoveredMPa===x.ui));
        }
        checks.push({tag,count:flips.length,within:r.within});
      }

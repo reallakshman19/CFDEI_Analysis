@@ -1,3 +1,4 @@
+import {weldDisclosure} from "./weldDisclosure";
 import {FlowPanel} from "./FlowPanel";
 import {useEffect,useRef,useState} from "react";
 import type {StudyProps} from "./studyProps";
@@ -82,11 +83,15 @@ function MeshStudy({state,method,layout,engines,viewport,pick,selected,show,resu
      if(r.kind!=="tee")return;
      try{return {grid:r.n,paths:toeDistance(r)};}catch(e){return {grid:r.n,issue:String(e)};}
    });
-   const report={...method==="tee"?{distanceChecks}:{},comparisons:comparisons(rows),sections:memberSections(rows[0]),status:"Study only · verify model scope and convergence",network:state.pipingNetwork?.id,revision,method,target:id,scope:methods[method].scope,inputs:values,
+   const report={...method==="tee"?{distanceChecks,weldReviews:rows.flatMap(r=>r.kind==="tee"?[weldDisclosure(r,true)]:[])}:{},comparisons:comparisons(rows),sections:memberSections(rows[0]),status:"Study only · verify model scope and convergence",network:state.pipingNetwork?.id,revision,method,target:id,scope:methods[method].scope,inputs:values,
      backend:method==="channel"?rows[0]?.kind==="channel"&&rows[0].result[0].backend:"WASM",levels:rows};
    triggerTextDownload(method+"-r"+revision+".json",JSON.stringify(report,(_,v)=>ArrayBuffer.isView(v)?Array.from(v as unknown as number[]):v),"application/json");
  };
  return <>
+   {method==="tee"&&<p className="mf-alert mf-weld-notice" role="note">
+     <strong>Experimental weld stresses</strong>
+     Local shear can reverse sign. Verify against an independent solid before design or fatigue use.
+   </p>}
    {method==="channel"&&<p>Plant venturi, slug and void fields are unavailable in this comparison.</p>}
    <p className="mf-note">Revision {revision} · {method==="channel"?"CPU · LBM":"WASM"}<br/>{methods[method].scope}</p>
    {(!results||!rows.length)&&<fieldset disabled={running} className="mf-study">

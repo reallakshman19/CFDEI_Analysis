@@ -1,3 +1,4 @@
+import {weldDisclosure} from "./weldDisclosure";
 import {useRef,useState} from "react";
 import {triggerTextDownload} from "../eiReportExporter";
 import type {Tee} from "./toeDistance";
@@ -46,6 +47,8 @@ export function SolidRefinement({level,inspect}:{level:Tee;inspect:Inspect}){
      <p>{r.axis} · {r.levels.map(x=>x.resolution![r.axis]).join(" → ")} · final L2 {r.l2?.toFixed(3)??"—"}%</p>
      <p>{r.stable} / {r.exposed} exposed components stable · {r.buried} buried excluded</p>
      <p>{r.within} / {r.exposed} exposed within 5% · {r.matched} / {r.stable} stable within 5%</p>
+     {r.rows.some(x=>x.location==="surface"&&x.component==="AT"&&x.opposite)&&
+       <p className="mf-alert">Unresolved shear signs · {r.rows.filter(x=>x.location==="surface"&&x.component==="AT"&&x.opposite).length} exposed AT reversals before filtering. Export includes all stations.</p>}
      {(r.within<r.exposed||r.stable<r.exposed)&&<p className="mf-alert">Experimental weld stresses · {r.opposite} opposite signs. Stability on one mesh axis does not establish local accuracy.</p>}
      <label>Inspect exposed components<select value={filter} onChange={e=>select(e.target.value)}>
        <option value="opposite">Opposite sign</option><option value="outside">Outside 5% or zero reference</option>
@@ -65,7 +68,7 @@ export function SolidRefinement({level,inspect}:{level:Tee;inspect:Inspect}){
          {x.signConflict&&<strong> · All raw corners disagree</strong>}
          {x.gradientShear&&<><br/>Gradient cancellation {(100*x.gradientShear.cancellation).toFixed(2)}%</>}
        </button>)}</div>
-     <button onClick={()=>triggerTextDownload("solid-study.json",JSON.stringify({deck:level.deck,...data}),"application/json")}>Export solid study</button>
+     <button onClick={()=>triggerTextDownload("solid-study.json",JSON.stringify({weldReview:weldDisclosure(level),deck:level.deck,...data}),"application/json")}>Export solid study</button>
    </>}
  </details>;
 }
