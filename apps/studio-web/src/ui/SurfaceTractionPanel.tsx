@@ -1,3 +1,4 @@
+import {SurfaceTractionDynamicPanel} from "./SurfaceTractionDynamicPanel";
 import {SurfaceTractionShellPanel} from "./SurfaceTractionShellPanel";
 import {useState} from "react";
 import type {FluidDynamicsPort,SurfaceTractionSource,SurfaceTractionReceipt,Vec3} from "@g3d/core-contracts";
@@ -33,5 +34,6 @@ export function SurfaceTractionPanel({engine}:{engine?:FluidDynamicsPort}){
    <p>Preview {pts.length}/{active.nodalLoads.length} nodes; all loads exported. Offset couple included, not shown in projection.</p>
    <button type="button" className="text-sky-300 underline" onClick={()=>{const url=URL.createObjectURL(new Blob([JSON.stringify(active,null,2)],{type:"application/json"}));const a=document.createElement("a");a.href=url;a.download="surface-traction-transfer.json";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}}>Download surface traction receipt</button></div>}
  {active&&<SurfaceTractionShellPanel key={key} engine={engine} receipt={active}/>}
+ <SurfaceTractionDynamicPanel engine={engine}/>
  </section>;
 }

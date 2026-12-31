@@ -811,6 +811,18 @@ export function run_shell_static_wasm(config_js) {
 }
 
 /**
+ * @param {any} input
+ * @returns {any}
+ */
+export function run_shell_traction_transient_wasm(input) {
+    const ret = wasm.run_shell_traction_transient_wasm(input);
+    if (ret[2]) {
+        throw takeFromExternrefTable0(ret[1]);
+    }
+    return takeFromExternrefTable0(ret[0]);
+}
+
+/**
  * @param {any} config_js
  * @returns {any}
  */

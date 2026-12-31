@@ -119,6 +119,16 @@ try{
  assert(!contents.includes("snappyHexMeshDict"));assert(contents.includes("physicalBoundaryForceSource.json"));assert(contents.includes("bodyFitReceipt.json"));const member=contents.split("\n").find(x=>x.endsWith("bodyFitReceipt.json"));const body=JSON.parse(execFileSync("tar",["-xOf",tarPath,member],{encoding:"utf8"}));
  assert.equal(body.cells,32832);assert.equal(body.method,"PARAMETRIC_ELBOW_STRUCTURED_OGRID_CANDIDATE");const block=contents.split("\n").find(x=>x.endsWith("blockMeshDict"));assert(execFileSync("tar",["-xOf",tarPath,block],{encoding:"utf8"}).includes("arc "));
  evidence.bodyfitUiExport={cells:body.cells,analyticalVolumeM3:body.analyticalVolumeM3,method:body.method,snappyAbsent:true};await shot("bodyfit-elbow-user-authored-export");await writeFile(resolve(out,"bodyfit-elbow-UI.tar"),await readFile(tarPath));
+ await foam.getByLabel("OpenFOAM Solver",{exact:true}).selectOption("pimpleFoam");
+ await foam.getByLabel("Maximum FVM iterations",{exact:true}).fill("128");
+ await foam.getByLabel("Force source dt (s)",{exact:true}).fill("0.0005");
+ await foam.getByLabel("Full face-field write interval",{exact:true}).fill("16");
+ const fieldEv=page.waitForEvent("download");await foam.getByRole("button",{name:".tar",exact:true}).click();
+ const fieldPath=await(await fieldEv).path();const fieldMembers=execFileSync("tar",["-tf",fieldPath],{encoding:"utf8"}).split("\n");
+ const fieldControl=execFileSync("tar",["-xOf",fieldPath,fieldMembers.find(x=>x.endsWith("system/controlDict"))],{encoding:"utf8"});
+ assert.match(fieldControl,/writeInterval\s+16;/);assert.match(fieldControl,/deltaT\s+0.0005;/);assert.match(fieldControl,/physicalWallFaceFields/);
+ evidence.coherentFaceHistoryUiExport={declaredDtS:.0005,fieldStride:16,expectedFields:8};await shot("coherent-face-history-user-export");
+ await writeFile(resolve(out,"coherent-face-history-ui.tar"),await readFile(fieldPath));
  await foam.getByLabel("Case name",{exact:true}).fill("startup_couette_ui");
  await foam.getByLabel("Domain Topology",{exact:true}).selectOption("laminar_channel");
  await foam.getByLabel("Channel benchmark",{exact:true}).selectOption("couette_startup");

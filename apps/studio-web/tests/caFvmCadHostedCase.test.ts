@@ -20,9 +20,14 @@ it("exports actual 3D internal bend production deck for independent v2512 mesh/f
  for(const [name,turbulence,U,nu,steps,dt] of [
   ["transient_bodyfit_laminar","laminar",.05,1e-5,128,.002],
   ["transient_bodyfit_rans","kOmegaSST",.3,1e-6,128,.0005]] as const){
-  const spec:OpenFoamCaseSpec={caseName:name,domainMode:"internal_pipe_bend",internalMeshMethod:"body_fitted_elbow",pipeIdMm:40,bendRadiusRatio:1.5,solver:"pimpleFoam",turbulence,inletVelocityMs:[U,0,0],kinematicViscosityM2s:nu,fluidDensityKgM3:1000,baseCellCountX:54,bodyFitSectionCells:8,bodyFitRadialCells:4,boundaryLayerCount:0,maxIterations:steps,recordPhysicalBoundaryForces:true,forceTimeStepS:dt};
+  const spec:OpenFoamCaseSpec={caseName:name,domainMode:"internal_pipe_bend",internalMeshMethod:"body_fitted_elbow",pipeIdMm:40,bendRadiusRatio:1.5,solver:"pimpleFoam",turbulence,inletVelocityMs:[U,0,0],kinematicViscosityM2s:nu,fluidDensityKgM3:1000,baseCellCountX:54,bodyFitSectionCells:8,bodyFitRadialCells:4,boundaryLayerCount:0,maxIterations:steps,recordPhysicalBoundaryForces:true,forceTimeStepS:dt,...(name==="transient_bodyfit_rans"?{forceFieldWriteIntervalSteps:16}:{})};
   const bundle=generateOpenFoamCaseBundle(spec);expect(bundle.files.find(f=>f.path==="system/controlDict")!.content).toContain("fluidMomentumIntegral");
   expect(bundle.files.find(f=>f.path==="physicalBoundaryForceSource.json")).toBeDefined();
+  if(name==="transient_bodyfit_rans"){
+    expect(bundle.files.find(f=>f.path==="system/controlDict")!.content).toMatch(/writeInterval\s+16;/);
+    expect(()=>generateOpenFoamCaseBundle({...spec,forceFieldWriteIntervalSteps:15})).toThrow(/stride/);
+  }
+
   if(root){for(const f of bundle.files){const p=resolve(root,name,f.path);mkdirSync(dirname(p),{recursive:true});writeFileSync(p,f.content);}writeFileSync(resolve(root,name,"case-input.json"),JSON.stringify(spec,null,2));}
  }
 });

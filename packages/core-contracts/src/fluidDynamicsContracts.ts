@@ -1,3 +1,4 @@
+import type {SurfaceTractionHistory,SurfaceTractionDynamicSettings,SurfaceTractionDynamicResult} from "./surfaceTractionHistoryContracts";
 import type {SignedWeldGaugeSource,SignedWeldGaugeResult} from "./signedWeldGaugeContracts";
 import type {SurfaceTractionSource,SurfaceTractionReceipt,SurfaceTractionShellSettings,SurfaceTractionShellResult} from "./surfaceTractionContracts";
 export type AcousticElementSpec =
@@ -137,6 +138,7 @@ export interface FluidDynamicsPort {
  extrapolateSignedWeldGauge?(spec:SignedWeldGaugeSource):SignedWeldGaugeResult;
  transferSurfaceTraction?(spec:SurfaceTractionSource):SurfaceTractionReceipt;
  solveSurfaceTractionShell?(spec:SurfaceTractionSource,settings:SurfaceTractionShellSettings):Promise<SurfaceTractionShellResult>;
+ solveSurfaceTractionDynamic?(history:SurfaceTractionHistory,settings:SurfaceTractionDynamicSettings):Promise<SurfaceTractionDynamicResult>;
   reviewPressureField?(spec:ReviewedPressureFieldSpec):ReviewedPressureFieldResult;
   solveReviewedForceSpectrum?(spec:ReviewedForceHistorySpec):ReviewedForceSpectrumResult;
   solveElbowPlugMomentum?(spec:ElbowPlugMomentumSpec):ElbowPlugMomentumResult;

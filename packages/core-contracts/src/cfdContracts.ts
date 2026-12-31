@@ -56,6 +56,8 @@ export interface OpenFoamCaseSpec {
   /** Opt-in physical SI boundary forces for incompressible body-fit elbow. */
   recordPhysicalBoundaryForces?: boolean;
   forceTimeStepS?: number;
+  /** Optional explicit transient wall-field write stride; aggregate references remain every time step. */
+  forceFieldWriteIntervalSteps?: number;
   /** Speed of sound (m/s) for acoustic quarter-wave target metadata. */
   speedOfSoundMs?: number;
   /** Reference analytical target (Hz) from Becht/EI dead-leg 0.4d quarter-wave correlation. */

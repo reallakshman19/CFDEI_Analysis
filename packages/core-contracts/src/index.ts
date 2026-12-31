@@ -60,3 +60,4 @@ export * from "./eiPrototypeCoverage";
 export * from "./surfaceTractionContracts";
 
 export * from "./signedWeldGaugeContracts";
+export * from "./surfaceTractionHistoryContracts";

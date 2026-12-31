@@ -24,6 +24,7 @@ pub mod post;
 pub mod psd;
 pub mod shell_mitc4;
 pub mod shell_harmonic_linear;
+pub mod shell_traction_transient;
 pub mod shell_inertia;
 pub mod geom_tl_control;
 pub mod tee_shell_mesh;
@@ -44,6 +45,8 @@ mod cylinder_pressure_reference;
 mod cylinder_harmonic_reference;
 #[cfg(test)]
 mod mapped_traction_reference;
+#[cfg(test)]
+mod traction_transient_reference;
 #[cfg(test)]
 mod weld_gauge_coupon_reference;
 #[cfg(test)]

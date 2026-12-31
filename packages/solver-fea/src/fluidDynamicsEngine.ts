@@ -1,3 +1,5 @@
+import {solveSurfaceTractionDynamic} from "./surfaceTractionDynamic";
+import type {SurfaceTractionHistory,SurfaceTractionDynamicSettings} from "@g3d/core-contracts";
 import {extrapolateSignedWeldGauge} from "./signedWeldGauge";
 import type {SignedWeldGaugeSource} from "@g3d/core-contracts";
 import {transferSurfaceTraction} from "./surfaceTractionTransfer";
@@ -414,6 +416,7 @@ export class FluidDynamicsEngine implements FluidDynamicsPort {
  extrapolateSignedWeldGauge(spec:SignedWeldGaugeSource){return extrapolateSignedWeldGauge(spec);}
  transferSurfaceTraction(spec:SurfaceTractionSource){return transferSurfaceTraction(spec);}
  solveSurfaceTractionShell(spec:SurfaceTractionSource,settings:SurfaceTractionShellSettings){return solveSurfaceTractionShell(spec,settings);}
+ solveSurfaceTractionDynamic(history:SurfaceTractionHistory,settings:SurfaceTractionDynamicSettings){return solveSurfaceTractionDynamic(history,settings);}
   reviewPressureField(spec:ReviewedPressureFieldSpec){return reviewPressureField(spec);}
   solveReviewedForceSpectrum(spec:ReviewedForceHistorySpec){return solveReviewedForceSpectrum(spec);}
   solveElbowPlugMomentum(spec:ElbowPlugMomentumSpec){return solveElbowPlugMomentum(spec);}
