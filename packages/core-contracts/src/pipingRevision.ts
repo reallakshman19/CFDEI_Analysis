@@ -4,7 +4,7 @@ import type { NonlinearPipeStressSpec } from "./pipeStressContracts";
 
 /** Compare complete engineering values. An ID or nominal span alone cannot identify a solve. */
 export function modelInputs(net: PipingNetworkSpec): string {
-  const { name, description, sourceXml, nodes, segments, ...rest } = net;
+  const { name, description, sourceXml, routeTemplates, massChanges, nodes, segments, ...rest } = net;
   return JSON.stringify({
     ...rest,
     nodes: nodes.map(({label, ...n}) => n),

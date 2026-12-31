@@ -45,6 +45,8 @@ export interface TeeWeldHotspotAngle {
 }
 
 export interface TeeSignedStation {
+  headerPatch?:{quads:number[][];nodes:{id:number;p:Vec3;u:Vec3;rotation:Vec3}[]};
+  shearTerms?:Record<"inner"|"outer",{translation:number;curvature:number;director:number;total:number}>;
   gradients?: Record<"director"|"patch",Record<"membrane"|"bending"|"outer"|"inner",Vec3> & {
     outerGradient:[number,number,number,number];innerGradient:[number,number,number,number]
   }>;
@@ -78,7 +80,9 @@ export interface TeeSubmodelStaticResult {
   boreTransfer?:{headerRadiusM:number;branchRadiusM:number;capN:number;meanCapN:number;
     headerN:Vec3;branchN:Vec3;wallN:Vec3;wallNm:Vec3;stripN:number;balanceN:Vec3;reversed:number};
   appliedCap?:{originM:Vec3;forceN:Vec3;momentNm:Vec3;forcesN:Vec3[];nodes:number[]};
-  signed?:{ends?:{side:number;nodes:number;forceN:Vec3;momentNm:Vec3}[];cuts?:{cut:"branch"|"header";nodes:number;forceN:Vec3;momentNm:Vec3;deltaN:Vec3;deltaNm:Vec3;forcePct:number|null;momentPct:number|null}[];cutIssue?:string;stations:TeeSignedStation[];iterations:number;residual:number;peakMPa:number;maxDifferenceMPa:number};
+  signed?:{ends?:{side:number;nodes:number;forceN:Vec3;momentNm:Vec3}[];cuts?:{cut:"branch"|"header";nodes:number;forceN:Vec3;momentNm:Vec3;deltaN:Vec3;deltaNm:Vec3;forcePct:number|null;momentPct:number|null}[];cutIssue?:string;stations:TeeSignedStation[];rotationSolve?:"direct"|"pcg";iterations:number|null;residual:number;peakMPa:number;maxDifferenceMPa:number};
+  /** Original SI motion for optional local recovery. Never read back from the display mesh. */
+  shellMotion?:{p:Float64Array;u:Float64Array;rotation:Float64Array};
   recoveryIssue?:string;
   nodeCount: number;
   quadCount: number;
@@ -234,3 +238,21 @@ export interface TeeSubmodelPort {
   solveModalBand(req: TeeModalBandRequest): Promise<TeeModalBandResult>;
   solveTeeAiv3dPsd(req: TeeAiv3dPsdRequest): Promise<TeeAiv3dPsdResult>;
 }
+
+export type StripOptions={
+  harmonics:number; order:number; reach:number; neighbours:number; tolerance:number; maxSteps:number;
+};
+export type StripJob={
+  deck:TeeSubmodelStaticRequest; options:StripOptions;
+  motion:NonNullable<TeeSubmodelStaticResult["shellMotion"]>;
+  quads:Uint32Array; regions:Uint8Array;
+  stations:Pick<TeeSignedStation,"node"|"element"|"side"|"angle"|"offset">[];
+};
+export type StripReading={
+  gauge:string; node:number; element:number; face:"outer"|"inner"; pointM:Vec3;
+  dTuA:number; dAuT:number; shearMPa:number;
+};
+export type StripResult={
+  rows:StripReading[]; buried:string[]; iterations:number; residual:number; converged:boolean;
+  shearModulusMPa:number; headerReachM:number; branchReachM:number; freeDofs:number;
+};

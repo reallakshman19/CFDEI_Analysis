@@ -1,3 +1,4 @@
+import {reviewMass} from "./piping/massReview";
 import {updateInstalledHosts} from "@g3d/core-contracts";
 import {
   modelInputs, bindStress, reviewNetworkForPipeStress,buildPriorColdMechanicalSpec,type PriorColdMechanicalProjection,type PriorColdScheduleReceipt,
@@ -37,7 +38,7 @@ export function commitEngineeringPatch(
   label: string
 ): void {
   const prevEng = doc.engineering ?? {};
-  if(patch.pipingNetwork)patch={...patch,pipingNetwork:updateInstalledHosts(patch.pipingNetwork)};
+  if(patch.pipingNetwork)patch={...patch,pipingNetwork:reviewMass(prevEng.pipingNetwork,updateInstalledHosts(patch.pipingNetwork))};
   if (patch.pipingNetwork) {
     const before = prevEng.pipingNetwork;
     if (before && JSON.stringify(before) === JSON.stringify(patch.pipingNetwork) && Object.keys(patch).length === 1) return;

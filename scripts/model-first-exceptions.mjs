@@ -1,3 +1,4 @@
+import {verifyStrip} from "./model-first-strip.mjs";
 import {disclosure,verifyWarning} from "./model-first-disclosure.mjs";
 import assert from "node:assert/strict";
 import {readdir} from "node:fs/promises";
@@ -16,11 +17,44 @@ export async function exceptions(ui,out){
    await choose("Local weld refinement","3");await fill("Branch axial / chord limit",4);
    await click("Refined shell · 48 / 56 / 64");await fill("Internal · MPa",pressure);
    for(const [i,x] of moment.entries())await fill("Local M"+"xyz"[i]+" · N m",x);
+   if(process.env.SHELL_ONLY&&process.env.CHECK_ROTATION_PCG){
+     await choose("Shell stabilization","native");await fill("Mesh levels","24,32,40");
+   }
    await click("Run three levels");
    await page.getByText(/Three levels returned/).first().waitFor({timeout:180000});
+   if(process.env.SHELL_ONLY){await verifyStrip(ui,tag);continue;}
    if(process.env.HEX_FIELDS){
      await summary("Compare signed cylinder stresses");
      await choose("Compare recovery","ring");
+     if(process.env.PAIRED_SOLIDS){
+       const pair=page.getByLabel("Paired solid fields");
+       const series=process.env.HEX_SERIES?.split(",");
+       await pair.setInputFiles((series??["w6","x6"]).map(m=>process.env.HEX_FIELDS+"/"+m+".json"));
+       const r=JSON.parse(await download("Export solid shear","paired-"+file));
+       assert.equal(r.rows.length,56);assert.equal(r.deck.internalPressurePa,+pressure*1e6);
+       if(process.env.HEADER_MOTION){
+         assert.equal(r.motion?.rows.length,32,r.motionIssue);
+         assert.equal(r.motion.hash,r.primaryMesh);
+         await summary("Header displacement mapping · 32 faces");
+         if(tag==="1-500_0_0")await shot("motion");
+       }
+       if(series){
+         assert.equal(r.sectors.length,4);
+         assert.ok(r.sectors.slice(1).every((n,i)=>n<r.sectors[i]));
+         for(const row of r.rows){
+           const {translation,curvature,director}=row.terms;
+           assert.ok(Math.abs(translation+curvature+director-row.shell)<1e-9);
+           assert.equal(row.trend.values.length,4);
+           assert.equal(row.stable,row.trend.consistent&&row.pct!==null&&row.pct<=5);
+         }
+         await summary("Shell shear contributions · MPa");
+         await shot("terms-"+tag);
+         await page.locator("summary").filter({hasText:"Mesh history ·"}).first().click();
+         await shot("trend-"+tag);
+       }
+       if(tag==="1-500_0_0")await shot("paired-solid");
+       checks.push({tag,count:r.rows.length});continue;
+     }
      const input=page.getByLabel("Signed reference JSON");
      for(const mesh of ["w6","x6","s32","s40","s48","w5"]){
        await input.setInputFiles(process.env.HEX_FIELDS+"/"+mesh+".json");

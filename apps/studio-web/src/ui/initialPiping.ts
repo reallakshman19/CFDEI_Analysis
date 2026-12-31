@@ -1,7 +1,6 @@
-import type { PipingNetworkSpec } from "@g3d/core-contracts";
+import type {PipingNetworkSpec} from "@g3d/core-contracts";
 
-// Keep the initial demo independent of the optional catalogue.
-export function buildFlareDemoNetwork(): PipingNetworkSpec {
+export function initialPiping():PipingNetworkSpec {
     return {
       id: "ei_demo_flare_aiv",
       name: "HP Gas Blowdown Header",

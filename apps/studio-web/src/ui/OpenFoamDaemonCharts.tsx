@@ -5,7 +5,7 @@ import {
   type OpenFoamResidualPoint,
   type OpenFoamVtkSlicePayload,
 } from "@g3d/core-contracts";
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 export function ResidualConvergenceSvg({ points }: { points: OpenFoamResidualPoint[] }) {
   if (points.length < 2) {
@@ -110,11 +110,21 @@ export function ProbePressurePsdSvg({
   probes: OpenFoamProbePoint[];
   targetFreqHz?: number;
 }) {
+  const [requested, choose] = useState(0);
+  const count = probes[0]?.pressuresPa?.length ?? (probes[0]?.probe1Pa === undefined ? 1 : 2);
+  const channel = requested < count ? requested : 0;
   const spec = useMemo(
-    () => computeSignalPsd(probes.map((p) => ({ timeS: p.timeS, value: p.probe0Pa }))),
-    [probes]
+    () => computeSignalPsd(probes.map(p => ({timeS:p.timeS,value:p.pressuresPa?.[channel] ?? (channel===0?p.probe0Pa:p.probe1Pa!)}))),
+    [probes,channel]
   );
-  if (probes.length < 6 || spec.freqsHz.length < 2) return null;
+  const unit=probes[0]?.rawUnit??"Pa";
+  const field=probes[0]?.field??"p";
+  const selector=<label>{field} · {unit} · {probes[0]?.identity}
+    <select aria-label="Pressure channel" value={channel} onChange={e=>choose(+e.target.value)}>
+      {Array.from({length:count},(_,i)=><option key={i} value={i}>Probe {i} · {probes[0]?.locationsM?.[i]?.join(", ") ?? "column only"}</option>)}
+    </select></label>;
+  if(probes[0]?.iteration||probes.length<6||spec.freqsHz.length<2)
+    return <div>{selector}<p>Latest {probes.at(-1)?.pressuresPa?.[channel]} {unit} · {probes[0]?.iteration?"steady iterations":"waiting for samples"}</p></div>;
 
   const w = 440, h = 115, padL = 42, padR = 12, padT = 16, padB = 20;
   const pw = w - padL - padR, ph = h - padT - padB;
@@ -124,6 +134,8 @@ export function ProbePressurePsdSvg({
   const sy = (a: number) => padT + ph - (a / aMax) * ph;
 
   return (
+    <div>
+      {selector}
     <svg viewBox={`0 0 ${w} ${h}`} className="w-full rounded border border-slate-800 bg-slate-950">
       <line x1={padL} y1={padT + ph} x2={w - padR} y2={padT + ph} stroke="#1e293b" strokeWidth="1" />
       {targetFreqHz && targetFreqHz > 0 && targetFreqHz <= fMax && (
@@ -135,11 +147,12 @@ export function ProbePressurePsdSvg({
         return <line key={i} x1={x} y1={padT + ph} x2={x} y2={y} stroke="#38bdf8" strokeWidth="2.2" />;
       })}
       <text x={padL} y={11} fill="#cbd5e1" fontSize="8" fontFamily="monospace">
-        Resampled diagnostic FFT (not force PSD): f_peak={spec.dominantFreqHz.toFixed(1)} Hz · p'_rms={spec.acRmsValue.toFixed(1)} Pa{targetFreqHz ? ` · Target f1=${targetFreqHz.toFixed(1)} Hz` : ""}
+        Resampled diagnostic FFT (not force PSD): f_peak={spec.dominantFreqHz.toFixed(1)} Hz · p'_rms={spec.acRmsValue.toPrecision(4)} {unit}{targetFreqHz ? ` · Target f1=${targetFreqHz.toFixed(1)} Hz` : ""}
       </text>
       <text x={padL} y={h - 5} fill="#94a3b8" fontSize="8" fontFamily="monospace">0 Hz</text>
       <text x={w - padR} y={h - 5} textAnchor="end" fill="#94a3b8" fontSize="8" fontFamily="monospace">{fMax.toFixed(0)} Hz</text>
     </svg>
+    </div>
   );
 }
 

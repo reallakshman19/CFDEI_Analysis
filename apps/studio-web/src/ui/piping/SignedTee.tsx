@@ -1,5 +1,6 @@
 import {weldDisclosure,shearConflict} from "./weldDisclosure";
 import {transferEnds} from "./reactionTransfer";
+import {ShellStrip} from "./ShellStrip";
 import {SolidRefinement} from "./SolidRefinement";
 import {SignedComparisonPanel} from "./SignedComparisonPanel";
 import {useRef,useState,type MutableRefObject} from "react";
@@ -74,6 +75,7 @@ export function SignedTee({level,view}:{level:Tee;view:MutableRefObject<Viewport
      </>}
      {!!r.boreTransfer.reversed&&<p className="mf-alert">{r.boreTransfer.reversed} reversed patches. Review the bore mapping.</p>}
    </details>}
+   {s&&deck.rightHand&&<ShellStrip level={level} view={view} clear={()=>paint("",component)}/>}
    {s&&deck.rightHand&&<SolidRefinement level={level} inspect={(i,k,f,method)=>{
       select(i);setBasis(method);paint(f,k,method);
       if(detail.current){detail.current.open=true;detail.current.scrollIntoView({block:"nearest"});}
@@ -138,7 +140,7 @@ export function SignedTee({level,view}:{level:Tee;view:MutableRefObject<Viewport
      {range&&<p role="status">Raw · Four corners · {range.min[component].toFixed(3)} to {range.max[component].toFixed(3)} MPa
        {range.min[component]<0&&range.max[component]>0&&<strong className="mf-alert"> · Mixed signs at this station</strong>}</p>}
      {cyl?<p>A · {format(cyl.axial)}<br/>T · {format(cyl.transverse)}<br/>Outward · {format(cyl.normal)}</p>:<p>Facet x · {format(point.axes[0])}<br/>Facet y · {format(point.axes[1])}<br/>Outward · {format(point.axes[2])}</p>}
-     <p>{s.ends?"Direct solve residual":"Rotation residual"} {s.residual.toExponential(2)} {s.ends?"":"· "+s.iterations+" iterations"} . Maximum averaged envelope difference from native VM {s.maxDifferenceMPa.toPrecision(3)} MPa.</p>
+     <p data-testid="rotation-solve">{s.rotationSolve==="direct"?"Direct Cholesky · iterations not applicable":s.rotationSolve==="pcg"?"Rotation PCG · "+s.iterations+" iterations":"Rotation method unrecorded"} · residual {s.residual.toExponential(2)}. Maximum averaged envelope difference from native VM {s.maxDifferenceMPa.toPrecision(3)} MPa.</p>
      <button onClick={()=>triggerTextDownload("weld-faces.json",JSON.stringify({weldReview:weldDisclosure(level,true),selection:{basis,field,component,side:point.side,angle:point.angle,offset:point.offset},deck,cap,transfer,boreTransfer:r.boreTransfer,...s}),"application/json")}>Export signed faces</button>
    </details>}
  </>;

@@ -1,4 +1,4 @@
-import { buildFlareDemoNetwork } from "./flareDemoNetwork";
+import {initialPiping} from "./initialPiping";
 import type { PipingNetworkSpec } from "@g3d/core-contracts";
 
 export type EiDemoNetworkId = "flare_blowdown_aiv" | "pump_discharge_fit_cav" | "compressor_recycle";
@@ -10,9 +10,7 @@ export const EI_DEMO_NETWORK_META: ReadonlyArray<{ id: EiDemoNetworkId; title: s
 ];
 
 export function buildEiDemoNetwork(id: EiDemoNetworkId): PipingNetworkSpec {
-  if (id === "flare_blowdown_aiv") {
-    return buildFlareDemoNetwork();
-  }
+  if (id === "flare_blowdown_aiv") return initialPiping();
 
   if (id === "pump_discharge_fit_cav") {
     return {
