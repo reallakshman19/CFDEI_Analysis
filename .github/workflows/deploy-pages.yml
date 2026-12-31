@@ -1,0 +1,51 @@
+name: Deploy CFDEI Analysis to GitHub Pages
+
+# Publish only when explicitly dispatched from main.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: npm run check:dist
+      - name: Record the deployed entry point and solver hashes
+        working-directory: apps/studio-web/dist
+        run: |
+          echo "Source commit $GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
+          cat index.html
+          sha256sum index.html sw.js assets/*.wasm
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: apps/studio-web/dist
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Publish the verified studio bundle
+        id: deployment
+        uses: actions/deploy-pages@v5
