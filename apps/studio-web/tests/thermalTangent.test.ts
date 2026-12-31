@@ -24,3 +24,15 @@ it("does not shift a restrained, shared, absent or non-tangent port",()=>{
    const s=sample();edit(s);expect(()=>tangentOffsets(s,1,.001)).toThrow(/thermal moment/);
  }
 });
+
+it("slides under perpendicular frictionless restraints only",()=>{
+ const s=sample();
+ s.supports.push({kind:"guide_gap",nodeIndex:1,direction:[0,0,1],gapM:.002,stiffnessNm:2e5});
+ s.supports.push({kind:"rest_y",nodeIndex:2,frictionMu:0,gapM:0,stiffnessNm:1e8});
+ expect(tangentOffsets(s,1,.001).residual).toBeLessThan(1e-12);
+ s.supports.push({kind:"rest_y",nodeIndex:2,frictionMu:.3,gapM:0,stiffnessNm:1e8});
+ expect(()=>tangentOffsets(s,1,.001)).toThrow(/thermal moment/);
+ s.supports.pop();
+ s.supports.push({kind:"guide_gap",nodeIndex:2,direction:[0,0,1],gapM:.002,stiffnessNm:2e5});
+ expect(()=>tangentOffsets(s,1,.001)).toThrow(/thermal moment/);
+});

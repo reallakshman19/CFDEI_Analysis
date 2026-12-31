@@ -74,3 +74,21 @@ it("bounds the actual branch bands while retaining the seam, both gauge rings an
  }
  for(const limit of [0,NaN,-1,.0001])expect(()=>run({branchAspectLimit:limit})).toThrow();
 });
+
+for(const depth of [1,2,3] as const)it("refines the seam only, preserving polar angles and the original cap at depth "+depth,()=>{
+ const {mesh:m,result:r}=run({rightHand:true,weldSubdivisions:depth,branchAspectLimit:4,branchMomentNm:[0,0,-500]});
+ expect(r.weldPatch?.divisions).toBe(48);
+ expect(r.appliedCap?.nodes).toHaveLength(24);
+ expect(r.appliedCap?.momentNm[2]).toBeCloseTo(-500,6);
+ expect(r.polarHotspots.map(h=>h.angleDeg)).toEqual(Array.from({length:48},(_,i)=>7.5*i));
+ expect(r.signed?.stations.length,r.recoveryIssue).toBe(192);
+ expect(new Set(m.quad_conn).size).toBe(r.nodeCount);
+ for(const s of r.signed!.stations){
+  expect(s.node).toBe(m[s.side==="header"?(s.offset===1?"header_10t_ring":"header_04t_ring"):
+    (s.offset===1?"branch_10t_ring":"branch_04t_ring")][s.angle/7.5]);
+  for(const [i,x] of s.cylinder!.outer.curved.entries()){
+   expect(x).toBeCloseTo(s.cylinder!.membrane.curved[i]+s.cylinder!.bending.curved[i],7);
+   expect(Number.isFinite(s.cylinder!.inner.corner[i])).toBe(true);
+  }
+ }
+});

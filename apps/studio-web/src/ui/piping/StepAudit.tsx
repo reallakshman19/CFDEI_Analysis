@@ -1,3 +1,4 @@
+import {ResidencePanel} from "./ResidencePanel";
 import {ControlStudy} from "./ControlStudy";
 import {useRef,useState} from "react";
 import type {Record3D} from "./phaseBalance";
@@ -38,6 +39,7 @@ export function StepAudit({bound,source}:{bound:ReturnType<typeof bindFlow>;sour
     {r.rows.map(x=><p key={x.fromInletM}>{x.review?"⚠ ":""}{x.fromInletM.toFixed(4)} m · {fmt(x.firstPa)} → {fmt(x.secondPa)} Pa<br/>
       Step Δ {fmt(x.deltaPct)}% · drift {fmt(x.coarseDriftPct)} / {fmt(x.fineDriftPct)}%</p>)}
     <button onClick={()=>triggerTextDownload("step-review.json",JSON.stringify({bound,source,...report}),"application/json")}>Export pressure comparison</button>
+    <ResidencePanel key={report.fine.digest} bound={bound} source={source} fine={report.fine} relative={relative}/>
     <ControlStudy key={report.fine.digest} bound={bound} source={source} fine={report.fine} start={r.start} relative={relative}/>
   </>}
  </details>;

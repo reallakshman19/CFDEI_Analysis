@@ -7,7 +7,7 @@ type Point={side:"header"|"branch";angle:number;offset:number;point:Vec3;outer:V
 export type FaceReference={deck:Tee["deck"];axes:"axial-normalCrossAxial";weight:"equal"|"area";
   method:string;meshHash:string;digest:string;rows:Point[]};
 
-export function compareSigned(level:Tee,file:FaceReference){
+export function compareSigned(level:Tee,file:FaceReference,recovery:"reference"|"curved"|"corner"="reference"){
  const signed=level.result.signed;
  if(!signed||!level.deck.rightHand||!file.deck.rightHand||file.axes!=="axial-normalCrossAxial"||
    !["area","equal"].includes(file.weight)||!file.method?.trim()||
@@ -25,19 +25,20 @@ export function compareSigned(level:Tee,file:FaceReference){
    keys.add(id);
    const pair=file.rows.filter(p=>p.side===side&&p.angle===angle).sort((l,r)=>l.offset-r.offset);
    verifyCoordinates(level.deck,{side,angle,positionsM:pair.map(p=>p.point),rawMPa:pair.map(p=>Math.hypot(...p.outer))});
-   const native=signed.stations.find(x=>x.side===side&&x.angle===angle&&x.offset===offset)?.cylinder;
+   const station=signed.stations.find(x=>x.side===side&&x.angle===angle&&x.offset===offset);
+   const native=station?.cylinder;
    if(!native)throw Error("No matching cylinder gauge.");
    const m=a.outer.map((v,j)=>(v+a.inner[j])/2),b=a.outer.map((v,j)=>(v-a.inner[j])/2);
    const values={membrane:m,bending:b,outer:a.outer,inner:a.inner};
    return (Object.keys(values) as (keyof typeof values)[]).flatMap(field=>values[field].map((ref,k)=>{
-     const v=native[field],ui=v[file.weight==="equal"?"equal":"mean"][k];
+     const v=native[field],ui=v[recovery==="curved"?"curved":recovery==="corner"?"corner":file.weight==="equal"?"equal":"mean"][k];
      const delta=ui-ref,pct=ref===0?null:100*delta/Math.abs(ref);
      return {side,angle,offset,field,component:["AA","TT","AT"][k],ui,ref,delta,pct,
        opposite:ui*ref<0,mixed:v.min[k]<0&&v.max[k]>0};
    }));
  });
  const ordered=samples.sort((a,b)=>Math.abs(b.delta)-Math.abs(a.delta));
- return {samples:ordered,opposite:samples.filter(x=>x.opposite).length,
+ return {recovery,samples:ordered,opposite:samples.filter(x=>x.opposite).length,
    within:samples.filter(x=>x.pct!==null&&Math.abs(x.pct)<=5).length,
    zero:samples.filter(x=>x.pct===null).length};
 }

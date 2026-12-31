@@ -10,6 +10,12 @@ const combine=(a:number[],b:number[],c:number[])=>a.map((x,i)=>x+(b[i]-c[i]));
 const port=(a:Port,b:Port,c:Port)=>({forceN:vector(a.forceN,b.forceN,c.forceN),momentNm:vector(a.momentNm,b.momentNm,c.momentNm)});
 const norm=(v:V)=>Math.hypot(...v);
 
+export class ContactChange extends Error{
+ constructor(readonly port:number,readonly mismatchN:number){
+   super("Contact changed at port "+(port+1)+". A simultaneous nonlinear solution is required.");
+ }
+}
+
 // Check constitutive compatibility at the *combined* position. Equal status labels alone
 // cannot establish a valid solution, e.g. a guide touching the opposite side of a gap.
 export function restraintLaw(s:Support,dofs:number[],force:V,moment:V){
@@ -28,7 +34,7 @@ export function restraintLaw(s:Support,dofs:number[],force:V,moment:V){
  const expected=times(direction,-extension*s.stiffnessNm);
  const errorN=norm(minus(force,expected));
  if(!(errorN<=1e-4+1e-6*norm(expected)&&norm(moment)<1e-5))
-   throw Error("Contact changed at port "+(s.nodeIndex+1)+". A simultaneous nonlinear solution is required.");
+   throw new ContactChange(s.nodeIndex,errorN);
  return {status:extension>0?"POSITIVE CONTACT":extension<0?"NEGATIVE CONTACT":"OPEN",travelM:travel,extensionM:extension,expected,errorN};
 }
 

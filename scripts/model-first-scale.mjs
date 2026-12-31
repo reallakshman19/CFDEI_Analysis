@@ -45,6 +45,12 @@ async function run(n,source,i){
      if(args[0]===this.LINES&&args[2]===2*window.instances)record();
      return lines.apply(this,args);
    };
+   document.addEventListener("input",e=>{
+     if(e.target.getAttribute("aria-label")==="Find model item"){
+       const start=performance.now();
+       requestAnimationFrame(()=>requestAnimationFrame(()=>{window.searchMs=performance.now()-start;}));
+     }
+   },true);
    document.addEventListener("click",e=>{
      if(e.target.matches(".mf-item")){
        const t=performance.now();
@@ -98,11 +104,14 @@ async function run(n,source,i){
    await page.waitForFunction(r=>{const c=document.querySelector("canvas");return Math.abs(c.width-r*c.clientWidth)<2},Number(ratio));
    const stats=await orbit("lines");
    await page.evaluate(()=>{window.frames=[];});
-   const times=[];
+   const times=[],searchTimes=[];
    for(let i=0;i<100;i++){
      const j=n-1-Math.floor(i*n/100),item=net.segments[j];chosen.push(item.id);
      await button("Tree ("+net.nodes.length+")").click();
-     await page.getByLabel("Find model item").fill(item.id);
+     await page.evaluate(()=>{window.searchMs=null;});
+     await page.getByLabel("Find model item").fill((process.env.EXACT_ID?"=":"")+item.id);
+     await page.waitForFunction(()=>window.searchMs!=null);
+     searchTimes.push(await page.evaluate(()=>window.searchMs));
      await page.evaluate(()=>{window.selection=null;});
      const title=await page.evaluate(id=>CSS.escape(id),item.id);
      await page.locator(".mf-item[title="+title+"]").click();
@@ -124,7 +133,7 @@ async function run(n,source,i){
    const reopened=JSON.parse(await readFile(await again.path(),"utf8"));
    assert.deepEqual(reopened,net);assert.deepEqual(errors,[]);
    assert.equal(new Set(chosen).size,100);
-   const row={n,solid,joined,chosen,generated:!source,view:"centerlines",initMs:ready-start,loadFitMs:loaded-ready,times,p95:times.slice().sort((a,b)=>a-b)[94],...stats,full,ratio,errors,exact:true,version:browser.version()};
+   const row={n,solid,joined,chosen,searchTimes,exactSearch:!!process.env.EXACT_ID,generated:!source,view:"centerlines",initMs:ready-start,loadFitMs:loaded-ready,times,p95:times.slice().sort((a,b)=>a-b)[94],...stats,full,ratio,errors,exact:true,version:browser.version()};
    await writeFile(key+".json",JSON.stringify(row));console.log(n,row.p95,row.frameRate,row.gpu);
  }catch(e){await page.screenshot({path:key+"-error.png"});console.log(errors,String(e).slice(0,500));process.exitCode=1;}
  finally{await page.close();}

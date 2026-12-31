@@ -46,14 +46,22 @@ it("binds station locations by physical position instead of a node number",()=>{
 });
 
 it("rotates tensor shear, averages by area and preserves the signed range",()=>{
- const a:Corner={area:3,axes:[[1,0,0],[0,0,-1],[0,1,0]],membrane:[6,2,-4],bending:[1,2,3]};
+ const req:Tee["deck"]={mesh:{headerOdMm:2020,headerWallMm:20,branchOdMm:86,branchWallMm:6,
+   headerLengthM:10,branchLengthM:.5},internalPressurePa:1e6,branchMomentNm:[0,0,0],youngsModulusPa:2e11,poissonsRatio:.3,densityKgM3:7850};
+ const a:Corner={area:3,twist:0,approach:false,axes:[[1,0,0],[0,0,-1],[0,1,0]],membrane:[6,2,-4],bending:[1,2,3]};
  const b:Corner={...a,area:1,axes:[[0,0,-1],[-1,0,0],[0,1,0]]};
- const g=cylinderGauge("header",[2,1,0],[a,b,a,b]);
+ const g=cylinderGauge("header",[2,1,0],[{...a,approach:true},b,a,b],req);
+ expect(g.outer.corner).toEqual([7,4,-1]);
+ const hoop:Corner={...a,membrane:[0,10,0],bending:[0,0,0]};
+ const h=cylinderGauge("header",[2,1,0],[{...hoop,approach:true},hoop,hoop,hoop],req);
+ expect(h.outer.curved[1]).toBeCloseTo(10-10*.01/(1.01*.91),10);
+ expect(h.inner.curved[1]).toBeCloseTo(10+10*.01/(.99*.91),10);
+ expect(h.outer.curved[0]).toBeCloseTo(-3*.01/(1.01*.91),10);
  expect(g.membrane.mean).toEqual([5,3,-2]);
  expect(g.outer.equal).toEqual([5.5,5.5,0]);
  expect(g.outer.mean).toEqual([6.25,4.75,-.5]);
  expect(g.inner.mean).toEqual([3.75,1.25,-3.5]);
  expect(g.outer.min[2]).toBe(-1);expect(g.outer.max[2]).toBe(1);
- expect(()=>cylinderGauge("header",[2,1,0],[a,b])).toThrow();
- expect(()=>cylinderGauge("header",[2,-1,0],[a,b,a,b])).toThrow();
+ expect(()=>cylinderGauge("header",[2,1,0],[a,b],req)).toThrow();
+ expect(()=>cylinderGauge("header",[2,-1,0],[{...a,approach:true},b,a,b],req)).toThrow();
 });

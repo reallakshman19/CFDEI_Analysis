@@ -129,6 +129,7 @@ export default function ModelWorkbench(p:Props) {
       <option value="1">Fast · 100% · no shadows</option>
       <option value="0.75">Fast · 75% · no shadows</option>
       <option value="0.5">Fast · 50% · no shadows</option>
+      <option value="0.25">Orbit · 25% · no shadows</option>
     </select></label>}
     {active&&<select aria-label="Centerline resolution" value={ratio} onChange={e=>resolution(Number(e.target.value))}>
       <option value="0.25">25%</option><option value="0.5">50%</option><option value="1">100%</option>

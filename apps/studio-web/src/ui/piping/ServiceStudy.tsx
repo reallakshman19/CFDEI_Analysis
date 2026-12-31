@@ -3,13 +3,13 @@ import type {NonlinearPipeStressResult} from "@g3d/core-contracts";
 import {simultaneous,recoverSimultaneous} from "./simultaneous";
 import {assembly} from "./assembly";
 import {serviceSteps,type Scenario} from "./supportSweep";
-import {serviceCase} from "./serviceCases";
+import {serviceCase,ContactChange} from "./serviceCases";
 import {LevelResult} from "./LevelResult";
 import type {StudyProps} from "./studyProps";
 import {triggerTextDownload} from "../eiReportExporter";
 
 type Props=StudyProps&{v:Record<string,string>;edit:(patch:Record<string,string>)=>void};
-type Trial={case:Scenario;input?:ReturnType<typeof assembly>;
+type Trial={case:Scenario;transition?:{portId:string;mismatchN:number;reason:string;derived:NonlinearPipeStressResult};input?:ReturnType<typeof assembly>;
  loads?:ReturnType<typeof simultaneous>;native?:NonlinearPipeStressResult;service?:ReturnType<typeof serviceCase>;issue?:string};
 const label=(r:Trial)=>r.case.thrust+" · "+r.case.gauge+" MPa · ΔT "+r.case.temperature+" K"+(r.case.point?" · ×"+r.case.point.factor+" · step "+r.case.point.step:"");
 export function ServiceStudy({state,layout,engines,v,edit,show,results,viewport,selected,pick}:Props){
@@ -44,7 +44,19 @@ export function ServiceStudy({state,layout,engines,v,edit,show,results,viewport,
          if(direct)trial.loads=simultaneous(input,spec.point);
          const native=await engine.solvePipeStressWasm(trial.loads?.combined??input.deck);
          if(ticket!==job.current)return;
-         trial.native=native;trial.service=trial.loads?recoverSimultaneous(input,native,trial.loads):serviceCase(input,native);
+         trial.native=native;
+         try{
+           trial.service=trial.loads?recoverSimultaneous(input,native,trial.loads):serviceCase(input,native);
+         }catch(error){
+           if(!(error instanceof ContactChange)||v.servicePath!=="resolve"||!Number.isFinite(error.mismatchN))throw error;
+           trial.transition={portId:input.deck.reviewedSource!.nodeIds[error.port],mismatchN:error.mismatchN,
+             reason:error.message,derived:native};
+           trial.loads=simultaneous(input);
+           const coupled=await engine.solvePipeStressWasm(trial.loads.combined);
+           if(ticket!==job.current)return;
+           trial.native=coupled;
+           trial.service=recoverSimultaneous(input,coupled,trial.loads);
+         }
        }catch(e){if(ticket!==job.current)return;trial.issue=String(e);}
        done.push(trial);
      }
@@ -68,8 +80,10 @@ export function ServiceStudy({state,layout,engines,v,edit,show,results,viewport,
      </select></label>
      <label>Load path<select aria-label="Load path" value={v.servicePath??"derived"} onChange={e=>edit({servicePath:e.target.value})}>
        <option value="derived">Derived · frictionless</option><option value="combined">Simultaneous · pressure and expansion</option>
+       <option value="resolve">Derived · re-solve changed contacts</option>
        <option value="sweep">Support sweep · frictionless</option>
      </select></label>
+     {v.servicePath==="resolve"&&<p>Frictionless only. Re-solve incompatible contact rows with all loads together. Both native records are retained.</p>}
      {sweep&&<>
        <p>Each row is a separate equilibrium from gravity. No slip history or inertial forces. Use a frictionless rest.</p>
        <label>Sweep port<select aria-label="Sweep port" value={v.sequencePort??""} onChange={e=>edit({sequencePort:e.target.value})}>
@@ -79,7 +93,7 @@ export function ServiceStudy({state,layout,engines,v,edit,show,results,viewport,
        <label>Scale factors<input value={v.sequenceFactors??""} onChange={e=>edit({sequenceFactors:e.target.value})}/></label>
        <label>Fx, Fy, Fz per step · N<textarea rows={6} value={v.sequence??""} onChange={e=>edit({sequence:e.target.value})}/></label>
      </>}
-     {direct?<p>Preload by gravity. Apply thrust and equivalent thermal forces together with native contact and friction. A heated bend needs a free side or two unobstructed straight tangents. Each row starts from gravity.</p>:<p>Choose external equipment above to mark cut ends. A service row uses OPE + pressure-only OCC − SUS and checks each combined gap and reaction. Friction and incompatible contact changes require a coupled analysis.</p>}
+     {direct?<p>Preload by gravity. Apply thrust and equivalent thermal forces together with native contact and friction. A heated bend needs a freely moving side or compatible straight tangents. Offsets must preserve support gaps. Each row starts from gravity.</p>:<p>Choose external equipment above to mark cut ends. A service row uses OPE + pressure-only OCC − SUS and checks each combined gap and reaction. Friction and incompatible contact changes require a coupled analysis.</p>}
      <label><input type="checkbox" checked={review} onChange={e=>accept(e.target.checked)}/>I reviewed the service combinations, pressure ends, rigid mass and restraint laws.</label>
      <button className="mf-primary" onClick={solve}>Run service combinations</button>
    </fieldset>}
@@ -89,8 +103,10 @@ export function ServiceStudy({state,layout,engines,v,edit,show,results,viewport,
      <button onClick={()=>{show("Analysis");accept(false);}}>Service inputs</button>
      <button onClick={()=>triggerTextDownload("service-r"+revision+".json",JSON.stringify({id,revision,rows}),"application/json")}>Export service matrix</button>
      <label>Service case<select aria-label="Service case" value={index} onChange={e=>select(+e.target.value)}>
-       {rows.map((r,i)=><option key={i} value={i}>{label(r)}{r.issue?" · review":""}</option>)}
+       {rows.map((r,i)=><option key={i} value={i}>{label(r)}{r.issue?" · review":r.transition?" · re-solved":""}</option>)}
      </select></label>
+     {rows.some(r=>r.transition)&&<p>{rows.filter(r=>r.transition&&r.service).length} of {rows.filter(r=>r.transition).length} contact changes resolved by simultaneous analysis.</p>}
+     {row.transition&&<p>Contact change · {row.transition.portId} · derived imbalance {row.transition.mismatchN.toPrecision(5)} N. {row.service?"Showing simultaneous reactions.":"Review this case."}</p>}
      {row.case.point&&<details open>
        <summary>Contact transitions · force on pipe</summary>
        {rows.map((a,i)=>({a,i})).filter(({a})=>a.case.point?.factor===row.case.point?.factor&&a.case.gauge===row.case.gauge&&

@@ -1,4 +1,4 @@
-import {tangentOffsets} from "./thermalTangent";
+import {allowsShift,tangentOffsets} from "./thermalTangent";
 import {dot3,unit3,plus,minus,times,type PipeStressCaseResult as Case,type NonlinearPipeStressResult as Native,
  type Vec3} from "@g3d/core-contracts";
 import {addPoint} from "./thrust";
@@ -13,12 +13,13 @@ function freeSide(deck:Deck,skip:number){
  const e=deck.elements[skip],graph=deck.nodesM.map(()=>[] as number[]);
  const link=(a:number,b:number)=>{graph[a].push(b);graph[b].push(a);};
  deck.elements.forEach((m,i)=>{if(i!==skip)link(m.startNode,m.endNode);});
- deck.rigidBodies?.forEach(m=>link(m.startNode,m.endNode));
+ [...deck.rigidBodies??[],...deck.kinematicLinks??[],...deck.junctions??[]].forEach(m=>link(m.startNode,m.endNode));
  for(const [node,other] of [[e.endNode,e.startNode],[e.startNode,e.endNode]]){
    const component=new Set([node]);
    for(const i of component)graph[i].forEach(j=>component.add(j));
-   if(component.has(other)||deck.supports.some(s=>component.has(s.nodeIndex)))continue;
-   return {nodes:[...component],chord:minus(deck.nodesM[node],deck.nodesM[other])};
+   const chord=minus(deck.nodesM[node],deck.nodesM[other]);
+   if(component.has(other)||![...component].every(j=>allowsShift(deck,j,chord)))continue;
+   return {nodes:[...component],chord};
  }
  return undefined;
 }

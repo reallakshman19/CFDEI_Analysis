@@ -1,5 +1,5 @@
 import {SignedComparisonPanel} from "./SignedComparisonPanel";
-import {useState,type MutableRefObject} from "react";
+import {useRef,useState,type MutableRefObject} from "react";
 import type {ViewportCanvasHandle} from "../../viewport/ViewportCanvas";
 import type {Vec3} from "@g3d/core-contracts";
 import type {Tee} from "./toeDistance";
@@ -11,19 +11,26 @@ export function SignedTee({level,view}:{level:Tee;view:MutableRefObject<Viewport
  const {result:r,deck}=level,{signed:s,appliedCap:cap}=r;
  const [index,select]=useState(0),[field,set]=useState<Field|"">(""),[component,choose]=useState(0);
  const [basis,setBasis]=useState("facet");
- const point=s?.stations[index],weight=basis==="equal"?"equal":"mean",cyl=basis!=="facet"?point?.cylinder:undefined;
+ const detail=useRef<HTMLDetailsElement>(null);
+ const point=s?.stations[index],weight=basis==="corner"?"corner":basis==="curved"?"curved":basis==="equal"?"equal":"mean",cyl=basis!=="facet"?point?.cylinder:undefined;
  const range=field&&cyl?cyl[field]:undefined;
  function paint(key:Field|"",k:number,frame=basis){
   set(key);choose(k);
-  const band=key?s?.stations.map(x=>({element:x.element,value:frame!=="facet"&&x.cylinder?x.cylinder[key][frame==="equal"?"equal":"mean"][k]:x[key][k]})):undefined;
+  const band=key?s?.stations.map(x=>({element:x.element,value:frame!=="facet"&&x.cylinder?x.cylinder[key][frame==="corner"?"corner":frame==="curved"?"curved":frame==="equal"?"equal":"mean"][k]:x[key][k]})):undefined;
   view.current?.setShellSubmodel({...r,deformScale:0,band});
  }
  return <>
+   {r.weldPatch&&<p>{r.weldPatch.divisions} weld sectors · {r.weldPatch.depth}× radial · {r.weldPatch.capDivisions} cap sectors</p>}
    <p>Local cap · {deck.rightHand?"right hand":"legacy port"} · entered {format(deck.branchMomentNm)} N m</p>
    {cap&&<p>Applied M · {format(cap.momentNm)} N m<br/>Applied F · {format(cap.forceN)} N</p>}
-   {s&&deck.rightHand&&<SignedComparisonPanel level={level}/>}
+   {s&&deck.rightHand&&<SignedComparisonPanel level={level} inspect={(v,frame)=>{
+     const idx=s.stations.findIndex(a=>a.angle===v.angle&&a.side===v.side&&a.offset===v.offset);
+     if(idx<0)return;
+     select(idx);setBasis(frame);paint(v.field,["AA","TT","AT"].indexOf(v.component),frame);
+     if(detail.current){detail.current.open=true;detail.current.scrollIntoView({block:"nearest"});}
+   }}/>}
    {r.recoveryIssue&&<p className="mf-alert">Signed recovery unavailable · {r.recoveryIssue}</p>}
-   {s&&point&&<details>
+   {s&&point&&<details ref={detail}>
      <summary>Signed weld stresses · MPa</summary>
      <p>Facet corner on the toe side of each station. Recovered from native translations by rotational equilibrium. Positive normal stress is tension.</p>
      {point.cylinder&&<label>Stress frame<select aria-label="Stress frame" value={basis} onChange={e=>{
@@ -31,9 +38,11 @@ export function SignedTee({level,view}:{level:Tee;view:MutableRefObject<Viewport
      }}>
        <option value="facet">Single facet · local axes</option>
        <option value="cylinder">Cylinder · area weighted</option>
+       <option value="corner">Cylinder · approaching corner</option>
+       <option value="curved">Cylinder · curved faces</option>
        <option value="equal">Cylinder · equal corners</option>
      </select></label>}
-     {cyl&&<p>Mesh-sensitive diagnostic. {basis==="equal"?"Equal corner weights.":"Area weights."} A = axial, T = outward normal × A. Rotate each facet to the cylinder before averaging. Check the corner range before using signs.</p>}
+     {cyl&&<p>Mesh-sensitive diagnostic. {basis==="corner"?"Single approaching corner.":basis==="curved"?"Equal corners with the through-wall change in radius. Range below uses uncorrected corners.":basis==="equal"?"Equal corner weights.":"Area weights."} A = axial, T = outward normal × A. Rotate each facet to the cylinder before averaging. Check the corner range before using signs.</p>}
      <div className="mf-grid">
        <label>Weld field<select aria-label="Weld field" value={field} onChange={e=>paint(e.target.value as Field|"",component)}>
          <option value="">Equivalent stress</option>

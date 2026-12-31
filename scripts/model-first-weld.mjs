@@ -7,6 +7,7 @@ export async function weldStudy(args,out){
  const solve=async(p,m)=>{
    await click("Analysis");await choose("Study type","tee");
    await choose("Weld mesh","graded");await choose("Branch moment convention","physical");
+   if(process.env.WELD_DEPTH)await choose("Local weld refinement",process.env.WELD_DEPTH);
    if(process.env.AXIAL_LIMIT)await fill("Branch axial / chord limit",process.env.AXIAL_LIMIT);
    await click("Refined shell · 48 / 56 / 64");await fill("Internal · MPa",p);
    for(const [j,x] of m.entries())await fill("Local M"+"xyz"[j]+" · N m",x);
@@ -19,7 +20,7 @@ export async function weldStudy(args,out){
    const name=p+"-"+m.join("_");
    const report=JSON.parse(await download("Export signed faces","faces-"+name+".json"));
    assert.ok(report.residual<1e-9&&report.maxDifferenceMPa<.01);
-   assert.equal(report.stations.length,256);
+   assert.equal(report.stations.length,process.env.WELD_DEPTH?512:256);
    if(m[0]>0||!m.some(Boolean)){
      await choose("Weld station","40");await shot("outer-"+name);
      await choose("Weld field","inner");await choose("Local component","2");await shot("inner-"+name);
@@ -38,12 +39,22 @@ export async function weldStudy(args,out){
    await warning.scrollIntoViewIfNeeded();
    assert.ok((await page.locator(".mf-panel").innerText()).includes(gauge.outer.equal[2].toFixed(3)));
    if(m[0]>0||!m.some(Boolean))await shot("equal-"+name);
+   if(process.env.WELD_DEPTH){
+     await choose("Stress frame","curved");
+     assert.ok((await page.locator(".mf-panel").innerText()).includes(gauge.outer.curved[2].toFixed(3)));
+     if(m[0]>0)await shot("curved-"+name);
+   }
    await choose("Stress frame","facet");
    await warning.waitFor({state:"hidden"});
    if(process.env.AXIAL_LIMIT){
      const levels=JSON.parse(await download("Export study JSON","section-"+name+".json")).levels;
      assert.equal(levels.length,3);
      for(const {result,deck} of levels){
+       if(process.env.WELD_DEPTH){
+         assert.ok(result.polarHotspots.every((p,i)=>p.angleDeg===360*i/result.polarHotspots.length));
+         assert.equal(result.appliedCap.nodes.length,deck.mesh.nCirc);
+         assert.equal(result.weldPatch.depth,+process.env.WELD_DEPTH);
+       }
        assert.ok(result.branchBands.maxRatio<=+process.env.AXIAL_LIMIT+1e-8);
        assert.equal(deck.branchAspectLimit,+process.env.AXIAL_LIMIT);
      }
@@ -57,7 +68,26 @@ export async function weldStudy(args,out){
      await src.setInputFiles(prefix+name+".json");
      const {result}=JSON.parse(await download("Export signed comparison","compare-"+name+".json"));
      assert.equal(result.samples.length,384);
-     await page.getByText(/opposite signs/).scrollIntoViewIfNeeded();
+     if(process.env.WELD_DEPTH){
+       await choose("Compare recovery","corner");
+       const single=JSON.parse(await download("Export signed comparison","single-"+name+".json"));
+       assert.equal(single.result.recovery,"corner");
+       await choose("Compare recovery","curved");
+       const x=JSON.parse(await download("Export signed comparison","curvature-"+name+".json"));
+       assert.equal(x.result.recovery,"curved");
+       assert.equal(x.result.samples.length,384);
+     }
+     await page.getByText(/zero references without percentages/).scrollIntoViewIfNeeded();
+     if(process.env.INSPECT&&m[0]>0){
+       await page.getByLabel("Opposite signs only").check();
+       const target=page.locator("details").filter({has:page.getByLabel("Compare recovery")}).getByRole("button",{name:/opposite/}).first();
+       await target.click();
+       assert.equal(await page.getByLabel("Stress frame").inputValue(),"curved");
+       const idx=Number(await page.getByLabel("Weld station").inputValue());
+       const station=report.stations[idx];
+       assert.ok((await target.innerText()).startsWith(station.side+" "+station.angle+"° · "+station.offset+"t"));
+       await shot("inspect-"+name);
+     }
      if(m[0]>0)await shot("comparison-"+name);
    }
    checks.push({p,m,iterations:report.iterations,error:report.maxDifferenceMPa});
@@ -78,6 +108,7 @@ export async function weldStudy(args,out){
        await input.setInputFiles(path+p+".json");
        const r=JSON.parse(await download("Export path comparison","mesh-"+n+"-"+p+".json"));
        assert.equal(r.rows.length,16);
+       assert.ok(r.rows.every(row=>row.measured.angle===row.angle&&row.measured.samples.length>=3));
        await page.getByText(/station values within/).scrollIntoViewIfNeeded();
        await shot("mesh-"+n+"-"+p);
        const errors=r.rows.flatMap(x=>x.stationErrors.map(Math.abs));
@@ -86,6 +117,7 @@ export async function weldStudy(args,out){
    }else{
      for(const k of [0,1,2])for(const sign of [-1,1]){
        const moments=[0,0,0];moments[k]=sign*500;
+       if(process.env.INSPECT&&(k!==0||sign<0||p!==1))continue;
        const r=await solve(p,moments);
        r.cap.momentNm.forEach((x,i)=>assert.ok(Math.abs(x-moments[i])<1e-6));
      }

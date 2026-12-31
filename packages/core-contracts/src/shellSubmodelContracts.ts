@@ -46,7 +46,7 @@ export interface TeeWeldHotspotAngle {
 
 export interface TeeSignedStation {
   cylinder?:{axial:Vec3;transverse:Vec3;normal:Vec3} &
-    Record<"membrane"|"bending"|"outer"|"inner",{mean:Vec3;equal:Vec3;min:Vec3;max:Vec3}>;
+    Record<"membrane"|"bending"|"outer"|"inner",{mean:Vec3;equal:Vec3;curved:Vec3;corner:Vec3;min:Vec3;max:Vec3}>;
   side:"header"|"branch";angle:number;offset:number;node:number;element:number;axes:Vec3[];
   membrane:Vec3;bending:Vec3;outer:Vec3;inner:Vec3;envelope:number;
 }
@@ -54,6 +54,7 @@ export interface TeeSubmodelStaticRequest {
   /** Physical moment about the branch cap. Absent preserves the native port signs. */
   rightHand?:boolean;
   branchAspectLimit?:number;
+  weldSubdivisions?:1|2|3;
   stationLayout?: "relocated" | "graded";
   mesh: TeeSubmodelMeshSpec;
   youngsModulusPa: number;
@@ -64,6 +65,7 @@ export interface TeeSubmodelStaticRequest {
 }
 
 export interface TeeSubmodelStaticResult {
+  weldPatch?:{divisions:number;depth:number;capDivisions:number;transition:number};
   branchBands?:{bands:number;originalMaxMm:number;maxMm:number;pitchMm:number;maxRatio:number};
   appliedCap?:{originM:Vec3;forceN:Vec3;momentNm:Vec3;forcesN:Vec3[];nodes:number[]};
   signed?:{stations:TeeSignedStation[];iterations:number;residual:number;peakMPa:number;maxDifferenceMPa:number};

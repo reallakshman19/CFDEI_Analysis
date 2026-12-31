@@ -101,7 +101,7 @@ export async function phaseTrial({page,click,choose,fill,download,shot,summary,c
      if(process.env.PAIR){
        await summary("Pressure stability · three sections");
        await fill("Window start · s",opts.durationS*.8);
-       if(process.env.RAMP_STUDY||process.env.CONTROL_PAIRS)await page.getByLabel("Subtract outlet pressure at each step").check();
+       if(process.env.RAMP_STUDY||process.env.CONTROL_PAIRS||process.env.WINDOWS)await page.getByLabel("Subtract outlet pressure at each step").check();
        const fine=page.getByLabel("Smaller step JSON");
        await fine.setInputFiles(file);
        await page.getByText(/Choose a distinct smaller step/).waitFor();
@@ -111,6 +111,19 @@ export async function phaseTrial({page,click,choose,fill,download,shot,summary,c
        assert.ok(comparison.rows.every(x=>[x.firstPa,x.secondPa].every(Number.isFinite)));
        checks.push({tag,review:comparison.review,changes:comparison.rows.map(x=>x.deltaPct)});
        await shot(tag+"-pair");
+     }
+     if(process.env.WINDOWS){
+       await summary("Residence time and phase transport");
+       for(const span of process.env.WINDOWS.split(",")){
+         await fill("Trailing residence times",span);
+         assert.equal(await page.getByRole("button",{name:"Export residence window"}).count(),0);
+         await click("Check residence window");
+         const r=JSON.parse(await download("Export residence window",tag+"-window-"+span+".json")).result;
+         assert.equal(r.requested,Number(span));assert.equal(r.pressure.rows.length,3);
+         assert.equal(!!r.refined.transport,!insert);
+         await page.getByText(/residence times ·/).last().scrollIntoViewIfNeeded();
+         if(span==="1")await shot(tag+"-residence");
+       }
      }
      if(process.env.CONTROL_PAIRS){
        await summary("Isolate ramp or duration");

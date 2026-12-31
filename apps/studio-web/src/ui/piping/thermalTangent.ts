@@ -1,15 +1,25 @@
-import {dot3,minus,plus,times,unit3,type NonlinearPipeStressSpec as Deck} from "@g3d/core-contracts";
+import {dot3,minus,plus,times,unit3,type Vec3,type NonlinearPipeStressSpec as Deck} from "@g3d/core-contracts";
+
+/** A change of variables may only slide along free directions.
+ * Frictional work, prescribed movement or a normal shift invalidates it. */
+export function allowsShift(deck:Deck,node:number,v:Vec3){
+ return deck.supports.every(s=>{
+   if(s.nodeIndex!==node)return true;
+   if(s.kind==="rest_y")return s.frictionMu===0&&Math.abs(v[1])<=1e-12;
+   if(s.kind==="guide_gap"||s.kind==="limit_stop")return Math.abs(dot3(v,s.direction))<=1e-12;
+   return false;
+ });
+}
 
 /** Split the free chord extension between the two straight tangents. The two
  * offsets are a change of coordinates, not imposed motions at a support.
  * The original curved element still carries all elastic moments. */
 export function tangentOffsets(deck:Deck,index:number,strain:number){
  const arc=deck.elements[index],{startNode:a,endNode:b}=arc;
- const problem=()=>Error("Bend "+arc.id+" needs a thermal moment. Use two unrestrained tangent joints with straight neighbours.");
+ const problem=()=>Error("Bend "+arc.id+" needs a thermal moment. Check the straight tangents and the support direction at each joint.");
  if(!arc.physicalArc)throw problem();
  function tangent(i:number){
-   if(deck.supports.some(s=>s.nodeIndex===i)||
-      [...deck.rigidBodies??[],...deck.kinematicLinks??[],...deck.junctions??[]].some(s=>s.startNode===i||s.endNode===i))
+   if([...deck.rigidBodies??[],...deck.kinematicLinks??[],...deck.junctions??[]].some(s=>s.startNode===i||s.endNode===i))
      throw problem();
    const edges=deck.elements.filter(e=>e!==arc&&(e.startNode===i||e.endNode===i));
    const e=edges[0];
@@ -26,6 +36,7 @@ export function tangentOffsets(deck:Deck,index:number,strain:number){
  if(!(det>1e-10))throw problem();
  const start=times(u,(c*dot3(v,chord)-dot3(u,chord))/det);
  const end=times(v,(dot3(v,chord)-c*dot3(u,chord))/det);
+ if(!allowsShift(deck,a,start)||!allowsShift(deck,b,end))throw problem();
  const residual=Math.hypot(...minus(plus(start,chord),end));
  if(!(residual<=1e-12+1e-8*Math.hypot(...chord)))throw problem();
  return {id:arc.id,startNode:a,endNode:b,start,end,chord,residual};

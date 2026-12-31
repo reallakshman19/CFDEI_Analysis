@@ -112,9 +112,16 @@ export async function sweepTrial(args,out){
  for(const i of [2,3,5,191]){await choose("Service case",String(i));await shot("sweep-"+i);}
 }
 
-export async function restrainedTrial({page,click,choose,fill,download,shot,checks,selectNode},out){
+export async function restrainedTrial({page,click,choose,fill,download,shot,checks,selectNode,summary},out){
  await reopenService({page,click,paths:async()=>{}},out+"/P-1366-1-with-inputs.g3d.json");
- await selectNode(9);await choose("Port type","anchor");await shot("anchor");
+ if(process.env.REST_LAYOUT){
+   const [z,gap,stiffness,clearance]=process.env.REST_LAYOUT.split(",").map(Number);
+   await selectNode(7);await summary("Supports & attachments");
+   await fill("Gap · mm",gap);await fill("Rest gap · mm",clearance);await fill("Stiffness · N/mm",stiffness);
+   await click("Bind rest + guide");
+   await selectNode(9);await fill("Z · m",z);await page.getByLabel("Z · m",{exact:true}).first().press("Tab");
+ }else await selectNode(9);
+ await choose("Port type","anchor");await shot("anchor");
  await click("Analysis");await choose("Study type","assembly");
  await fill("Load & mass reference","Two restraints bounding the arc");
  await choose("Assembly grade","SA_106_B");await fill("Table temperature · °C",200);
@@ -138,4 +145,16 @@ export async function restrainedTrial({page,click,choose,fill,download,shot,chec
  const other=JSON.parse(await download("Export service matrix","derived.json"));
  assert.equal(other.rows.length,12);
  checks.push({derived:other.rows.filter(r=>r.service).length});
+ await click("Service inputs");await choose("Load path","resolve");
+ await page.getByRole("checkbox",{name:/I reviewed the service/}).check();
+ await click("Run service combinations");await page.getByRole("button",{name:"Export service matrix"}).waitFor({timeout:90000});
+ const resolved=JSON.parse(await download("Export service matrix","resolved.json"));
+ assert.equal(resolved.rows.filter(r=>r.service).length,12,JSON.stringify(resolved.rows.map(r=>r.issue)));
+ const changed=resolved.rows.findIndex(r=>r.transition);
+ if(changed>=0){await choose("Service case",String(changed));await shot("resolved");}
+ for(const [i,x] of resolved.rows.entries()){
+   assert.equal(!!x.transition,!!other.rows[i].issue);
+   if(x.transition)assert.deepEqual(x.service,m.rows[i].service);
+ }
+ checks.push({resolved:resolved.rows.filter(r=>r.transition).length});
 }

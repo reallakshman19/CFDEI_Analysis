@@ -2,7 +2,7 @@ import type {Tee} from "./toeDistance";
 
 export type StationPair={angle:number;side:"branch"|"header";positionsM?:number[][];rawMPa?:number[]};
 export function physicalDeck(d:Tee["deck"]){
- const {mesh,rightHand,branchAspectLimit,...rest}=d;
+ const {mesh,rightHand,branchAspectLimit,weldSubdivisions,...rest}=d;
  const {nCirc,nEnd,nBranch,nRings,nBack,...sizes}=mesh;
  // Opposite port signs represent the same physical case only at zero moment.
  return {...rest,mesh:sizes,rightHand:d.branchMomentNm.some(x=>x!==0)?!!rightHand:false};

@@ -71,14 +71,15 @@ function corners(g:Facet,rot:Float64Array,req:Request){
   const grad=(a:number[],values:number[][],col:number)=>a.reduce((p,v,i)=>p+v*values[i][col],0);
   const m=stress(grad(dx,u,0),grad(dy,u,1),grad(dy,u,0)+grad(dx,u,1));
   const b=stress(grad(dx,theta,1)*t/2,-grad(dy,theta,0)*t/2,(grad(dy,theta,1)-grad(dx,theta,0))*t/2);
-  return {m,b};
+  return {m,b,twist:(grad(dy,theta,1)+grad(dx,theta,0))*t/4};
  });
  return signs.map(([r,s])=>{
   const extrapolate=(key:"m"|"b")=>[0,1,2].map(k=>gauss.reduce((v,h,i)=>
     v+h[key][k]*(1+Math.sqrt(3)*r*signs[i][0])*(1+Math.sqrt(3)*s*signs[i][1])/4,0)) as V;
   const membrane=extrapolate("m"),bending=extrapolate("b");
   const outer=plus(membrane,bending),inner=minus(membrane,bending);
-  return {membrane,bending,outer,inner,envelope:Math.max(vm(outer),vm(inner))};
+  const twist=gauss.reduce((v,h,i)=>v+h.twist*(1+Math.sqrt(3)*r*signs[i][0])*(1+Math.sqrt(3)*s*signs[i][1])/4,0);
+  return {membrane,bending,twist,outer,inner,envelope:Math.max(vm(outer),vm(inner))};
  });
 }
 
@@ -101,15 +102,16 @@ export function signedStations(mesh:Mesh,req:Request,s:Static){
   const branch=element>=start,e=element-(branch?start:0);
   const values=corners(g,x,req);
   g.ids.forEach((p,j)=>{sum[p]+=values[j].envelope*area;weights[p]+=area;
-    incident.get(p)?.push({axes:g.axes,area,...values[j]});});
-  if(e>=2*n)continue;
+    incident.get(p)?.push({axes:g.axes,area,approach:j===(branch?1:3),...values[j]});});
+  const depth=req.weldSubdivisions??1,ring=Math.floor(e/n)+1;
+  if(ring!==depth&&ring!==2*depth)continue;
   const corner=branch?1:3,node=g.ids[corner];
-  stations.push({side:branch?"branch":"header",angle:360*(e%n)/n,offset:e<n?.4:1,
+  stations.push({side:branch?"branch":"header",angle:360*(e%n)/n,offset:ring===depth?.4:1,
     node,element,axes:g.axes,...values[corner]});
  }
  let peak=0,diff=0;
  for(const a of stations){
-  a.cylinder=cylinderGauge(a.side,vec(mesh.node_coords,a.node),incident.get(a.node)??[]);
+  a.cylinder=cylinderGauge(a.side,vec(mesh.node_coords,a.node),incident.get(a.node)??[],req);
   const native=s.nodal_von_mises_f32[a.node]/1e6;
   peak=Math.max(peak,native);diff=Math.max(diff,Math.abs(sum[a.node]/weights[a.node]-native));
  }

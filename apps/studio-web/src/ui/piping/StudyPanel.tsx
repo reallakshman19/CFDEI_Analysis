@@ -37,6 +37,7 @@ function MeshStudy({state,method,layout,engines,viewport,pick,selected,show,resu
  const [id,target]=useState(targeted?(targets.find(t=>t.node===selected)??(targets.length===1?targets[0]:null))?.node??"":"");
  const [grid,refine]=useState<string>(methods[method].levels);
  const [physical,convention]=useState(false);
+ const [patchDepth,changeDepth]=useState<1|2|3>();
  const [aspect,setAspect]=useState("");
  const [spacing,setSpacing]=useState<"graded"|"relocated"|"legacy">("legacy");
  const [fields,edit]=useState(()=>{
@@ -65,7 +66,7 @@ function MeshStudy({state,method,layout,engines,viewport,pick,selected,show,resu
      const completed:Level[]=[];
      for(const n of levels(grid)){
        notify("Solving level "+n+" …");
-       const l=await runLevel(method,state,layout,engines,id,n,values,controller.signal,spacing==="legacy"?undefined:spacing,physical,spacing==="graded"&&aspect.trim()?Number(aspect):undefined);
+       const l=await runLevel(method,state,layout,engines,id,n,values,controller.signal,spacing==="legacy"?undefined:spacing,physical,spacing==="graded"&&aspect.trim()?Number(aspect):undefined,spacing==="graded"?patchDepth:undefined);
        if(controller.signal.aborted)return;
        completed.push(l);list([...completed]);choose(completed.length-1);
      }
@@ -108,6 +109,16 @@ function MeshStudy({state,method,layout,engines,viewport,pick,selected,show,resu
          <input aria-label="Branch axial / chord limit" type="number" step="any" value={aspect}
            placeholder="Blank keeps original grading" onChange={e=>{reset();setAspect(e.target.value);}}/>
          <small>Split long branch bands across the circumference. The two weld stations stay fixed.</small></label>}
+       {spacing==="graded"&&<label>Local weld refinement
+         <select aria-label="Local weld refinement" value={patchDepth??""} onChange={e=>{
+           reset();changeDepth(e.target.value?Number(e.target.value) as 1|2|3:undefined);
+         }}>
+           <option value="">Original sectors</option>
+           {[1,2,3].map(i=><option key={i} value={i}>2× sectors · {i}× radial</option>)}
+         </select>
+         <small>Keep the cap and both gauges fixed. Refine the first three bands on each side. Use 24 or more cap divisions.</small>
+       </label>}
+       {spacing==="graded"&&patchDepth&&patchDepth>1&&<p className="mf-alert">Check both gauges and extrapolated hotspots. Extra radial bands can increase hotspot error. Compare against 1× radial.</p>}
        <p>{spacing==="legacy"?"Original rings can miss the specified distances. Choose graded spacing for physical samples.":"Cylindrical distances from the shared seam. Compare each side over three refinements."}</p>
      </>}
      {method==="tee"&&<button onClick={()=>{reset();refine("48,56,64");}}>Refined shell · 48 / 56 / 64</button>}
