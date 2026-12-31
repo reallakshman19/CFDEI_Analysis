@@ -37,13 +37,13 @@ import {
   type ViewportPickHit,
 } from "@g3d/viewport-gpu";
 import type { Vec3 } from "@g3d/core-contracts";
-import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
+import { forwardRef, lazy, Suspense, useEffect, useImperativeHandle, useRef, useState } from "react";
 import { historyManager, useSceneStore } from "../state";
 import { buildBoxPreviewMesh } from "./primitivePreview";
 import { ViewCubeHud, type ViewCubeHandle } from "./ViewCubeHud";
 import { projectHotspotBadgesDom, projectPinnedProbeBadgesDom, updateFeaProbeOverlayDom } from "./viewportOverlayDom";
-import { ViewportPipingHud } from "./ViewportPipingHud";
 import { ViewportToolbars } from "./ViewportToolbars";
+const ViewportPipingHud = lazy(() => import("./ViewportPipingHud").then((m) => ({ default: m.ViewportPipingHud })));
 
 export interface ViewportCanvasHandle {
   loadBenchmark1M: () => Promise<{ triangleCount: number; buildTimeMs: number }>;
@@ -408,25 +408,27 @@ export const ViewportCanvas = forwardRef<ViewportCanvasHandle, ViewportCanvasPro
         />
 
         {workspaceMode === "piping" && pipingSpec && (
-          <ViewportPipingHud
-            network={pipingSpec} selection={pipingSelection} toolMode={pipingToolMode}
-            onStartDrawFrom={(id) => { updateDrawOpts({ fromNodeId: id }); setPipingMode("draw"); }}
-            onDragNode={(id) => { onPipingPickRef.current?.({ kind: "node", id }); setPipingMode(pipingToolMode === "move_node" ? "select" : "move_node"); }}
-            onToggleKind={(k) => onPipingToggleKind?.(k)}
-            onFocusSelected={() => {
-              if (!pipingSelection) return;
-              const n = pipingSelection.kind === "node"
-                ? pipingSpec.nodes.find((x) => x.id === pipingSelection.id)
-                : (() => {
-                  const s = pipingSpec.segments.find((x) => x.id === pipingSelection.id);
-                  const a = s ? pipingSpec.nodes.find((x) => x.id === s.startNodeId) : undefined;
-                  const b = s ? pipingSpec.nodes.find((x) => x.id === s.endNodeId) : undefined;
-                  return a && b ? { positionM: [(a.positionM[0] + b.positionM[0]) * 0.5, (a.positionM[1] + b.positionM[1]) * 0.5, (a.positionM[2] + b.positionM[2]) * 0.5] as Vec3 } : undefined;
-                })();
-              if (n) engineRef.current?.focusPoint(n.positionM, 2.4);
-            }}
-            onDeleteSelected={() => onPipingDeleteSelected?.()}
-          />
+          <Suspense fallback={null}>
+            <ViewportPipingHud
+              network={pipingSpec} selection={pipingSelection} toolMode={pipingToolMode}
+              onStartDrawFrom={(id) => { updateDrawOpts({ fromNodeId: id }); setPipingMode("draw"); }}
+              onDragNode={(id) => { onPipingPickRef.current?.({ kind: "node", id }); setPipingMode(pipingToolMode === "move_node" ? "select" : "move_node"); }}
+              onToggleKind={(k) => onPipingToggleKind?.(k)}
+              onFocusSelected={() => {
+                if (!pipingSelection) return;
+                const n = pipingSelection.kind === "node"
+                  ? pipingSpec.nodes.find((x) => x.id === pipingSelection.id)
+                  : (() => {
+                    const s = pipingSpec.segments.find((x) => x.id === pipingSelection.id);
+                    const a = s ? pipingSpec.nodes.find((x) => x.id === s.startNodeId) : undefined;
+                    const b = s ? pipingSpec.nodes.find((x) => x.id === s.endNodeId) : undefined;
+                    return a && b ? { positionM: [(a.positionM[0] + b.positionM[0]) * 0.5, (a.positionM[1] + b.positionM[1]) * 0.5, (a.positionM[2] + b.positionM[2]) * 0.5] as Vec3 } : undefined;
+                  })();
+                if (n) engineRef.current?.focusPoint(n.positionM, 2.4);
+              }}
+              onDeleteSelected={() => onPipingDeleteSelected?.()}
+            />
+          </Suspense>
         )}
 
         <div ref={probeBoxRef} style={{ display: "none" }} className="pointer-events-none absolute left-0 top-0 z-30 w-52 rounded border border-sky-500/60 bg-slate-950/92 px-2.5 py-2 font-mono text-[11px] leading-snug text-slate-100 shadow-xl backdrop-blur">

@@ -142,14 +142,29 @@ export function sectionViewer(canvas: HTMLCanvasElement) {
     grp.position.set(...v.p);
     grp.quaternion.setFromUnitVectors(new T.Vector3(0, 1, 0), new T.Vector3(...v.dir).normalize());
     const r = v.bodyOd / 2;
-    grp.add(new T.Mesh(new T.SphereGeometry(r * 0.72, 24, 18), mValve));
-    const bonnet = new T.Mesh(new T.CylinderGeometry(r * 0.24, r * 0.35, r * 1.25, 20), mFlange);
-    bonnet.position.set(r * 0.75, 0, 0);
+    const neckR = r * 0.62;
+    const endFlgR = r * 0.94;
+    grp.add(new T.Mesh(new T.CylinderGeometry(r * 0.72, r * 0.72, r * 1.1, 24), mValve));
+    for (const sign of [-1, 1]) {
+      const neck = new T.Mesh(new T.CylinderGeometry(sign > 0 ? neckR : r * 0.7, sign > 0 ? r * 0.7 : neckR, r * 0.52, 20), mValve);
+      neck.position.y = sign * r * 0.8;
+      const flg = new T.Mesh(new T.CylinderGeometry(endFlgR, endFlgR, Math.max(0.012, r * 0.16), 28), mFlange);
+      flg.position.y = sign * r * 1.08;
+      grp.add(neck, flg);
+    }
+    const bonnet = new T.Mesh(new T.CylinderGeometry(r * 0.24, r * 0.4, r * 0.65, 20), mValve);
+    bonnet.position.set(r * 0.72, 0, 0);
     bonnet.rotation.z = -Math.PI / 2;
-    const wheel = new T.Mesh(new T.TorusGeometry(r * 0.45, Math.max(0.006, r * 0.08), 12, 24), mBranch);
-    wheel.position.set(r * 1.42, 0, 0);
+    const bonFlg = new T.Mesh(new T.CylinderGeometry(r * 0.44, r * 0.44, r * 0.14, 24), mFlange);
+    bonFlg.position.set(r * 1.06, 0, 0);
+    bonFlg.rotation.z = -Math.PI / 2;
+    const stem = new T.Mesh(new T.CylinderGeometry(r * 0.08, r * 0.08, r * 0.58, 12), mBolt);
+    stem.position.set(r * 1.38, 0, 0);
+    stem.rotation.z = -Math.PI / 2;
+    const wheel = new T.Mesh(new T.TorusGeometry(r * 0.55, Math.max(0.006, r * 0.08), 12, 28), mBranch);
+    wheel.position.set(r * 1.66, 0, 0);
     wheel.rotation.y = Math.PI / 2;
-    grp.add(bonnet, wheel);
+    grp.add(bonnet, bonFlg, stem, wheel);
     parent.add(grp);
   }
 

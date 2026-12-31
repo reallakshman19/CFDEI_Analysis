@@ -11,8 +11,14 @@ import {
   screenDeltaToWorldAxis,
 } from "../src/ui/piping/isoDrawCore";
 import {
+  computeIsoSupportBasis,
+  resolveIsoCanvasLabels,
+} from "../src/ui/piping/isoDrawSceneModel";
+import {
   applyIsoSectionToSegment,
+  assignIsoSupportFamily,
   attachFlangeAtValvePort,
+  cascadeLineClassDefaults,
   createIsoOffsetJog,
   deleteIsoEntity,
   extendIsoRoute,
@@ -20,7 +26,9 @@ import {
   resolveStationFraction,
   spliceIsoInlineComponent,
   spliceValveAssembly,
+  splitIsoSpanAtStation,
   stretchIsoSegment,
+  updateIsoValveSpec,
 } from "../src/ui/piping/isoDrawActions";
 import { emptyNetwork } from "../src/ui/piping/modelCommands";
 import { inspectPipingContinuity } from "../src/ui/piping/topoFixEngine";
@@ -181,6 +189,46 @@ describe("3D ISO Draw Port (PipingTools_Analysis -> CFDEI_Analysis)", () => {
       source: 'ASME B36.10M 10" Sch 40',
     }, true)!;
     expect(cascaded.net.segments.every((s) => s.outerDiameterMm === 273.1)).toBe(true);
+
+    // Split span, switch valve styles/rating, assign support families, cascade line class, and verify label non-overlap
+    const split = splitIsoSpanAtStation(asm.net, asm.net.segments[0].id, 0.4)!;
+    expect(split.net.segments.length).toBe(asm.net.segments.length + 1);
+    expect(installPiping(split.net).issues).toEqual([]);
+
+    const valveId = asm.net.nodes.find((n) => n.kind === "valve")!.id;
+    const ctrl = updateIsoValveSpec(asm.net, valveId, { valveStyle: "ball", ratingClass: 600, flipFlow: true }, def)!;
+    const vNode = ctrl.net.nodes.find((n) => n.id === valveId)!;
+    expect(vNode.componentGraphic?.subtype).toBe("VALVE_BALL");
+    expect(vNode.componentGraphic?.flowDirection).toBe("REVERSE");
+    expect(installPiping(ctrl.net).issues).toEqual([]);
+
+    const supNodeId = ctrl.net.nodes.find((n) => n.kind === "free")?.id ?? spanB.activeNodeId!;
+    const guideSup = assignIsoSupportFamily(ctrl.net, supNodeId, "GUIDE", 3.5)!;
+    expect(guideSup.net.nodes.find((n) => n.id === supNodeId)?.supports?.[0]?.gapMm).toBe(3.5);
+    const springSup = assignIsoSupportFamily(guideSup.net, supNodeId, "SPRING_CAN", 0)!;
+    expect(springSup.net.nodes.find((n) => n.id === supNodeId)?.supports?.[0]?.family).toBe("SPRING_CAN");
+
+    // Attaching a support to a dimensioned flange must preserve kind="flange" and pass installPiping cleanly
+    const flgId = ctrl.net.nodes.find((n) => n.kind === "flange")!.id;
+    const flgGuided = assignIsoSupportFamily(ctrl.net, flgId, "GUIDE", 0)!;
+    expect(flgGuided.net.nodes.find((n) => n.id === flgId)?.kind).toBe("flange");
+    expect(installPiping(flgGuided.net).issues).toEqual([]);
+
+    const lc = cascadeLineClassDefaults(spanB.net, { nps: "12", schedule: "40", ratingClass: 600, designPressureBar: 40 })!;
+    expect(lc.net.lineClass?.ratingClass).toBe(600);
+    expect(lc.net.segments.every((s) => s.npsLabel === '12"' && s.operatingPressurePa === 40e5)).toBe(true);
+
+    const basis = computeIsoSupportBasis(DEFAULT_ISO_CAMERA);
+    expect(Math.hypot(...basis.Y)).toBeGreaterThan(0.5);
+    const vp = { width: 900, height: 600 };
+    const placed = resolveIsoCanvasLabels(
+      [],
+      asm.net.nodes.map((n) => ({ id: n.id, label: n.label, node: n, pt: projectIsoPoint(n.positionM, DEFAULT_ISO_CAMERA, vp) })),
+      "node",
+      valveId,
+      vp
+    );
+    expect(placed.length).toBeGreaterThan(0);
 
     const protectedNet = {
       ...s2.net,

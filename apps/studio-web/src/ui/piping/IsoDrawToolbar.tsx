@@ -10,7 +10,8 @@ import {
   type IsoViewPreset,
 } from "./isoDrawCore";
 import type { InlineStationPreset } from "./isoDrawFittingOps";
-import type { IsoPlacementTool } from "./IsoSpecDrawer";
+import type { IsoSupportFamily } from "./isoDrawOpsExtra";
+import type { IsoPlacementTool } from "./IsoPropertyWaterfall";
 
 export type IsoCanvasMode = "select" | "extend" | "support";
 
@@ -34,6 +35,10 @@ interface Props {
   canUndo: boolean;
   canRedo: boolean;
   notice: string | null;
+  leftOpen: boolean;
+  rightOpen: boolean;
+  onToggleLeft: () => void;
+  onToggleRight: () => void;
   onSelectMode: (m: IsoCanvasMode) => void;
   onSelectFittingTool: (t: IsoPlacementTool) => void;
   onSelectPreset: (p: IsoViewPreset) => void;
@@ -52,8 +57,7 @@ interface Props {
     opts?: { withFlanges?: boolean; minorNps?: string }
   ) => void;
   onMateFlangeAtValve: (valveId: string, side: "auto" | "upstream" | "downstream") => void;
-  onSetSupportKind: (nodeId: string, kind: "free" | "anchor" | "guide") => void;
-  onPromoteNode: (nodeId: string, kind: "elbow" | "tee") => void;
+  onAssignSupport: (nodeId: string, family: IsoSupportFamily, gapMm?: number) => void;
   onDeleteSelected: () => void;
   onUndo: () => void;
   onRedo: () => void;
@@ -64,7 +68,7 @@ const FITTING_BUTTONS: ReadonlyArray<{ id: IsoPlacementTool; label: string }> = 
   { id: "PIPE", label: "Pipe" },
   { id: "ELBOW", label: "Elbow" },
   { id: "TEE", label: "Tee" },
-  { id: "REDUCER", label: "Reducer" },
+  { id: "REDUCER", label: "Red" },
   { id: "VALVE", label: "Valve" },
   { id: "FLANGE", label: "Flange" },
 ];
@@ -73,13 +77,15 @@ export function IsoDrawToolbar(p: Props) {
   return (
     <section className="iso-strip" data-iso-strip>
       <div className="iso-strip-row" role="toolbar" aria-label="3D Iso Draw toolbar">
-        <div className="iso-tool-group" role="group" aria-label="Mode">
-          <span className="iso-tool-group-label">Mode</span>
+        <div className="iso-tool-group">
+          <button type="button" className="seg-btn" aria-pressed={p.leftOpen} onClick={p.onToggleLeft} title="Toggle Left Property Explorer" aria-label="Toggle Left Property Explorer">
+            ◧
+          </button>
           <button type="button" className="seg-btn" aria-pressed={p.canvasMode === "select"} onClick={() => p.onSelectMode("select")}>
             Select
           </button>
           <button type="button" className="seg-btn" aria-pressed={p.canvasMode === "extend"} disabled={!p.editAllowed} onClick={() => p.onSelectMode("extend")}>
-            Extend route
+            Extend
           </button>
           <button type="button" className="seg-btn" aria-pressed={p.canvasMode === "support"} disabled={!p.editAllowed} onClick={() => p.onSelectMode("support")}>
             Support
@@ -87,7 +93,6 @@ export function IsoDrawToolbar(p: Props) {
         </div>
 
         <div className="iso-tool-group" role="group" aria-label="Fittings">
-          <span className="iso-tool-group-label">Fittings</span>
           {FITTING_BUTTONS.map((btn) => (
             <button
               key={btn.id}
@@ -103,35 +108,35 @@ export function IsoDrawToolbar(p: Props) {
           ))}
         </div>
 
-        <div className="iso-tool-group" role="group" aria-label="View">
-          {(["iso-ne", "plan", "front", "side"] as IsoViewPreset[]).map((preset) => (
-            <button key={preset} type="button" className="seg-btn" aria-pressed={p.viewPreset === preset} onClick={() => p.onSelectPreset(preset)}>
-              {ISO_VIEW_PRESETS[preset].label}
-            </button>
-          ))}
+        <div className="iso-tool-group" role="group" aria-label="View & Edit">
+          <select
+            className="iso-view-select"
+            aria-label="Camera projection"
+            value={p.viewPreset}
+            onChange={(e) => p.onSelectPreset(e.target.value as IsoViewPreset)}
+          >
+            {(Object.keys(ISO_VIEW_PRESETS) as IsoViewPreset[]).map((k) => (
+              <option key={k} value={k}>{ISO_VIEW_PRESETS[k].label}</option>
+            ))}
+          </select>
           <button type="button" className="seg-btn" onClick={p.onFitView}>Fit</button>
           <button type="button" className="seg-btn" aria-pressed={p.gridVisible} onClick={p.onToggleGrid}>Grid</button>
           <button type="button" className="seg-btn" aria-pressed={p.autoElbow} onClick={p.onToggleAutoElbow}>
-            {p.autoElbow ? `Auto ${p.elbowRatioD}D` : "Miter"}
+            {p.autoElbow ? `${p.elbowRatioD}D` : "Miter"}
           </button>
-          {p.autoElbow && (
-            <button type="button" className="seg-btn" onClick={p.onToggleElbowRatio} title="Toggle 1.5D vs 1.0D">
-              {p.elbowRatioD}D
-            </button>
-          )}
           <button type="button" className="seg-btn" onClick={p.onCycleStepM} title="Drag grid step">
             {p.stepM}m
           </button>
-        </div>
-
-        <div className="iso-tool-group" role="group" aria-label="Edit">
-          <button type="button" className="seg-btn" onClick={p.onUndo} disabled={!p.canUndo}>Undo</button>
-          <button type="button" className="seg-btn" onClick={p.onRedo} disabled={!p.canRedo}>Redo</button>
+          <button type="button" className="seg-btn" onClick={p.onUndo} disabled={!p.canUndo}>↶</button>
+          <button type="button" className="seg-btn" onClick={p.onRedo} disabled={!p.canRedo}>↷</button>
           <button type="button" className="seg-btn iso-danger-btn" disabled={!p.editAllowed || !p.selection} onClick={p.onDeleteSelected}>
-            Delete
+            Del
           </button>
           <button type="button" className="seg-btn iso-accent-btn" onClick={p.onSwitchTo3dSolid}>
             3D Solid
+          </button>
+          <button type="button" className="seg-btn" aria-pressed={p.rightOpen} onClick={p.onToggleRight} title="Toggle Right Waterfall Inspector" aria-label="Toggle Right Waterfall Inspector">
+            ◨
           </button>
         </div>
       </div>
@@ -155,28 +160,21 @@ export function IsoBottomHudBar(p: Props) {
         {p.canvasMode === "support" && p.activeNode ? (
           <div className="iso-hud-row">
             <div className="iso-range-inputs">
-              <strong className="iso-route-origin">Support @ {p.activeNode.label} ({p.activeNode.kind})</strong>
-              <button type="button" className="iso-mini-btn" disabled={!p.editAllowed} onClick={() => p.onSetSupportKind(p.activeNode!.id, "anchor")}>
-                Anchor (6 DOF)
-              </button>
-              <button type="button" className="iso-mini-btn" disabled={!p.editAllowed} onClick={() => p.onSetSupportKind(p.activeNode!.id, "guide")}>
-                Lateral Guide
-              </button>
-              <button type="button" className="iso-mini-btn" disabled={!p.editAllowed} onClick={() => p.onSetSupportKind(p.activeNode!.id, "free")}>
-                Clear Restraint
-              </button>
+              <strong className="iso-route-origin">Support @ {p.activeNode.label}</strong>
+              <button type="button" className="iso-mini-btn" disabled={!p.editAllowed} onClick={() => p.onAssignSupport(p.activeNode!.id, "ANCHOR")}>Anchor</button>
+              <button type="button" className="iso-mini-btn" disabled={!p.editAllowed} onClick={() => p.onAssignSupport(p.activeNode!.id, "GUIDE")}>Guide</button>
+              <button type="button" className="iso-mini-btn" disabled={!p.editAllowed} onClick={() => p.onAssignSupport(p.activeNode!.id, "REST")}>Rest</button>
+              <button type="button" className="iso-mini-btn" disabled={!p.editAllowed} onClick={() => p.onAssignSupport(p.activeNode!.id, "LINE_STOP")}>Line Stop</button>
+              <button type="button" className="iso-mini-btn" disabled={!p.editAllowed} onClick={() => p.onAssignSupport(p.activeNode!.id, "SPRING_CAN")}>Spring</button>
+              <button type="button" className="iso-mini-btn" disabled={!p.editAllowed} onClick={() => p.onAssignSupport(p.activeNode!.id, "FREE")}>Free</button>
             </div>
           </div>
         ) : isValveNode && p.activeTool === "FLANGE" ? (
           <div className="iso-hud-row">
             <div className="iso-range-inputs">
               <strong className="iso-route-origin">Valve {p.activeNode!.label} · Class {p.ratingClass}# Flange</strong>
-              <button type="button" className="iso-apply-btn" disabled={!p.editAllowed} onClick={() => p.onMateFlangeAtValve(p.activeNode!.id, "upstream")}>
-                + Inlet Flange
-              </button>
-              <button type="button" className="iso-apply-btn" disabled={!p.editAllowed} onClick={() => p.onMateFlangeAtValve(p.activeNode!.id, "downstream")}>
-                + Outlet Flange
-              </button>
+              <button type="button" className="iso-apply-btn" disabled={!p.editAllowed} onClick={() => p.onMateFlangeAtValve(p.activeNode!.id, "upstream")}>+ Inlet Flange</button>
+              <button type="button" className="iso-apply-btn" disabled={!p.editAllowed} onClick={() => p.onMateFlangeAtValve(p.activeNode!.id, "downstream")}>+ Outlet Flange</button>
             </div>
           </div>
         ) : p.selectedSeg && isInlineTool ? (
@@ -186,34 +184,21 @@ export function IsoBottomHudBar(p: Props) {
                 Place {p.activeTool} on {p.selectedSeg.label} ({p.selectedSegLenM?.toFixed(2)}m)
               </strong>
               {(["start", "centre", "end"] as InlineStationPreset[]).map((st) => (
-                <button
-                  key={st}
-                  type="button"
-                  className={`iso-ax-btn ${station === st ? "active" : ""}`}
-                  onClick={() => setStation(st)}
-                >
+                <button key={st} type="button" className={`iso-ax-btn ${station === st ? "active" : ""}`} onClick={() => setStation(st)}>
                   {st === "start" ? "Start" : st === "centre" ? "Centre" : "End"}
                 </button>
               ))}
               {p.activeTool === "VALVE" && (
                 <>
-                  <button type="button" className="iso-apply-btn" disabled={!p.editAllowed} onClick={() => p.onPlaceOnSegment("valve", station)}>
-                    Place Valve
-                  </button>
-                  <button type="button" className="iso-mini-btn" disabled={!p.editAllowed} onClick={() => p.onPlaceOnSegment("valve", station, { withFlanges: true })}>
-                    + Flanged Assembly
-                  </button>
+                  <button type="button" className="iso-apply-btn" disabled={!p.editAllowed} onClick={() => p.onPlaceOnSegment("valve", station)}>Place Valve</button>
+                  <button type="button" className="iso-mini-btn" disabled={!p.editAllowed} onClick={() => p.onPlaceOnSegment("valve", station, { withFlanges: true })}>+ Flanged Assembly</button>
                 </>
               )}
               {p.activeTool === "FLANGE" && (
-                <button type="button" className="iso-apply-btn" disabled={!p.editAllowed} onClick={() => p.onPlaceOnSegment("flange", station)}>
-                  Place Flange Pair
-                </button>
+                <button type="button" className="iso-apply-btn" disabled={!p.editAllowed} onClick={() => p.onPlaceOnSegment("flange", station)}>Place Flange Pair</button>
               )}
               {p.activeTool === "REDUCER" && (
-                <button type="button" className="iso-apply-btn" disabled={!p.editAllowed} onClick={() => p.onPlaceOnSegment("reducer", station, { minorNps: "6" })}>
-                  Place Reducer (6")
-                </button>
+                <button type="button" className="iso-apply-btn" disabled={!p.editAllowed} onClick={() => p.onPlaceOnSegment("reducer", station, { minorNps: "6" })}>Place Reducer (6")</button>
               )}
             </div>
           </div>
@@ -223,21 +208,11 @@ export function IsoBottomHudBar(p: Props) {
               <strong className="iso-route-origin">
                 {p.selectedSeg.label} · {p.selectedSegLenM?.toFixed(3)} m ({p.selectedSeg.npsLabel} Sch {p.selectedSeg.schedule})
               </strong>
-              <button type="button" className="iso-mini-btn" disabled={!p.editAllowed} onClick={() => p.onPlaceOnSegment("valve", "centre")}>
-                + Valve
-              </button>
-              <button type="button" className="iso-mini-btn" disabled={!p.editAllowed} onClick={() => p.onPlaceOnSegment("valve", "centre", { withFlanges: true })}>
-                + Flanged Valve
-              </button>
-              <button type="button" className="iso-mini-btn" disabled={!p.editAllowed} onClick={() => p.onPlaceOnSegment("flange", "centre")}>
-                + Flange
-              </button>
-              <button type="button" className="iso-mini-btn" disabled={!p.editAllowed} onClick={() => p.onPlaceOnSegment("reducer", "centre", { minorNps: "6" })}>
-                + Reducer
-              </button>
-              <button type="button" className="iso-mini-btn" onClick={() => p.onSelectMode("extend")}>
-                Extend route
-              </button>
+              <button type="button" className="iso-mini-btn" disabled={!p.editAllowed} onClick={() => p.onPlaceOnSegment("valve", "centre")}>+ Valve</button>
+              <button type="button" className="iso-mini-btn" disabled={!p.editAllowed} onClick={() => p.onPlaceOnSegment("valve", "centre", { withFlanges: true })}>+ Flanged Valve</button>
+              <button type="button" className="iso-mini-btn" disabled={!p.editAllowed} onClick={() => p.onPlaceOnSegment("flange", "centre")}>+ Flange</button>
+              <button type="button" className="iso-mini-btn" disabled={!p.editAllowed} onClick={() => p.onPlaceOnSegment("reducer", "centre", { minorNps: "6" })}>+ Reducer</button>
+              <button type="button" className="iso-mini-btn" onClick={() => p.onSelectMode("extend")}>Extend</button>
             </div>
           </div>
         ) : (
@@ -268,9 +243,7 @@ export function IsoBottomHudBar(p: Props) {
                     <option value="m">m</option>
                     <option value="mm">mm</option>
                   </select>
-                  <button type="submit" className="iso-apply-btn" disabled={!p.editAllowed} data-iso-add-btn>
-                    + Add Pipe
-                  </button>
+                  <button type="submit" className="iso-apply-btn" disabled={!p.editAllowed} data-iso-add-btn>+ Add Pipe</button>
                   <div className="iso-axis-pills">
                     {[1, 2, 3, 5].map((mVal) => (
                       <button key={mVal} type="button" className="iso-mini-btn" disabled={!p.editAllowed} onClick={() => p.onAddAxisLeg(mVal, "free")}>
@@ -299,9 +272,7 @@ export function IsoBottomHudBar(p: Props) {
                     <option value="m">m</option>
                     <option value="mm">mm</option>
                   </select>
-                  <button type="submit" className="iso-apply-btn" disabled={!p.editAllowed} data-iso-xyz-btn>
-                    Route XYZ
-                  </button>
+                  <button type="submit" className="iso-apply-btn" disabled={!p.editAllowed} data-iso-xyz-btn>Route XYZ</button>
                 </form>
               )}
             </div>
@@ -311,7 +282,7 @@ export function IsoBottomHudBar(p: Props) {
 
       {p.notice && (
         <div className="iso-hud-notices">
-          <div className={`iso-banner ${/short|block|different|error|already/i.test(p.notice) ? "is-err" : "is-info"}`}>{p.notice}</div>
+          <div className={`iso-banner ${/short|wrong|different|error|already|unable/i.test(p.notice) ? "is-err" : "is-info"}`}>{p.notice}</div>
         </div>
       )}
     </section>

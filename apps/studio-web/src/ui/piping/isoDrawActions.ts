@@ -16,6 +16,7 @@ import {
 
 export * from "./isoDrawTypes";
 export * from "./isoDrawFittingOps";
+export * from "./isoDrawOpsExtra";
 
 function applyAutoFittingAtOrigin(
   net: PipingNetworkSpec,
