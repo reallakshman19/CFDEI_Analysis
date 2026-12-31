@@ -76,9 +76,9 @@ export function buildComplianceMatrix(input: CalculationDossierInput): DossierCo
   rows.push({
     module: "Material Qualification",
     standard: "ASME Sec. II Part D",
-    governingMetric: `${evalMat.grade.specName} @ ${fmtTemp(input.designTempC, u, 0)}`,
-    limitText: `${fmtTemp(evalMat.grade.minDesignTempC, u, 0)} .. ${fmtTemp(evalMat.grade.maxCodeTempC, u, 0)}`,
-    status: evalMat.tempWarning ? "REVIEW" : "PASS",
+    governingMetric: input.pipeStressResult?.referenceCase?"NOT EVALUATED: original cold mechanical source":`${evalMat.grade.specName} @ ${fmtTemp(input.designTempC, u, 0)}`,
+    limitText: input.pipeStressResult?.referenceCase?"Not evaluated":`${fmtTemp(evalMat.grade.minDesignTempC, u, 0)} .. ${fmtTemp(evalMat.grade.maxCodeTempC, u, 0)}`,
+    status: input.pipeStressResult?.referenceCase?"NOT_RUN":evalMat.tempWarning ? "REVIEW" : "PASS",
   });
 
   if (input.pipingReport) {
@@ -96,13 +96,14 @@ export function buildComplianceMatrix(input: CalculationDossierInput): DossierCo
 
   if (input.pipeStressResult) {
     const ps = input.pipeStressResult;
-    const peakPct = Math.max(ps.maxSusRatio, ps.maxExpRatio, ps.maxOccRatio) * 100;
+    const evaluated=!ps.referenceCase&&ps.maxSusRatio!==null&&ps.maxExpRatio!==null&&ps.maxOccRatio!==null;
+    const peakPct = evaluated?Math.max(ps.maxSusRatio!,ps.maxExpRatio!,ps.maxOccRatio!) * 100:0;
     rows.push({
       module: "3D Nonlinear Pipe Stress",
       standard: "ASME B31.3 / B31J",
-      governingMetric: `Peak Util = ${peakPct.toFixed(1)}% (Lifted Shoes: ${ps.liftedSupportCountOpe})`,
+      governingMetric: !evaluated?"NOT EVALUATED: mechanical reference only; no code utilization":ps.susConverged && ps.opeConverged && ps.occConverged ? `Candidate peak util = ${peakPct.toFixed(1)}% (Lifted Shoes: ${ps.liftedSupportCountOpe}); not qualified` : "HOLD: unconverged; no accepted utilization",
       limitText: "SUS / EXP / OCC ≤ 100%",
-      status: ps.passesB313 ? "PASS" : "FAIL",
+      status: evaluated&&ps.susConverged && ps.opeConverged && ps.occConverged ? "REVIEW" : "NOT_RUN",
     });
   } else {
     rows.push({ module: "3D Nonlinear Pipe Stress", standard: "ASME B31.3 / B31J", governingMetric: "Not Evaluated", limitText: "≤ 100%", status: "NOT_RUN" });
@@ -156,7 +157,7 @@ export function buildSignOffCalculationDossierHtml(input: CalculationDossierInpu
   const compliance = buildComplianceMatrix(input);
   const links = input.doc.engineering?.couplingLinks ?? [];
   const overallFail = compliance.some((r) => r.status === "FAIL");
-  const overallReview = !overallFail && compliance.some((r) => r.status === "REVIEW");
+  const overallReview = !overallFail && (Boolean(input.pipeStressResult?.referenceCase)||compliance.some((r) => r.status === "REVIEW"));
   const overallBadge = overallFail ? "ACTION REQUIRED (FAIL)" : overallReview ? "ENGINEERING REVIEW" : "COMPLIANT (PASS)";
   const overallCls = overallFail ? "status-fail" : overallReview ? "status-review" : "status-pass";
 
@@ -177,7 +178,8 @@ export function buildSignOffCalculationDossierHtml(input: CalculationDossierInpu
           .join("")
       : `<tr><td colspan="4" class="muted">No cross-physics coupling handoffs recorded in this document yet.</td></tr>`;
 
-  const pipeStressHtml = input.pipeStressResult
+  const referenceStress=input.pipeStressResult?.referenceCase;
+  const pipeStressHtml = referenceStress?`<h2>4. Named Mechanical Reference (NOT A B31.3 CODE CHECK)</h2><p>Case: ${esc(referenceStress.id)} · ${referenceStress.formula}. Pressure, thermal, expansion, occasional and code allowable not evaluated. Maximum reference displacement ${fmtLengthSmall(input.pipeStressResult!.maxOpeDispMm*0.001,u,2)}.</p><table><tr><th>Member</th><th>Mechanical reference stress</th></tr>${input.pipeStressResult!.elementStresses.map(e=>`<tr><td>${esc(e.elementId)}</td><td>${fmtStress(e.susStressMpa*1e6,u,1)}</td></tr>`).join("")}</table>`:input.pipeStressResult
     ? `<h2>4. Nonlinear 3D ASME B31.3 Pipe Stress &amp; Support Audit</h2>
        <p>DOFs: <strong class="mono">${input.pipeStressResult.dofCount}</strong> · Max Operating Disp: <strong class="mono">${fmtLengthSmall(input.pipeStressResult.maxOpeDispMm * 0.001, u, 2)}</strong> · Lifted Supports (OPE): <strong class="mono">${input.pipeStressResult.liftedSupportCountOpe}</strong> · Cold f₁: <strong class="mono">${input.pipeStressResult.coldModesHz[0]?.toFixed(2) ?? "—"} Hz</strong> → Hot f₁: <strong class="mono">${input.pipeStressResult.hotOperatingModesHz[0]?.toFixed(2) ?? "—"} Hz</strong></p>
        <table>
@@ -186,9 +188,9 @@ export function buildSignOffCalculationDossierHtml(input: CalculationDossierInpu
            .map(
              (e) =>
                `<tr><td class="mono">${esc(e.elementId)}</td><td>${esc(e.fittingKind)}</td><td class="mono">${e.sifIi.toFixed(2)}/${e.sifIo.toFixed(2)}</td>` +
-               `<td class="mono">${fmtStress(e.susStressMpa * 1e6, u, 1)}</td><td class="mono ${e.susRatio > 1 ? "status-fail" : ""}">${(e.susRatio * 100).toFixed(1)}%</td>` +
-               `<td class="mono">${fmtStress(e.expStressMpa * 1e6, u, 1)}</td><td class="mono ${e.expRatio > 1 ? "status-fail" : ""}">${(e.expRatio * 100).toFixed(1)}%</td>` +
-               `<td class="mono ${e.occRatio > 1 ? "status-fail" : ""}">${(e.occRatio * 100).toFixed(1)}%</td></tr>`
+               `<td class="mono">${fmtStress(e.susStressMpa * 1e6, u, 1)}</td><td class="mono ${(e.susRatio??0) > 1 ? "status-fail" : ""}">${e.susRatio===null?"Not evaluated":(e.susRatio * 100).toFixed(1)+"%"}</td>` +
+               `<td class="mono">${e.expStressMpa===null?"Not evaluated":fmtStress(e.expStressMpa * 1e6, u, 1)}</td><td class="mono ${(e.expRatio??0) > 1 ? "status-fail" : ""}">${e.expRatio===null?"Not evaluated":(e.expRatio * 100).toFixed(1)+"%"}</td>` +
+               `<td class="mono ${(e.occRatio??0) > 1 ? "status-fail" : ""}">${e.occRatio===null?"Not evaluated":(e.occRatio * 100).toFixed(1)+"%"}</td></tr>`
            )
            .join("")}
        </table>`
@@ -261,7 +263,7 @@ export function buildSignOffCalculationDossierHtml(input: CalculationDossierInpu
 
   ${screenshotHtml}
 
-  <h2>2. ASME Section II Part D Material Properties (${esc(evalHot.grade.specName)})</h2>
+  ${referenceStress?`<h2>2. Original cold mechanical material authority</h2><p>Code material qualification, expansion coefficient and stress allowables not evaluated in this named reference. No material grade substitution.</p>`:`  <h2>2. ASME Section II Part D Material Properties (${esc(evalHot.grade.specName)})</h2>
   <table>
     <tr><th>Condition</th><th>Temp</th><th>Elastic Modulus E(T)</th><th>Mean α(T)</th><th>Yield S_y(T)</th><th>Tensile S_u(T)</th><th>B31.3 Allow S</th><th>VIII-2 Allow S_m</th></tr>
     <tr>
@@ -287,6 +289,7 @@ export function buildSignOffCalculationDossierHtml(input: CalculationDossierInpu
   </table>
   ${evalHot.tempWarning ? `<div class="warn-box"><strong>Code Limit Notice:</strong> ${esc(evalHot.tempWarning)}</div>` : ""}
 
+`}
   <h2>3. Closed-Loop Multi-Physics Coupling Audit Trail</h2>
   <table>
     <tr><th>Timestamp (UTC)</th><th>Source Study</th><th>Target Module</th><th>Transferred Boundary / Load Summary</th></tr>

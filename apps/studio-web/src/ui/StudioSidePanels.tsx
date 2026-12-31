@@ -8,7 +8,7 @@ import {
   type MaterialSpec,
   type ModalResultPayload,
   type PipeScheduleInfo,
-  type PipingNetworkSpec,
+  type PipingNetworkSpec, type PipeStressReviewInput,type PriorColdMechanicalProjection,type PriorColdScheduleReceipt,
   type PipingNodeSpec,
   type PipingScreeningReport,
   type PipingSegmentSpec,
@@ -60,7 +60,8 @@ export interface StudioLeftSidebarProps {
   onTriggerEitImport?: () => void;
   onTriggerUxmlImport?: () => void;
   onTriggerJsonNetImport: () => void;
-  onPushPipingToStress: () => void;
+  onPushPipingToStress: (review: PipeStressReviewInput) => void;
+  onPushPriorPipingToStress:(p:PriorColdMechanicalProjection,s:PriorColdScheduleReceipt)=>void;
   onFitViewport: () => void;
 }
 
@@ -84,7 +85,7 @@ export function StudioLeftSidebar(p: StudioLeftSidebarProps) {
           onTriggerEitImport={p.onTriggerEitImport}
           onTriggerUxmlImport={p.onTriggerUxmlImport}
           onTriggerJsonImport={p.onTriggerJsonNetImport}
-          onPushToPipeStress={p.onPushPipingToStress}
+          onPushToPipeStress={p.onPushPipingToStress} onPushPriorToPipeStress={p.onPushPriorPipingToStress}
         />
       </Suspense>
     );

@@ -22,7 +22,12 @@ export async function parsePipingImportFile(
     if (!pipingEngine?.parseUxml) {
       throw new Error("UXML parser not initialized.");
     }
-    const result = pipingEngine.parseUxml(await file.text(), file.name);
+    const bytes=await file.arrayBuffer();
+    const result = pipingEngine.parseUxml(new TextDecoder().decode(bytes), file.name);
+    if(result.network.structuralSource && globalThis.crypto?.subtle){
+      const digest=await crypto.subtle.digest("SHA-256",bytes);
+      result.network.structuralSource.originalSha256=Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,"0")).join("");
+    }
     return {
       kind: "uxml",
       result,

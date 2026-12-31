@@ -194,7 +194,7 @@ export function extractUxmlComponentGraphic(
 function mapUxmlAxisToThree(rawDir: string, storedUp: string): { axis?: string; sign?: string } {
   const s = rawDir.trim().toUpperCase();
   if (!s || s === "LATERAL" || s === "AXIAL" || s === "GLOBAL") return {};
-  const m = s.match(/^([+-]?)\s*([XYZ])$/);
+  const m = s.replace(/^([XYZ])([+-])$/, "$2$1").match(/^([+-]?)\s*([XYZ])$/);
   if (!m) return {};
   const inSign = m[1] || "";
   const ax = m[2];
@@ -210,7 +210,8 @@ function mapSingleUxmlRestraint(id: string, r: RawRecord, fallbackKind: string, 
   const rawKind = strVal(r.kind || fallbackKind || "GUIDE").toUpperCase();
   const dirStr = strVal(r.direction).toUpperCase();
   const isAxisRestraint = rawKind.includes("SINGLE") || rawKind.includes("AXIS");
-  const mappedDir = isAxisRestraint || (/^[+-][XYZ]$/.test(dirStr)) ? mapUxmlAxisToThree(dirStr, storedUp) : {};
+  const globalAxis = strVal(r.frame || "GLOBAL").toUpperCase() === "GLOBAL" && /^(?:[+-]?[XYZ]|[XYZ][+-])$/.test(dirStr);
+  const mappedDir = isAxisRestraint || globalAxis ? mapUxmlAxisToThree(dirStr, storedUp) : {};
   const rawGap = r.gap ?? (attrs ? attrs.SUPPORT_GAP_MM ?? attrs.SUPPORT_GAP ?? attrs.GAP_MM ?? attrs.GAP : undefined);
   const gapNum = numOrNull(rawGap);
   const springRate = numOrNull(r.springRateNPerMm) ?? (attrs ? numOrNull(attrs.SPRING_RATE) : null);
@@ -219,7 +220,8 @@ function mapSingleUxmlRestraint(id: string, r: RawRecord, fallbackKind: string, 
     family: rawKind,
     axis: mappedDir.axis,
     sign: mappedDir.sign,
-    gapMm: gapNum !== null && gapNum > 0 ? gapNum : undefined,
+    gapMm: gapNum !== null && gapNum >= 0 ? gapNum : undefined,
+    sourceAttrs: { ...r },
     springResolved: springRate !== null && springRate > 0 ? true : undefined,
   };
 }

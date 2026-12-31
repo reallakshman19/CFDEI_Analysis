@@ -168,7 +168,7 @@ export function buildPipeStressFromEiNetwork(
     if (sn === undefined || en === undefined || sn === en) continue;
     const fittingKind = mapWeldToFitting(network.nodes[sn], network.nodes[en]);
     elements.push({
-      id: seg.label.replace(/\s+/g, "_").slice(0, 20),
+      id: seg.id,
       startNode: sn,
       endNode: en,
       outerDiameterMm: seg.outerDiameterMm,

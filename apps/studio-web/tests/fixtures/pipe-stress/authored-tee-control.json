@@ -1,0 +1,236 @@
+{
+  "id": "T-CONTROL",
+  "name": "fabricated exact tee",
+  "nodes": [
+    {
+      "id": "C",
+      "label": "C",
+      "kind": "tee",
+      "positionM": [
+        0,
+        0,
+        0
+      ],
+      "sourceAnchorIds": [
+        "T:CP"
+      ]
+    },
+    {
+      "id": "A",
+      "label": "A",
+      "kind": "anchor",
+      "positionM": [
+        -1,
+        0,
+        0
+      ],
+      "sourceAnchorIds": [
+        "T:EP1"
+      ],
+      "supports": [
+        {
+          "id": "anchor-A",
+          "family": "ANCHOR"
+        }
+      ]
+    },
+    {
+      "id": "B",
+      "label": "B",
+      "kind": "free",
+      "positionM": [
+        1,
+        0,
+        0
+      ],
+      "sourceAnchorIds": [
+        "T:EP2"
+      ]
+    },
+    {
+      "id": "D",
+      "label": "D",
+      "kind": "free",
+      "positionM": [
+        0,
+        1,
+        0
+      ],
+      "sourceAnchorIds": [
+        "T:BP"
+      ]
+    }
+  ],
+  "segments": [
+    {
+      "id": "L0",
+      "label": "L0",
+      "startNodeId": "C",
+      "endNodeId": "A",
+      "sourceBinding": {
+        "componentId": "T",
+        "segmentId": "T:EP1",
+        "startAnchorId": "T:CP",
+        "endAnchorId": "T:EP1"
+      },
+      "componentClass": "TEE",
+      "npsLabel": "8",
+      "schedule": "40",
+      "outerDiameterMm": 219.1,
+      "wallThicknessMm": 8.18,
+      "fluidPhase": "gas",
+      "fluidDensityKgM3": 0,
+      "fluidVelocityMs": 0,
+      "speedOfSoundMs": 420,
+      "operatingPressurePa": 0,
+      "supportClass": "medium"
+    },
+    {
+      "id": "L1",
+      "label": "L1",
+      "startNodeId": "C",
+      "endNodeId": "B",
+      "sourceBinding": {
+        "componentId": "T",
+        "segmentId": "T:EP2",
+        "startAnchorId": "T:CP",
+        "endAnchorId": "T:EP2"
+      },
+      "componentClass": "TEE",
+      "npsLabel": "8",
+      "schedule": "40",
+      "outerDiameterMm": 219.1,
+      "wallThicknessMm": 8.18,
+      "fluidPhase": "gas",
+      "fluidDensityKgM3": 0,
+      "fluidVelocityMs": 0,
+      "speedOfSoundMs": 420,
+      "operatingPressurePa": 0,
+      "supportClass": "medium"
+    },
+    {
+      "id": "L2",
+      "label": "L2",
+      "startNodeId": "C",
+      "endNodeId": "D",
+      "sourceBinding": {
+        "componentId": "T",
+        "segmentId": "T:BP",
+        "startAnchorId": "T:CP",
+        "endAnchorId": "T:BP"
+      },
+      "componentClass": "TEE",
+      "npsLabel": "8",
+      "schedule": "40",
+      "outerDiameterMm": 219.1,
+      "wallThicknessMm": 8.18,
+      "fluidPhase": "gas",
+      "fluidDensityKgM3": 0,
+      "fluidVelocityMs": 0,
+      "speedOfSoundMs": 420,
+      "operatingPressurePa": 0,
+      "supportClass": "medium"
+    }
+  ],
+  "structuralSource": {
+    "version": "uxml-structural-source/1",
+    "units": {
+      "coordinates": "MM"
+    },
+    "axes": {
+      "version": "1",
+      "storedUp": "+Y",
+      "storedUnit": "mm"
+    },
+    "components": [
+      {
+        "id": "T",
+        "type": "TEE",
+        "anchorIds": [
+          "T:CP",
+          "T:EP1",
+          "T:EP2",
+          "T:BP"
+        ],
+        "derived": {
+          "engineeringGeometry": {
+            "odMm": 219.1,
+            "wallThicknessMm": 8.18,
+            "branchOdMm": 114.3,
+            "branchWallThicknessMm": 6.02
+          }
+        }
+      }
+    ],
+    "anchors": [
+      {
+        "id": "T:CP",
+        "componentId": "T",
+        "role": "CP",
+        "point": {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        }
+      },
+      {
+        "id": "T:EP1",
+        "componentId": "T",
+        "role": "EP1",
+        "point": {
+          "x": -1000,
+          "y": 0,
+          "z": 0
+        }
+      },
+      {
+        "id": "T:EP2",
+        "componentId": "T",
+        "role": "EP2",
+        "point": {
+          "x": 1000,
+          "y": 0,
+          "z": 0
+        }
+      },
+      {
+        "id": "T:BP",
+        "componentId": "T",
+        "role": "BP",
+        "point": {
+          "x": 0,
+          "y": 1000,
+          "z": 0
+        }
+      }
+    ],
+    "ports": [
+      {
+        "id": "P:EP1",
+        "componentId": "T",
+        "anchorId": "T:EP1"
+      },
+      {
+        "id": "P:EP2",
+        "componentId": "T",
+        "anchorId": "T:EP2"
+      },
+      {
+        "id": "P:BP",
+        "componentId": "T",
+        "anchorId": "T:BP"
+      }
+    ],
+    "segments": [],
+    "supports": [],
+    "topologyHints": [],
+    "lossContract": [],
+    "operatingEvidence": {
+      "T": {
+        "componentId": "T",
+        "componentKind": "TEE",
+        "pressure1Pa": 0
+      }
+    }
+  }
+}

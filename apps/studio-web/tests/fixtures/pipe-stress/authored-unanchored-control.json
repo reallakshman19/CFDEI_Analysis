@@ -1,0 +1,146 @@
+{
+  "id": "no-anchor-control",
+  "name": "No artificial anchor control",
+  "nodes": [
+    {
+      "id": "N0",
+      "label": "N0",
+      "positionM": [
+        0,
+        0,
+        0
+      ],
+      "kind": "free",
+      "supports": [
+        {
+          "id": "S0",
+          "family": "REST",
+          "axis": "Y",
+          "sourceAttrs": {
+            "unilateral": true,
+            "frictionCoefficient": 0.3
+          }
+        },
+        {
+          "id": "S3",
+          "family": "GUIDE",
+          "axis": "X",
+          "sourceAttrs": {
+            "unilateral": false,
+            "frictionCoefficient": 0
+          }
+        },
+        {
+          "id": "S4",
+          "family": "GUIDE",
+          "axis": "Z",
+          "sourceAttrs": {
+            "unilateral": false,
+            "frictionCoefficient": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": "N1",
+      "label": "N1",
+      "positionM": [
+        2,
+        0,
+        0
+      ],
+      "kind": "free",
+      "supports": [
+        {
+          "id": "S1",
+          "family": "REST",
+          "axis": "Y",
+          "sourceAttrs": {
+            "unilateral": true,
+            "frictionCoefficient": 0.3
+          }
+        },
+        {
+          "id": "S5",
+          "family": "LINESTOP",
+          "axis": "Z",
+          "sourceAttrs": {
+            "unilateral": false,
+            "frictionCoefficient": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": "N2",
+      "label": "N2",
+      "positionM": [
+        2,
+        0,
+        2
+      ],
+      "kind": "free",
+      "supports": [
+        {
+          "id": "S2",
+          "family": "REST",
+          "axis": "Y",
+          "sourceAttrs": {
+            "unilateral": true,
+            "frictionCoefficient": 0.3
+          }
+        }
+      ]
+    }
+  ],
+  "segments": [
+    {
+      "id": "E0",
+      "label": "E0",
+      "startNodeId": "N0",
+      "endNodeId": "N1",
+      "npsLabel": "8",
+      "schedule": "40",
+      "outerDiameterMm": 219.1,
+      "wallThicknessMm": 8.18,
+      "fluidPhase": "gas",
+      "fluidDensityKgM3": 0,
+      "fluidVelocityMs": 0,
+      "speedOfSoundMs": 420,
+      "operatingPressurePa": 0,
+      "supportClass": "medium"
+    },
+    {
+      "id": "E1",
+      "label": "E1",
+      "startNodeId": "N1",
+      "endNodeId": "N2",
+      "npsLabel": "8",
+      "schedule": "40",
+      "outerDiameterMm": 219.1,
+      "wallThicknessMm": 8.18,
+      "fluidPhase": "gas",
+      "fluidDensityKgM3": 0,
+      "fluidVelocityMs": 0,
+      "speedOfSoundMs": 420,
+      "operatingPressurePa": 0,
+      "supportClass": "medium"
+    },
+    {
+      "id": "E2",
+      "label": "E2",
+      "startNodeId": "N2",
+      "endNodeId": "N0",
+      "npsLabel": "8",
+      "schedule": "40",
+      "outerDiameterMm": 219.1,
+      "wallThicknessMm": 8.18,
+      "fluidPhase": "gas",
+      "fluidDensityKgM3": 0,
+      "fluidVelocityMs": 0,
+      "speedOfSoundMs": 420,
+      "operatingPressurePa": 0,
+      "supportClass": "medium"
+    }
+  ]
+}

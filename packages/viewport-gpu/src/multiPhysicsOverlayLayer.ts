@@ -129,6 +129,18 @@ export class MultiPhysicsOverlayLayer {
       const hA = hotPts[el.startNode], hB = hotPts[el.endNode];
       if (!cA || !cB || !hA || !hB) return;
 
+      // Physical arc cold geometry is exact. Do not fake an interior deformed chord:
+      // accepted end translations only until validated station-displacement recovery exists.
+      if(el.physicalArc){
+        const a=el.physicalArc, center=new THREE.Vector3(...a.centerM), axis=new THREE.Vector3(...a.normal).normalize(), radial=cA.clone().sub(center);
+        const points=Array.from({length:33},(_,i)=>radial.clone().applyAxisAngle(axis,a.sweepRad*i/32).add(center));
+        this.pipeStressGroup.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(points),ghostMat.clone()));
+        for(const p of [hA,hB]){
+          const marker=new THREE.Mesh(new THREE.SphereGeometry(Math.max(.01,el.outerDiameterMm*.00015),8,6),new THREE.MeshStandardMaterial({color:0x38bdf8}));
+          marker.position.copy(p);this.pipeStressGroup.add(marker);
+        }
+        return;
+      }
       // Cold undeformed ghost centerline
       const ghostGeo = new THREE.BufferGeometry().setFromPoints([cA, cB]);
       this.pipeStressGroup.add(new THREE.Line(ghostGeo, ghostMat.clone()));
@@ -139,8 +151,8 @@ export class MultiPhysicsOverlayLayer {
       if (len < 1e-5) return;
 
       const st = result.elementStresses[idx];
-      const ratio = st ? Math.max(st.susRatio, st.expRatio, st.occRatio) : 0;
-      const colorHex = ratio > 1.0 ? 0xef4444 : ratio > 0.7 ? 0xf59e0b : 0x10b981;
+      const ratio = !result.referenceCase&&st&&st.susRatio!==null&&st.expRatio!==null&&st.occRatio!==null?Math.max(st.susRatio,st.expRatio,st.occRatio):null;
+      const colorHex = ratio===null?0x94a3b8:ratio > 1.0 ? 0xef4444 : ratio > 0.7 ? 0xf59e0b : 0x10b981;
       const radiusM = Math.max(0.03, (el.outerDiameterMm * 0.001) * 0.5);
 
       const cyl = new THREE.Mesh(

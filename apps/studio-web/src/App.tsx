@@ -24,7 +24,7 @@ import { buildMeshPreviewOverlay, buildModalOverlay, buildStaticViewportStyle, e
 import { StudioRibbon, type StudioWorkspaceMode } from "./ui/StudioRibbon";
 import { StudioLeftSidebar, StudioRightSidebar } from "./ui/StudioSidePanels";
 import { addModifierCommand, createBooleanCommand, createPrimitiveCommand, createSketchCommand, deleteNodeCommand, importCadFileCommand } from "./ui/useCadActions";
-import { commitEmpiricalState, commitEngineeringPatch, handoffAcousticForcesToPipeStress, handoffEiNetworkToPipeStress, handoffEiNodeToTeeSubmodel, handoffSurgeThrustsToPipeStress, startPanelResize } from "./ui/useEngineeringCoupling";
+import { commitEmpiricalState, commitEngineeringPatch, handoffAcousticForcesToPipeStress, handoffEiNetworkToPipeStress, handoffPriorColdMechanicalReference, handoffEiNodeToTeeSubmodel, handoffSurgeThrustsToPipeStress, startPanelResize } from "./ui/useEngineeringCoupling";
 import { useSimulationController } from "./ui/useSimulationController";
 import { useStudioHotkeys } from "./ui/useStudioHotkeys";
 import { resolveSlicePlaneEquation, type SlicePlaneState } from "./ui/VolumetricSlicePanel";
@@ -318,7 +318,7 @@ export function App({
               onSelectModeIndex={(idx) => { setActiveModeIndex(idx); if (activeMesh && activeModal) showModalMode(activeMesh, activeModal, idx); }}
               onSetPipingSel={setPipingSel} onSetPipingNet={setPipingNet} onNewBlankPiping={newBlankPiping}
               onTriggerPcfImport={() => pcfInputRef.current?.click()} onTriggerEitImport={() => eitInputRef.current?.click()} onTriggerUxmlImport={() => uxmlInputRef.current?.click()} onTriggerJsonNetImport={() => jsonNetInputRef.current?.click()}
-              onPushPipingToStress={() => { setStatus(handoffEiNetworkToPipeStress(doc, pipingNet)); setModal("pipeStress", true); }}
+              onPushPipingToStress={(review) => { const receipt = handoffEiNetworkToPipeStress(doc, pipingNet, review); setStatus(receipt.message); if (receipt.ok) setModal("pipeStress", true); }} onPushPriorPipingToStress={(p,s)=>{const receipt=handoffPriorColdMechanicalReference(doc,p,s);setStatus(receipt.message);if(receipt.ok)setModal("pipeStress",true);}}
               onFitViewport={() => setTimeout(() => viewportRef.current?.fitToScene(), 50)}
             />
           </aside>
@@ -415,7 +415,7 @@ export function App({
       <input ref={pcfInputRef} type="file" accept=".pcf" className="hidden" onChange={(e) => { void handleImportFiles(e.target.files); e.target.value = ""; }} />
       <input ref={eitInputRef} type="file" accept=".eit" className="hidden" onChange={(e) => { void handleImportFiles(e.target.files); e.target.value = ""; }} />
       <input ref={uxmlInputRef} type="file" accept=".uxml,.xml" className="hidden" onChange={(e) => { void handleImportFiles(e.target.files); e.target.value = ""; }} />
-      <input ref={jsonNetInputRef} type="file" accept=".json" className="hidden" onChange={(e) => { void handleImportFiles(e.target.files); e.target.value = ""; }} />
+      <input ref={jsonNetInputRef} aria-label="Import piping network JSON" type="file" accept=".json" className="hidden" onChange={(e) => { void handleImportFiles(e.target.files); e.target.value = ""; }} />
       {Object.values(modals).some(Boolean) && (<Suspense fallback={null}><StudioEngineeringModals
         flags={modals} doc={doc} seedFoamSpec={cfdSeed} study={study} activeMesh={activeMesh}
         activeCadMesh={modals.openFoamDaemon ? (viewportRef.current?.getActiveCadMesh(primaryNodeId) ?? null) : null}

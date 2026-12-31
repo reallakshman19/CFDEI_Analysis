@@ -1,3 +1,5 @@
+import {PipeStressReferenceReceipt} from "./PipeStressReferenceReceipt";
+import {PipeStressExactContactHistory} from "./PipeStressExactContactHistory";
 import {
   ASME_MATERIALS_DB,
   evaluateAsmeMaterialAtTemp,
@@ -12,6 +14,7 @@ import {
   PipeStressPort,
 } from "@g3d/core-contracts";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { PipeStressCaseTable } from "./PipeStressCaseTable";
 import { B313UtilizationChart, ColdVsHotModesSvg } from "./PipeStressCharts";
 
 export interface PipeStressModalProps {
@@ -118,12 +121,13 @@ export function PipeStressModal({ open, pipeStressPort, savedSpec, unitSystem = 
   useEffect(() => { setMatGradeId(asmeMaterialId); }, [asmeMaterialId]);
   const evalAsme = useMemo(() => evaluateAsmeMaterialAtTemp(matGradeId, 20 + deltaTempC), [matGradeId, deltaTempC]);
 
-  const [wasmRes, setWasmRes] = useState<NonlinearPipeStressResult | null>(null);
+  const [wasmRes, setWasmRes] = useState<{ specKey: string; result: NonlinearPipeStressResult } | null>(null);
   const [busy, setBusy] = useState(false);
   const [errText, setErrText] = useState<string | null>(null);
 
   const activeSpec = useMemo(() => {
     const base = customSpec ?? buildPipeStressPreset(preset, deltaTempC, pressureBar, frictionMu, guideGapMm, occForceKn);
+    if (base.reviewedSource||base.mechanicalReferenceMaterialByElement) return base;
     return {
       ...base,
       youngsModulusPa: evalAsme.youngsModulusPa,
@@ -135,13 +139,17 @@ export function PipeStressModal({ open, pipeStressPort, savedSpec, unitSystem = 
     };
   }, [customSpec, preset, deltaTempC, pressureBar, frictionMu, guideGapMm, occForceKn, evalAsme]);
 
-  const liveRes = useMemo(() => {
-    if (!pipeStressPort) return null;
-    try { return pipeStressPort.solvePipeStressFastTs(activeSpec); }
-    catch { return null; }
+  const specKey = JSON.stringify(activeSpec);
+  useEffect(() => () => { pipeStressPort?.cancelPipeStressWasm?.(); }, [pipeStressPort, specKey]);
+  const live = useMemo(() => {
+    if (!pipeStressPort) return { result: null, error: null };
+    if(activeSpec.referenceCase?.precisionMethod==="DOUBLE_DOUBLE_SPARSE_REFERENCE")return {result:null,error:null};
+    try { return { result: pipeStressPort.solvePipeStressFastTs(activeSpec), error: null }; }
+    catch (e) { return { result: null, error: e instanceof Error ? e.message : String(e) }; }
   }, [pipeStressPort, activeSpec]);
-
-  const shown = wasmRes ?? liveRes;
+  const validWasm = wasmRes?.specKey === specKey ? wasmRes.result : null;
+  const currentResult = validWasm ?? live.result;
+  const shown = currentResult?.susConverged && currentResult.opeConverged && currentResult.occConverged ? currentResult : null;
   const nozzleEval = useMemo(() => {
     if (!shown) return null;
     const anc = shown.supportReactions.find((s) => s.opeStatus === "ANCHORED") ?? shown.supportReactions[0];
@@ -163,7 +171,7 @@ export function PipeStressModal({ open, pipeStressPort, savedSpec, unitSystem = 
   const handleVerifyWasm = async () => {
     if (!pipeStressPort) return;
     setBusy(true); setErrText(null);
-    try { setWasmRes(await pipeStressPort.solvePipeStressWasm(activeSpec)); }
+    try { setWasmRes({ specKey, result: await pipeStressPort.solvePipeStressWasm(activeSpec) }); }
     catch (err) { setErrText(err instanceof Error ? err.message : String(err)); }
     finally { setBusy(false); }
   };
@@ -201,14 +209,14 @@ export function PipeStressModal({ open, pipeStressPort, savedSpec, unitSystem = 
               <option value="expansion_loop_guide">3D Expansion Loop + Bilateral Gap Guides</option>
             </select>
 
-            <div className="space-y-1">
+            {customSpec?.mechanicalReferenceMaterialByElement ? <div className="rounded border border-sky-700 p-2 text-sky-200">Reviewed source mechanical properties locked: {Object.keys(customSpec.mechanicalReferenceMaterialByElement).length} exact member property sets. α, Sc and Sh not supplied or evaluated. No material substitution.</div>:customSpec?.reviewedSource ? <div className="rounded border border-sky-700 p-2 text-sky-200">Reviewed source material locked: {activeSpec.materialByElement?Object.keys(activeSpec.materialByElement).length+" per-member property sets; uniform fallback is not used. ":""}E={fmtModulus(activeSpec.youngsModulusPa, unitSystem, 1)} · Sc={activeSpec.allowableScPa===undefined?"Not evaluated":fmtStress(activeSpec.allowableScPa, unitSystem, 1)} · Sh={activeSpec.allowableShPa===undefined?"Not evaluated":fmtStress(activeSpec.allowableShPa, unitSystem, 1)} · α={activeSpec.thermalAlphaPerK===undefined?"Not evaluated":(activeSpec.thermalAlphaPerK*1e6).toFixed(2)}µ. Return to source review to change.</div> : <div className="space-y-1">
               <select value={matGradeId} onChange={(e) => { setMatGradeId(e.target.value); setWasmRes(null); }} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono text-[11px] text-emerald-300">
                 {ASME_MATERIALS_DB.map((g) => <option key={g.id} value={g.id}>{g.specName} (ASME II-D)</option>)}
               </select>
               <div className="font-mono text-[10px] text-slate-400">
                 E(T)={fmtModulus(evalAsme.youngsModulusPa, unitSystem, 1)} · S_h(T)={fmtStress(evalAsme.b313HotShPa, unitSystem, 1)} · α={(evalAsme.alphaMeanPerK * 1e6).toFixed(1)}µ
               </div>
-            </div>
+            </div>}
             {!customSpec && (
               <div className="grid grid-cols-2 gap-1.5">
                 <label className="space-y-0.5"><span className="text-slate-400">Thermal ΔT (°C)</span>
@@ -232,7 +240,7 @@ export function PipeStressModal({ open, pipeStressPort, savedSpec, unitSystem = 
                   <tbody className="text-slate-300">
                     {shown.supportReactions.map((s) => (
                       <tr key={s.supportIndex}>
-                        <td>N{s.nodeIndex}</td>
+                        <td>{activeSpec.reviewedSource?.nodeIds[s.nodeIndex] ?? `N${s.nodeIndex}`}</td>
                         <td className="truncate">{s.kind.split(" ")[0]}</td>
                         <td className={s.opeStatus === "LIFT_OFF" ? "font-bold text-rose-400" : s.opeStatus === "SLIDING" ? "text-amber-300" : "text-emerald-300"}>{s.opeStatus}</td>
                         <td>{(s.opeReactionN[1] / 1000).toFixed(1)}</td>
@@ -244,11 +252,12 @@ export function PipeStressModal({ open, pipeStressPort, savedSpec, unitSystem = 
               </div>
             )}
 
+            {shown && activeSpec.elements.some(e=>e.physicalArc) && <p className="text-amber-200">Physical arcs: exact cold centerline and accepted hot endpoint translations only; interior deformed arc shape not evaluated.</p>}
             {shown && onDisplayInViewport && (
               <div className="space-y-1">
                 <button type="button" onClick={() => onDisplayInViewport(activeSpec, shown, deformScale, true)}
                   className="w-full rounded bg-sky-600 py-1.5 font-semibold text-white hover:bg-sky-500">
-                  Render Deformed 3D Pipe in Viewport ({deformScale}×)
+                  Render Deformed 3D Pipe in Viewport ({deformScale}×){shown.referenceCase?" · neutral reference colors":""}
                 </button>
                 <input type="range" min={1} max={100} value={deformScale} onChange={(e) => {
                   const sc = Number(e.target.value); setDeformScale(sc);
@@ -260,6 +269,9 @@ export function PipeStressModal({ open, pipeStressPort, savedSpec, unitSystem = 
               className="w-full rounded bg-amber-600 py-2 font-semibold text-white hover:bg-amber-500 disabled:opacity-40">
               {busy ? "Solving Nonlinear B31.3 in Rust WASM..." : "Verify Full Nonlinear System in Rust WASM"}
             </button>
+            {activeSpec.referenceCase?.precisionMethod==="DOUBLE_DOUBLE_SPARSE_REFERENCE"&&!validWasm&&<p role="status">High precision reference is ready. Explicitly run the Rust WASM worker; no lower-precision fallback.</p>}
+            {live.error && !validWasm && <div role="alert" className="rounded border border-rose-800 bg-rose-950 p-2">{live.error}</div>}
+            {currentResult && !shown && <div role="alert" className="rounded border border-rose-800 bg-rose-950 p-2">HOLD: one or more cases did not converge. Physical results withheld.</div>}
             {errText && <div className="rounded border border-rose-800 bg-rose-950/60 p-2 font-mono text-[10px] text-rose-200">{errText}</div>}
           </div>
 
@@ -268,31 +280,41 @@ export function PipeStressModal({ open, pipeStressPort, savedSpec, unitSystem = 
               <>
                 <div className="flex items-center justify-between">
                   <span className="font-semibold text-slate-200">
-                    ASME B31.3 Code Check ({shown.dofCount} DOFs · Lifted Shoes: {shown.liftedSupportCountOpe} {wasmRes ? "· Rust WASM" : "· Live"})
+                    {shown.referenceCase?"Named mechanical reference":"ASME B31.3 Code Check"} ({shown.dofCount} DOFs · Lifted Shoes: {shown.liftedSupportCountOpe} {validWasm ? "· Rust WASM" : "· Live"})
                   </span>
-                  <span className={`rounded px-2 py-0.5 font-mono text-[11px] font-bold ${shown.passesB313 ? "bg-emerald-950 text-emerald-300" : "bg-rose-950 text-rose-300"}`}>
-                    {shown.passesB313 ? "PASS ASME B31.3" : "EXCEEDS B31.3 LIMIT"}
+                  <span className={`rounded px-2 py-0.5 font-mono text-[11px] font-bold ${shown.passesB313===null?"bg-amber-950 text-amber-200":shown.passesB313 ? "bg-emerald-950 text-emerald-300" : "bg-rose-950 text-rose-300"}`}>
+                    {shown.passesB313===null?"NOT EVALUATED · reference only":shown.passesB313 ? "Candidate ratios within limits" : "Candidate ratio exceeds limit"}
                   </span>
                 </div>
 
+                {activeSpec.supportStabilityProfile==="ACTIVE_RIGID_MODE_RANK"&&<div role="status" className="rounded border border-sky-700 p-2 text-sky-200">Explicit active-restraint stability profile: accepted rigid-mode check; equilibrated stiffness solution; no artificial anchor. Modal qualification held.</div>}
+                {shown.referenceCase&&validWasm&&<PipeStressReferenceReceipt spec={activeSpec} result={shown}/>}
+                {shown.referenceCase&&<div role="status" className="rounded border border-amber-700 p-2 text-amber-200">{shown.referenceCase.id} · {shown.referenceCase.formula} · {shown.referenceCase.authority} · {shown.referenceCase.evidenceRef}{shown.referenceCase.beamTheory?" · Euler–Bernoulli source reference; nominal extreme-fiber stress (not code)":""}{shown.referenceCase.precisionMethod?" · double-double sparse reference":""}. Original source values retained; pressure, thermal, seismic and occasional not evaluated.</div>}
+                {!!activeSpec.junctions?.length&&<div role="status" className="rounded border border-amber-700 p-2 text-amber-200">HOLD: {activeSpec.junctions.length} explicit six-DOF junctions report local actions and relative motion. Junction stress/code evaluation, pressure and dynamic qualification not evaluated.</div>}
+                {!!activeSpec.rigidBodies?.length&&<div role="status" className="rounded border border-amber-700 p-2 text-amber-200">HOLD: {activeSpec.rigidBodies.length} reviewed rigid bodies contribute exact kinematics and COG mass only. Rigid-body port stress, pressure, modal and inertia qualification not evaluated. Displayed ratios apply only to flexible members.</div>}
                 {couplingLinks && couplingLinks.filter((l) => l.targetWorkspace === "pipe_stress").slice(0, 2).map((lnk) => (
                   <div key={lnk.id} className="rounded border border-amber-700/60 bg-amber-950/35 px-2.5 py-1.5 font-mono text-[10px] text-amber-200">
                     <strong>Coupled ← {lnk.sourceLabel}:</strong> {lnk.summary}
                   </div>
                 ))}
                 <div className="grid grid-cols-4 gap-1.5 rounded border border-slate-800 bg-slate-950/80 p-2 font-mono text-[10px]">
-                  <div>Max SUS: <span className={shown.maxSusRatio > 1 ? "text-rose-300" : "text-sky-300"}>{(shown.maxSusRatio * 100).toFixed(1)}%</span></div>
-                  <div>Max EXP: <span className={shown.maxExpRatio > 1 ? "text-rose-300" : "text-amber-300"}>{(shown.maxExpRatio * 100).toFixed(1)}%</span></div>
-                  <div>Max OCC: <span className={shown.maxOccRatio > 1 ? "text-rose-300" : "text-emerald-300"}>{(shown.maxOccRatio * 100).toFixed(1)}%</span></div>
+                  {!shown.referenceCase&&<><div>Max SUS: <span className={(shown.maxSusRatio??0) > 1 ? "text-rose-300" : "text-sky-300"}>{shown.maxSusRatio===null?"Not evaluated":(shown.maxSusRatio * 100).toFixed(1)}%</span></div>
+                  <div>Max EXP: <span className={(shown.maxExpRatio??0) > 1 ? "text-rose-300" : "text-amber-300"}>{shown.maxExpRatio===null?"Not evaluated":(shown.maxExpRatio * 100).toFixed(1)}%</span></div>
+                  <div>Max OCC: <span className={(shown.maxOccRatio??0) > 1 ? "text-rose-300" : "text-emerald-300"}>{shown.maxOccRatio===null?"Not evaluated":(shown.maxOccRatio * 100).toFixed(1)}%</span></div></>}
                   <div>Max Disp: <span className="text-slate-200">{shown.maxOpeDispMm.toFixed(1)} mm</span></div>
                 </div>
 
-                <B313UtilizationChart elements={shown.elementStresses} />
-                <ColdVsHotModesSvg coldHz={shown.coldModesHz} hotHz={shown.hotOperatingModesHz} />
-                {nozzleEval && (
+                {shown.caseHistory && <details className="rounded border border-slate-700 p-2"><summary>Accepted load history · {shown.caseHistory.filter(x=>x.accepted).length} accepted / {shown.caseHistory.filter(x=>!x.accepted).length} rejected</summary>
+                  <div className="max-h-40 overflow-auto"><table className="w-full text-left font-mono"><thead><tr><th>Case</th><th>Fraction</th><th>Status</th><th>Residual</th><th>Iterations</th></tr></thead><tbody>{shown.caseHistory.map((h,i)=><tr key={i}><td>{h.caseId}</td><td>{h.fraction.toFixed(4)}</td><td>{h.accepted?"Accepted":"Rejected"}</td><td>{h.residual==null?"—":h.residual.toExponential(2)}</td><td>{h.iterations}</td></tr>)}</tbody></table></div>
+                </details>}
+                {shown.caseHistory&&<PipeStressExactContactHistory spec={activeSpec} history={shown.caseHistory}/>}
+                {shown.caseResults?.length ? <PipeStressCaseTable spec={activeSpec} cases={shown.caseResults} stresses={shown.elementStresses}/> : null}
+                {!shown.referenceCase&&<B313UtilizationChart elements={shown.elementStresses} />}
+                {shown.modalStatus?<div role="status" className="text-amber-200">{shown.modalStatus}</div>:<ColdVsHotModesSvg coldHz={shown.coldModesHz} hotHz={shown.hotOperatingModesHz} />}
+                {!shown.referenceCase&&nozzleEval && (
                   <div className={`rounded border p-2 font-mono text-[10px] ${nozzleEval.passes ? "border-emerald-800 bg-emerald-950/30 text-emerald-200" : "border-rose-800 bg-rose-950/40 text-rose-200"}`}>
                     <div className="mb-1 flex items-center justify-between gap-2">
-                      <strong>Equipment Nozzle Check (Anchor N0): {nozzleEval.passes ? "PASS" : "FAIL"} ({(nozzleEval.utilizationRatio * 100).toFixed(0)}%)</strong>
+                      <strong>Illustrative nozzle check (first anchor): {nozzleEval.passes ? "Within candidate limit" : "Exceeds candidate limit"} ({(nozzleEval.utilizationRatio * 100).toFixed(0)}%)</strong>
                       <div className="flex gap-1">
                         <select value={nozzleStd} onChange={(e) => setNozzleStd(e.target.value as EquipmentNozzleStandard)} className="rounded border border-slate-700 bg-slate-950 px-1 py-0.5 text-[10px] text-slate-200">
                           <option value="API_610">API 610 Pump</option>

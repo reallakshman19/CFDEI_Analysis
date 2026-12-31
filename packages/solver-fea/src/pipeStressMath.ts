@@ -14,7 +14,7 @@ export function computeB313FactorsTs(
   const t = Math.max(1e-4, wallMm * 0.001);
   const rm = Math.max(1e-3, (odMm - wallMm) * 0.001 * 0.5);
 
-  if (fitting === "straight") {
+  if (fitting === "straight" || fitting === "reducer") {
     return { characteristicH: 1, flexibilityK: 1, sifInPlaneIi: 1, sifOutPlaneIo: 1 };
   }
   if (fitting === "welding_elbow") {
@@ -61,7 +61,7 @@ export function solveDenseSymmetricLinear(n: number, aFlat: Float64Array, b: Flo
       const v = Math.abs(A[r * n + col]);
       if (v > maxV) { maxV = v; piv = r; }
     }
-    if (maxV < 1e-18) A[col * n + col] += 1e-6;
+    if (!Number.isFinite(maxV) || maxV < 1e-18) throw new Error("Pipe stress HOLD: singular stiffness matrix.");
     else if (piv !== col) {
       for (let c = col; c < n; c += 1) {
         const tmp = A[col * n + c]; A[col * n + c] = A[piv * n + c]; A[piv * n + c] = tmp;
@@ -83,6 +83,13 @@ export function solveDenseSymmetricLinear(n: number, aFlat: Float64Array, b: Flo
     x[r] = s / A[r * n + r];
   }
   return x;
+}
+
+/** Exact diagonal congruence; solve scaled coordinates and return physical DOFs. */
+export function solveDenseEquilibrated(n:number,K:Float64Array,r:Float64Array):Float64Array{
+  const scale=Float64Array.from({length:n},(_,d)=>{const x=K[d*n+d];if(!Number.isFinite(x)||x<=0)throw Error("Pipe stress HOLD: invalid stiffness diagonal");return 1/Math.sqrt(x);});
+  const scaled=Float64Array.from(K,(v,i)=>v*scale[Math.floor(i/n)]*scale[i%n]);const rhs=Float64Array.from(r,(v,i)=>v*scale[i]);
+  const z=solveDenseSymmetricLinear(n,scaled,rhs);return Float64Array.from(z,(v,i)=>v*scale[i]);
 }
 
 export function beamFrameTs(p0: Vec3, p1: Vec3): { r3: [Vec3, Vec3, Vec3]; len: number } {

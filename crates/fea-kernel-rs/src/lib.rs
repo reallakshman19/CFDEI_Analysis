@@ -10,6 +10,15 @@ pub mod fluid_1d;
 pub mod modal;
 pub mod modal_transient;
 pub mod pipe_stress_nl;
+mod pipe_nominal_reference;
+mod pipe_dd_reference;
+pub mod pipe_physical_member;
+pub mod pipe_rigid_projection;
+pub mod pipe_exact_constraints;
+pub mod pipe_ideal_normal;
+pub mod pipe_coupled_disk;
+pub mod pipe_junction;
+pub mod pipe_stress_support_rank;
 pub mod plasticity;
 pub mod post;
 pub mod psd;
@@ -667,6 +676,24 @@ mod wasm_api {
             .map_err(|e| JsValue::from_str(&format!("Invalid SurgeNetworkConfig: {e}")))?;
         let out = solve_branched_surge_network(&cfg).map_err(|e| JsValue::from_str(&e))?;
         serde_wasm_bindgen::to_value(&out).map_err(|e| JsValue::from_str(&e.to_string()))
+    }
+
+    #[wasm_bindgen]
+    pub fn run_physical_pipe_member_candidate_wasm(config_js: JsValue) -> Result<JsValue, JsValue> {
+        let cfg: crate::pipe_physical_member::PhysicalMemberConfig = serde_wasm_bindgen::from_value(config_js)
+            .map_err(|e| JsValue::from_str(&format!("Invalid physical member candidate: {e}")))?;
+        let out = crate::pipe_physical_member::physical_member_candidate(&cfg).map_err(|e| JsValue::from_str(&e))?;
+        serde_wasm_bindgen::to_value(&out).map_err(|e| JsValue::from_str(&e.to_string()))
+    }
+
+    #[wasm_bindgen]
+    pub fn run_pipe_exact_constraint_candidate_wasm(config_js: JsValue) -> Result<JsValue, JsValue> {
+        #[derive(serde::Deserialize)]
+        struct Config {dimension:usize,lower:Vec<(usize,usize,f64)>,force:Vec<f64>,rows:Vec<crate::pipe_exact_constraints::ExactConstraintRow>}
+        let cfg:Config=serde_wasm_bindgen::from_value(config_js).map_err(|e|JsValue::from_str(&format!("Invalid exact constraint control: {e}")))?;
+        let lower=cfg.lower.into_iter().map(|(i,j,v)|faer::sparse::Triplet::new(i,j,v)).collect::<Vec<_>>();
+        let out=crate::pipe_exact_constraints::solve_exact_linear_constraints(cfg.dimension,&lower,&cfg.force,&cfg.rows).map_err(|e|JsValue::from_str(&e))?;
+        serde_wasm_bindgen::to_value(&out).map_err(|e|JsValue::from_str(&e.to_string()))
     }
 
     #[wasm_bindgen]

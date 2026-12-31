@@ -1,0 +1,50 @@
+{
+  "id": "source-eb-control",
+  "name": "Source EB control",
+  "nodes": [
+    {
+      "id": "A",
+      "label": "Anchor",
+      "positionM": [
+        0,
+        0,
+        0
+      ],
+      "kind": "anchor",
+      "supports": [
+        {
+          "id": "A1",
+          "family": "ANCHOR"
+        }
+      ]
+    },
+    {
+      "id": "B",
+      "label": "Tip",
+      "positionM": [
+        8,
+        0,
+        0
+      ],
+      "kind": "free"
+    }
+  ],
+  "segments": [
+    {
+      "id": "P",
+      "label": "8 m source beam",
+      "startNodeId": "A",
+      "endNodeId": "B",
+      "npsLabel": "8",
+      "schedule": "40",
+      "outerDiameterMm": 219.1,
+      "wallThicknessMm": 8.18,
+      "fluidPhase": "gas",
+      "fluidDensityKgM3": 0,
+      "fluidVelocityMs": 0,
+      "speedOfSoundMs": 420,
+      "operatingPressurePa": 0,
+      "supportClass": "medium"
+    }
+  ]
+}

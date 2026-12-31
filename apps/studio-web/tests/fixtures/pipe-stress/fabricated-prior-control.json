@@ -1,0 +1,66 @@
+{
+  "sourceSha256": "45c1dc2c8fd7bde92707dd61f8800d6eda9ff3a0be8904801412098747c0b0c4",
+  "inputSha256": "d1e7203c910056ec1624de473b0c21107390f45f4cb8d51c7e24bb495ba64e9e",
+  "engineeringQualified": false,
+  "sourceRelease": "BLOCKED",
+  "input": {
+    "geometry": {
+      "unit": "mm",
+      "nodes": [
+        {
+          "id": "A",
+          "x": 0,
+          "y": 0,
+          "z": 0,
+          "restraint": "ANCHOR"
+        },
+        {
+          "id": "B",
+          "x": 1000,
+          "y": 0,
+          "z": 0,
+          "restraint": "FREE"
+        }
+      ],
+      "segments": [
+        {
+          "id": "P1",
+          "startNodeId": "A",
+          "endNodeId": "B",
+          "type": "PIPE",
+          "diameter": 219.1,
+          "thickness": 8.18,
+          "meta": {
+            "densityKgM3": 7800,
+            "modulusMPa": 202710,
+            "poisson": 0.292
+          }
+        }
+      ]
+    },
+    "settings": {
+      "accelerationMmS2": [
+        0,
+        0,
+        -9806.65
+      ],
+      "thermalEnabled": false,
+      "pressureMPa": 0,
+      "arcFormulation": "chord",
+      "contacts": [
+        {
+          "id": "S1",
+          "nodeId": "B",
+          "normal": [
+            0,
+            0,
+            1
+          ],
+          "axis": "CUSTOM",
+          "gapMm": 0,
+          "frictionCoefficient": 0.3
+        }
+      ]
+    }
+  }
+}

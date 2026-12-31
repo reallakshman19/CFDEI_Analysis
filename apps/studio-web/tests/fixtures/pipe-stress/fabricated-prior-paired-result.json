@@ -1,0 +1,26 @@
+{
+  "schema": "fabricated-cold-source-control/v1",
+  "sourceSha256": "45c1dc2c8fd7bde92707dd61f8800d6eda9ff3a0be8904801412098747c0b0c4",
+  "inputSha256": "7a71abdfc1aff98f4014d146bb097eb479bc64256f7413bc2cec43984a70404b",
+  "precisionManifestSha256": "f34368eb2cc63c2d0e05c10ea1b2f08db90db0748a7bc1a8ca45c9c99fe2dcb7",
+  "status": "GRAVITY_CONTACT_REFERENCE_CALCULATED",
+  "solverStatus": "CALCULATED",
+  "terminalContactConverged": true,
+  "terminalMechanicalFactor": 1,
+  "engineeringQualified": false,
+  "sourceRelease": "BLOCKED",
+  "lastConvergedStep": "SUS_W_ONLY",
+  "attempts": [
+    {
+      "mechanicalFactor": 0.1,
+      "thermalFactor": 0,
+      "converged": true
+    },
+    {
+      "mechanicalFactor": 1,
+      "thermalFactor": 0,
+      "converged": true
+    }
+  ],
+  "resultSha256": "e3ead58479803db9dd41887288627f7d58cb9056fb913b05bdeb619a8c0a811d"
+}
