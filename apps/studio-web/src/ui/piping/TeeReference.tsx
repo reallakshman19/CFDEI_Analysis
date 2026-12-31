@@ -1,16 +1,18 @@
 import {useRef,useState} from "react";
-import type {Level} from "./meshStudies";
+import {toeDistance,type Tee} from "./toeDistance";
 import {triggerTextDownload} from "../eiReportExporter";
 
-type Tee=Extract<Level,{kind:"tee"}>;
+
 type Sample={angle:number;side:"header"|"branch";s04:number;s10:number;mpa:number};
-type Reference={deck:Tee["deck"];method:string;digest:string;rows:Sample[]};
+type Reference={basis?:"mesh-edges";deck:Tee["deck"];method:string;digest:string;rows:Sample[]};
 export const normalized=(value:unknown)=>JSON.stringify(value,(_,o)=>o&&typeof o==="object"&&!Array.isArray(o)?
  Object.fromEntries(Object.keys(o).sort().map(k=>[k,o[k]])):o);
 
 export function compareTee(l:Tee,file:Reference){
  if(!file.method?.trim()||!(/^[0-9a-f]{64}$/i.test(file.digest))||normalized(l.deck)!==normalized(file.deck))
    throw Error("Check source, shell geometry, material and pressure.");
+ if(file.basis!==undefined&&file.basis!=="mesh-edges")throw Error("Unknown sampling basis.");
+ const distances=toeDistance(l);
  const seen=new Set<string>();
  if(file.rows.length!==16)throw Error("Supply eight angles per side.");
  return file.rows.map(({side,angle,s04,s10,mpa})=>{
@@ -20,15 +22,18 @@ export function compareTee(l:Tee,file:Reference){
       angle<0||angle>=360||angle%45||s04<0||s10<0||mpa<=0)throw Error("Check position or stress at "+id);
    seen.add(id);
    if(Math.abs(mpa-Math.max(s04,1.67*s04-.67*s10))>1e-4*Math.max(1,mpa))throw Error("Check hotspot extrapolation at "+id);
-   const [ui04,ui10,ui]=side==="header"?[h.header04tMpa,h.header10tMpa,h.headerHotspotMpa]:
+   const measured=distances.find(x=>x.side===side&&Math.abs(x.angle-angle)<1e-5)!;
+   const [ui04,ui10,ui]=file.basis==="mesh-edges"?[measured.s04,measured.s10,measured.mpa]:side==="header"?[h.header04tMpa,h.header10tMpa,h.headerHotspotMpa]:
      [h.branch04tMpa,h.branch10tMpa,h.branchHotspotMpa];
    if(![ui04,ui10,ui].every(Number.isFinite))throw Error("Missing shell samples.");
-   return {angle,side,s04,s10,mpa,ui04,ui10,ui,errorPct:100*(ui-mpa)/mpa};
+   return {angle,side,s04,s10,mpa,measured,ui04,ui10,ui,errorPct:100*(ui-mpa)/mpa};
  });
 }
 
 export function TeeReference({level}:{level:Tee}){
  const [report,set]=useState<{file:Reference;rows:ReturnType<typeof compareTee>;level:Tee}>(),[issue,say]=useState("");
+ let paths:ReturnType<typeof toeDistance>=[],warning="";
+ try{paths=toeDistance(level);}catch(e){warning=String(e);}
  const ticket=useRef(0);
  const read=async(f:File)=>{
    const id=++ticket.current;set(undefined);say("");
@@ -38,21 +43,30 @@ export function TeeReference({level}:{level:Tee}){
    }catch(e){if(id===ticket.current)say(String(e));}
  };
  const rows=report?.level===level?report.rows:undefined;
- return <details>
+ return <>
+   <p className="mf-alert">Raw hotspot values use mesh rings. Their distances can differ from 0.4t and 1.0t. Review spacing before using stresses.</p>
+   {warning?<p>{warning}</p>:<details>
+     <summary>Measured weld paths · {paths.length} samples</summary>
+     <p>Ring positions in wall thicknesses. MPa interpolated along facet edges at 0.4t and 1.0t. Coarse intervals and the shared toe node can bias interpolation. No fatigue qualification.</p>
+     <button onClick={()=>triggerTextDownload("distances.json",JSON.stringify({deck:level.deck,paths}),"application/json")}>Export measured paths</button>
+     {paths.map(p=><p key={p.side+p.angle}>{p.side} {+p.angle.toFixed(2)}° · {p.ring04.toFixed(3)}t / {p.ring10.toFixed(3)}t<br/>
+       {p.s04.toFixed(2)} / {p.s10.toFixed(2)} → {p.mpa.toFixed(2)} MPa</p>)}
+   </details>}
+   <details>
    <summary>Compare independent shell paths</summary>
-   <p>Use MPa at 0.4t and 1.0t every 45° on each side. Check the reference digest separately. This comparison does not establish mesh convergence.</p>
-   <button onClick={()=>triggerTextDownload("shell-input.json",JSON.stringify({deck:level.deck,method:"",digest:"",
+   <p>Template uses mesh-edge interpolation at 0.4t and 1.0t every 45° in MPa. Files without a basis compare raw ring values only. Check the reference digest separately. This comparison does not establish mesh convergence.</p>
+   <button onClick={()=>triggerTextDownload("shell-input.json",JSON.stringify({basis:"mesh-edges",deck:level.deck,method:"",digest:"",
      rows:["header","branch"].flatMap(side=>Array.from({length:8},(_,i)=>({angle:i*45,side,s04:null,s10:null,mpa:null})))}),"application/json")}>Reference template</button>
    <label>Shell reference JSON<input type="file" accept=".json" onChange={e=>{
      const file=e.target.files?.[0];if(file)void read(file);e.target.value="";
    }}/></label>
    <p role="status">{issue}</p>
    {rows&&report&&<>
-    <p>{report.file.method} · {rows.filter(r=>Math.abs(r.errorPct)<=5).length}/16 within 5% · hotspot MPa</p>
+    <p>{report.file.basis?"Interpolated":"Raw rings"} · {report.file.method} · {rows.filter(r=>Math.abs(r.errorPct)<=5).length}/16 within 5% · hotspot MPa</p>
     <button onClick={()=>triggerTextDownload("paths.json",JSON.stringify({reference:report.file,rows}),"application/json")}>Export path comparison</button>
     <table><thead><tr><th>Path</th><th>UI</th><th>Ref</th><th>Δ %</th></tr></thead>
     <tbody>{rows.map(r=><tr key={r.side+r.angle}><td>{r.side[0].toUpperCase()} {r.angle}°</td>
       <td>{r.ui.toFixed(2)}</td><td>{r.mpa.toFixed(2)}</td><td>{r.errorPct.toFixed(2)}{Math.abs(r.errorPct)>5?" ⚠":""}</td></tr>)}</tbody></table>
    </>}
- </details>;
+ </details></>;
 }

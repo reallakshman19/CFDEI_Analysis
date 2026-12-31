@@ -116,7 +116,7 @@ export function LevelResult(props:Props){
     <p>Header hoop {fmt(l.result.barlowHoopMpa)} · header hotspot {fmt(l.result.maxHeaderHotspotMpa)} · branch hotspot {fmt(l.result.maxBranchHotspotMpa)}</p>
     <TeeReference key={JSON.stringify(l.deck)} level={l}/>
     <details><summary>Weld toe paths · {l.result.polarHotspots.length} stations</summary>
-      <p>Each row shows the 0.4t and 1.0t samples then the hotspot in MPa. The extrapolation retains a minimum of the 0.4t stress. H = header, B = branch.</p>
+      <p>Each row shows the two raw mesh rings then the hotspot in MPa. The extrapolation retains a minimum of the first ring stress. H = header, B = branch.</p>
       {l.result.polarHotspots.map(h=><p key={h.angleDeg}>{fmt(h.angleDeg)}° · H {fmt(h.header04tMpa)} / {fmt(h.header10tMpa)} → {fmt(h.headerHotspotMpa)}
         <br/>B {fmt(h.branch04tMpa)} / {fmt(h.branch10tMpa)} → {fmt(h.branchHotspotMpa)}</p>)}
     </details>

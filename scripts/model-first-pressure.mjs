@@ -65,18 +65,28 @@ export async function finer(k,{page,click,choose,fill,download,shot,checks}){
    assert.equal(r.levels.length,3);assert.ok(r.comparisons.length>=6);
    if(tee){
      await page.getByText(/Weld toe paths · 56 stations/).click();
-     await page.getByText(/Each row shows the 0.4t/).scrollIntoViewIfNeeded();
+     await page.getByText(/Each row shows the two raw/).scrollIntoViewIfNeeded();
      await shot(name+"-path");
    }
    if(tee){
      if(process.env.TEE_RECORDS){
        await page.getByText("Compare independent shell paths").click();
        const input=page.getByLabel("Shell reference JSON");
+       await page.getByText(/Measured weld paths · 112 samples/).click();
+       await download("Export measured paths","distances-"+v+".json");
+       await shot("distances-"+v);
+       await page.getByText(/Measured weld paths · 112 samples/).click();
        await input.setInputFiles(process.env.TEE_RECORDS+"/ref-56-"+(3-v)+".json");
        await page.getByText(/Check source, shell geometry/).waitFor();
        await input.setInputFiles(process.env.TEE_RECORDS+"/ref-56-"+v+".json");
        const ref=JSON.parse(await download("Export path comparison","paths-"+v+".json"));
        assert.equal(ref.rows.length,16);await shot("reference-"+v);
+       if(process.env.MEASURED){
+         await input.setInputFiles(process.env.TEE_RECORDS+"/interpolated-"+v+".json");
+         await page.getByText(/Interpolated · SciPy/).waitFor();
+         const paths=JSON.parse(await download("Export path comparison","edge-"+v+".json"));
+         assert.equal(paths.reference.basis,"mesh-edges");await shot("edge-"+v);
+       }
        await page.getByText("Compare independent shell paths").click();
      }
      const shared=r.comparisons.filter(c=>c.grid===48&&c.quantity.includes("branchHotspotMpa at ")&&c.review);
