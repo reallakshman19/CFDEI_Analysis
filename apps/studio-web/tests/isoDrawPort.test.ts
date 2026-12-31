@@ -11,11 +11,15 @@ import {
   screenDeltaToWorldAxis,
 } from "../src/ui/piping/isoDrawCore";
 import {
+  applyIsoSectionToSegment,
+  attachFlangeAtValvePort,
   createIsoOffsetJog,
   deleteIsoEntity,
   extendIsoRoute,
   resolveIsoProcessDefaults,
+  resolveStationFraction,
   spliceIsoInlineComponent,
+  spliceValveAssembly,
   stretchIsoSegment,
 } from "../src/ui/piping/isoDrawActions";
 import { emptyNetwork } from "../src/ui/piping/modelCommands";
@@ -145,6 +149,38 @@ describe("3D ISO Draw Port (PipingTools_Analysis -> CFDEI_Analysis)", () => {
     // Delete & Source-protection checks
     const del = deleteIsoEntity(jog.net, { kind: "node", id: jog.net.nodes[2].id })!;
     expect(del.net.nodes.length).toBe(jog.net.nodes.length - 1);
+
+    // Flanged Valve Assembly (Start/Centre/End) + Valve-Face Flange + Downstream Spec Cascade
+    const lineStart = extendIsoRoute(emptyNetwork(), { fromNodeId: "n_0", deltaM: [6, 0, 0], defaults: def });
+    // Safe fallback using emptyNetwork()'s actual first node ID:
+    const blank = emptyNetwork();
+    const spanA = extendIsoRoute(blank, { fromNodeId: blank.nodes[0].id, deltaM: [6, 0, 0], defaults: def })!;
+    const spanB = extendIsoRoute(spanA.net, { fromNodeId: spanA.activeNodeId!, deltaM: [0, 4, 0], defaults: def })!;
+    void lineStart;
+
+    const stStart = resolveStationFraction(spanB.net, spanB.net.segments[0], "start", 400);
+    const stEnd = resolveStationFraction(spanB.net, spanB.net.segments[0], "end", 400);
+    expect(stStart.t).toBeLessThan(0.25);
+    expect(stEnd.t).toBeGreaterThan(0.75);
+
+    const asm = spliceValveAssembly(spanB.net, spanB.net.segments[0].id, "centre", def)!;
+    expect(asm.net.nodes.filter((n) => n.kind === "flange").length).toBe(2);
+    expect(asm.net.nodes.filter((n) => n.kind === "valve").length).toBe(1);
+    expect(installPiping(asm.net).issues).toEqual([]);
+
+    const singleV = spliceIsoInlineComponent(spanB.net, spanB.net.segments[0].id, "centre", "valve", def)!;
+    const mated = attachFlangeAtValvePort(singleV.net, singleV.activeNodeId!, def, "upstream")!;
+    expect(mated.net.nodes.filter((n) => n.kind === "flange").length).toBe(1);
+    expect(installPiping(mated.net).issues).toEqual([]);
+
+    const cascaded = applyIsoSectionToSegment(spanB.net, spanB.net.segments[0].id, {
+      nps: "10",
+      schedule: "40",
+      odMm: 273.1,
+      wallMm: 9.27,
+      source: 'ASME B36.10M 10" Sch 40',
+    }, true)!;
+    expect(cascaded.net.segments.every((s) => s.outerDiameterMm === 273.1)).toBe(true);
 
     const protectedNet = {
       ...s2.net,

@@ -143,7 +143,7 @@ export default function ModelWorkbench(p:Props) {
     <span>EI screening</span> · {p.report.governingMechanism} {p.report.maxLof.toFixed(2)} · {p.report.governingBand}
     <br/><small>Green low · Amber medium · Red high</small>
   </div>}
-  {!p.focused&&<aside className={"mf mf-panel"+(tab==="Analysis"||tab==="Results"?" mf-wide":"")} aria-label="Piping properties">
+  {!p.focused&&tab!=="ISO Draw"&&<aside className={"mf mf-panel"+(tab==="Analysis"||tab==="Results"?" mf-wide":"")} aria-label="Piping properties">
     <div className="mf-line"><span>REV {p.doc.engineering?.pipingRevision??0} · {lineLength.toFixed(3)} m</span>
       <button onClick={()=>{setTree(!tree);show("3D Model");}}>{tree?"Properties":"Tree"} ({net.nodes.length})</button></div>
     {net.segments.length>=500&&<button title="Line view, grid pauses during orbit" aria-pressed={lines} onClick={()=>simplify(!lines)}>Centerlines</button>}
@@ -160,7 +160,7 @@ export default function ModelWorkbench(p:Props) {
     </select>}
     {error&&<p role="alert" className="mf-alert">{error}</p>}
     {["historical","unverified"].includes(freshness)&&<p className="mf-alert">Historical stress inputs · Review again</p>}
-    {!tree&&(tab==="3D Model"||tab==="ISO Draw")&&net.segments.length>=500&&<DirectFinder key={net.id} net={net} pick={focus}/>}
+    {!tree&&tab==="3D Model"&&net.segments.length>=500&&<DirectFinder key={net.id} net={net} pick={focus}/>}
     {tree&&<ModelTree net={net} pick={focus}/>}
     {tab==="Project"&&<>
       <h3>Project files</h3>
@@ -181,7 +181,7 @@ export default function ModelWorkbench(p:Props) {
       {bound&&<p className="mf-alert">UXML preserves original source records and reviewed guide gaps. Save other display edits to the native project.</p>}
       <p>{p.status}</p>
     </>}
-    {(tab==="3D Model"||tab==="ISO Draw")&&<div hidden={tree}>
+    {tab==="3D Model"&&<div hidden={tree}>
       <h3>{span?"Span properties":bound?"Source topology":"Route pipe"}</h3>
       <p className="mf-note">{span?.label??start?.label??"Pick a port on the model or in Tree"} {start&&!span&&" · "+start.kind}</p>
       {!bound&&<RouteLibrary net={net} start={start?.id} span={span?.id} commit={commit} apply={apply}

@@ -1,4 +1,4 @@
-import type { PipingNodeKind, PipingSegmentSpec } from "@g3d/core-contracts";
+import type { AsmeFlangeClass, PipingNodeKind, PipingNodeSpec, PipingSegmentSpec } from "@g3d/core-contracts";
 import type { PipingPickHit } from "@g3d/viewport-gpu";
 import { useState } from "react";
 import {
@@ -9,13 +9,15 @@ import {
   type IsoSignedAxis,
   type IsoViewPreset,
 } from "./isoDrawCore";
-import { ASME_PIPE_SCHEDULES_CATALOG } from "./pipingSpecCatalog";
+import type { InlineStationPreset } from "./isoDrawFittingOps";
+import type { IsoPlacementTool } from "./IsoSpecDrawer";
 
-export type IsoToolMode = "select" | "route" | "split_fitting";
+export type IsoCanvasMode = "select" | "extend" | "support";
 
 interface Props {
   editAllowed: boolean;
-  toolMode: IsoToolMode;
+  canvasMode: IsoCanvasMode;
+  activeTool: IsoPlacementTool;
   viewPreset: IsoViewPreset;
   axisLock: IsoAxisLock;
   autoAxis: IsoSignedAxis;
@@ -23,7 +25,8 @@ interface Props {
   autoElbow: boolean;
   elbowRatioD: 1.5 | 1.0;
   draftPlane: IsoDraftPlane;
-  activeNodeLabel: string;
+  ratingClass: AsmeFlangeClass;
+  activeNode: PipingNodeSpec | undefined;
   selectedSeg: PipingSegmentSpec | undefined;
   selectedSegLenM: number | null;
   selection: PipingPickHit | null;
@@ -31,7 +34,8 @@ interface Props {
   canUndo: boolean;
   canRedo: boolean;
   notice: string | null;
-  onSetToolMode: (m: IsoToolMode) => void;
+  onSelectMode: (m: IsoCanvasMode) => void;
+  onSelectFittingTool: (t: IsoPlacementTool) => void;
   onSelectPreset: (p: IsoViewPreset) => void;
   onFitView: () => void;
   onToggleGrid: () => void;
@@ -42,243 +46,274 @@ interface Props {
   onSetDraftPlane: (pl: IsoDraftPlane) => void;
   onAddAxisLeg: (lengthM: number, endKind: PipingNodeKind) => void;
   onAddXyzTarget: (rawXyz: string, unit: "m" | "mm") => void;
-  onSpliceInline: (kind: Exclude<PipingNodeKind, "free">, minorNps?: string) => void;
-  onCreateJog: (axis: "X" | "Y" | "Z", offsetM: number) => void;
-  onStretchSpan: (lengthM: number) => void;
+  onPlaceOnSegment: (
+    kind: "valve" | "flange" | "reducer",
+    station: InlineStationPreset,
+    opts?: { withFlanges?: boolean; minorNps?: string }
+  ) => void;
+  onMateFlangeAtValve: (valveId: string, side: "auto" | "upstream" | "downstream") => void;
+  onSetSupportKind: (nodeId: string, kind: "free" | "anchor" | "guide") => void;
+  onPromoteNode: (nodeId: string, kind: "elbow" | "tee") => void;
   onDeleteSelected: () => void;
   onUndo: () => void;
   onRedo: () => void;
   onSwitchTo3dSolid: () => void;
 }
 
-const END_KINDS: ReadonlyArray<{ kind: PipingNodeKind; label: string }> = [
-  { kind: "free", label: "Pipe End" },
-  { kind: "anchor", label: "Anchor" },
-  { kind: "guide", label: "Guide" },
+const FITTING_BUTTONS: ReadonlyArray<{ id: IsoPlacementTool; label: string }> = [
+  { id: "PIPE", label: "Pipe" },
+  { id: "ELBOW", label: "Elbow" },
+  { id: "TEE", label: "Tee" },
+  { id: "REDUCER", label: "Reducer" },
+  { id: "VALVE", label: "Valve" },
+  { id: "FLANGE", label: "Flange" },
 ];
 
 export function IsoDrawToolbar(p: Props) {
-  const [entryMode, setEntryMode] = useState<"axis" | "xyz">("axis");
-  const [lenInput, setLenInput] = useState("2.5");
-  const [lenUnit, setLenUnit] = useState<"m" | "mm">("m");
-  const [endKind, setEndKind] = useState<PipingNodeKind>("free");
-  const [xyzInput, setXyzInput] = useState("3, 0.8, 0");
-  const [jogAxis, setJogAxis] = useState<"X" | "Y" | "Z">("Y");
-  const [jogOffset, setJogOffset] = useState("0.8");
-  const [minorNps, setMinorNps] = useState("6");
-  const [stretchVal, setStretchVal] = useState("");
-
-  const effectiveSegLen = stretchVal || (p.selectedSegLenM !== null ? p.selectedSegLenM.toFixed(3) : "");
-
   return (
-    <>
-      {/* Top ISO Draw Command Ribbon */}
-      <div className="iso-top-bar">
-        <div className="iso-pill-group">
-          <button type="button" data-iso-tool="select" aria-pressed={p.toolMode === "select"} onClick={() => p.onSetToolMode("select")}>
+    <section className="iso-strip" data-iso-strip>
+      <div className="iso-strip-row" role="toolbar" aria-label="3D Iso Draw toolbar">
+        <div className="iso-tool-group" role="group" aria-label="Mode">
+          <span className="iso-tool-group-label">Mode</span>
+          <button type="button" className="seg-btn" aria-pressed={p.canvasMode === "select"} onClick={() => p.onSelectMode("select")}>
             Select
           </button>
-          <button
-            type="button"
-            data-iso-tool="route"
-            aria-pressed={p.toolMode === "route"}
-            disabled={!p.editAllowed}
-            onClick={() => p.onSetToolMode("route")}
-          >
-            + ISO Route
+          <button type="button" className="seg-btn" aria-pressed={p.canvasMode === "extend"} disabled={!p.editAllowed} onClick={() => p.onSelectMode("extend")}>
+            Extend route
           </button>
-          <button
-            type="button"
-            data-iso-tool="split_fitting"
-            aria-pressed={p.toolMode === "split_fitting"}
-            disabled={!p.editAllowed}
-            onClick={() => p.onSetToolMode("split_fitting")}
-            title="Click a pipe segment to splice Valve, Flange, or Reducer"
-          >
-            Inline Fitting
+          <button type="button" className="seg-btn" aria-pressed={p.canvasMode === "support"} disabled={!p.editAllowed} onClick={() => p.onSelectMode("support")}>
+            Support
           </button>
         </div>
 
-        <div className="iso-pill-group">
-          {(["iso-ne", "iso-nw", "plan", "front", "side"] as IsoViewPreset[]).map((preset) => (
-            <button key={preset} type="button" aria-pressed={p.viewPreset === preset} onClick={() => p.onSelectPreset(preset)}>
+        <div className="iso-tool-group" role="group" aria-label="Fittings">
+          <span className="iso-tool-group-label">Fittings</span>
+          {FITTING_BUTTONS.map((btn) => (
+            <button
+              key={btn.id}
+              type="button"
+              className="seg-btn"
+              data-iso-comp={btn.id}
+              aria-pressed={p.activeTool === btn.id}
+              disabled={!p.editAllowed}
+              onClick={() => p.onSelectFittingTool(btn.id)}
+            >
+              {btn.label}
+            </button>
+          ))}
+        </div>
+
+        <div className="iso-tool-group" role="group" aria-label="View">
+          {(["iso-ne", "plan", "front", "side"] as IsoViewPreset[]).map((preset) => (
+            <button key={preset} type="button" className="seg-btn" aria-pressed={p.viewPreset === preset} onClick={() => p.onSelectPreset(preset)}>
               {ISO_VIEW_PRESETS[preset].label}
             </button>
           ))}
-          <button type="button" onClick={p.onFitView}>Fit</button>
-          <button type="button" aria-pressed={p.gridVisible} onClick={p.onToggleGrid}>Grid</button>
-        </div>
-
-        <div className="iso-pill-group">
-          <button type="button" aria-pressed={p.autoElbow} onClick={p.onToggleAutoElbow} title="Automatically place dimensioned elbows at route turns">
+          <button type="button" className="seg-btn" onClick={p.onFitView}>Fit</button>
+          <button type="button" className="seg-btn" aria-pressed={p.gridVisible} onClick={p.onToggleGrid}>Grid</button>
+          <button type="button" className="seg-btn" aria-pressed={p.autoElbow} onClick={p.onToggleAutoElbow}>
             {p.autoElbow ? `Auto ${p.elbowRatioD}D` : "Miter"}
           </button>
           {p.autoElbow && (
-            <button type="button" onClick={p.onToggleElbowRatio} title="Switch 1.5D LR vs 1.0D SR elbow ratio">
+            <button type="button" className="seg-btn" onClick={p.onToggleElbowRatio} title="Toggle 1.5D vs 1.0D">
               {p.elbowRatioD}D
             </button>
           )}
-          <button type="button" onClick={p.onCycleStepM} title="Drag grid snap increment">
-            Step {p.stepM}m
+          <button type="button" className="seg-btn" onClick={p.onCycleStepM} title="Drag grid step">
+            {p.stepM}m
           </button>
-          <button type="button" onClick={p.onUndo} disabled={!p.canUndo}>Undo</button>
-          <button type="button" onClick={p.onRedo} disabled={!p.canRedo}>Redo</button>
-          {p.selection && (
-            <button type="button" className="iso-danger-btn" disabled={!p.editAllowed} onClick={p.onDeleteSelected}>
-              Del
-            </button>
-          )}
-          <button type="button" className="iso-accent-btn" onClick={p.onSwitchTo3dSolid}>
+        </div>
+
+        <div className="iso-tool-group" role="group" aria-label="Edit">
+          <button type="button" className="seg-btn" onClick={p.onUndo} disabled={!p.canUndo}>Undo</button>
+          <button type="button" className="seg-btn" onClick={p.onRedo} disabled={!p.canRedo}>Redo</button>
+          <button type="button" className="seg-btn iso-danger-btn" disabled={!p.editAllowed || !p.selection} onClick={p.onDeleteSelected}>
+            Delete
+          </button>
+          <button type="button" className="seg-btn iso-accent-btn" onClick={p.onSwitchTo3dSolid}>
             3D Solid
           </button>
         </div>
       </div>
+    </section>
+  );
+}
 
-      {/* Bottom Interactive Route Console */}
-      <div className="iso-bottom-dock">
-        {p.notice && <div className="iso-notice-pill">{p.notice}</div>}
+export function IsoBottomHudBar(p: Props) {
+  const [entryMode, setEntryMode] = useState<"axis" | "xyz">("axis");
+  const [lenInput, setLenInput] = useState("2.5");
+  const [lenUnit, setLenUnit] = useState<"m" | "mm">("m");
+  const [xyzInput, setXyzInput] = useState("4, 0.8, 0");
+  const [station, setStation] = useState<InlineStationPreset>("centre");
 
-        {p.selectedSeg ? (
-          <div className="iso-console-row">
-            <strong className="iso-origin-tag">
-              Span {p.selectedSeg.label} · {p.selectedSegLenM?.toFixed(3)} m
-            </strong>
-            <div className="iso-pill-group">
-              <button type="button" disabled={!p.editAllowed} onClick={() => p.onSpliceInline("valve")}>+ Valve</button>
-              <button type="button" disabled={!p.editAllowed} onClick={() => p.onSpliceInline("flange")}>+ Flange</button>
-              <button type="button" disabled={!p.editAllowed} onClick={() => p.onSpliceInline("anchor")}>+ Anchor</button>
-              <button type="button" disabled={!p.editAllowed} onClick={() => p.onSpliceInline("guide")}>+ Guide</button>
-              <select aria-label="Reducer outlet NPS" value={minorNps} onChange={(e) => setMinorNps(e.target.value)}>
-                {ASME_PIPE_SCHEDULES_CATALOG.map((r) => (
-                  <option key={r.nps} value={r.nps}>{r.nps}"</option>
-                ))}
-              </select>
-              <button type="button" disabled={!p.editAllowed} onClick={() => p.onSpliceInline("reducer", minorNps)}>+ Reducer</button>
+  const isValveNode = p.activeNode && (p.activeNode.kind === "valve" || p.activeNode.kind === "psv");
+  const isInlineTool = p.activeTool === "VALVE" || p.activeTool === "FLANGE" || p.activeTool === "REDUCER";
+
+  return (
+    <section className="iso-bottom-hud" data-iso-bottom-hud aria-label="Drawing actions">
+      <div className="iso-hud-body">
+        {p.canvasMode === "support" && p.activeNode ? (
+          <div className="iso-hud-row">
+            <div className="iso-range-inputs">
+              <strong className="iso-route-origin">Support @ {p.activeNode.label} ({p.activeNode.kind})</strong>
+              <button type="button" className="iso-mini-btn" disabled={!p.editAllowed} onClick={() => p.onSetSupportKind(p.activeNode!.id, "anchor")}>
+                Anchor (6 DOF)
+              </button>
+              <button type="button" className="iso-mini-btn" disabled={!p.editAllowed} onClick={() => p.onSetSupportKind(p.activeNode!.id, "guide")}>
+                Lateral Guide
+              </button>
+              <button type="button" className="iso-mini-btn" disabled={!p.editAllowed} onClick={() => p.onSetSupportKind(p.activeNode!.id, "free")}>
+                Clear Restraint
+              </button>
             </div>
-            <form
-              className="iso-inline-form"
-              onSubmit={(e) => {
-                e.preventDefault();
-                const val = Number(effectiveSegLen);
-                if (Number.isFinite(val) && val >= 0.05) {
-                  p.onStretchSpan(val);
-                  setStretchVal("");
-                }
-              }}
-            >
-              <span>Stretch m:</span>
-              <input value={effectiveSegLen} onChange={(e) => setStretchVal(e.target.value)} aria-label="Segment length metres" />
-              <button type="submit" disabled={!p.editAllowed}>Apply</button>
-            </form>
-            <form
-              className="iso-inline-form"
-              onSubmit={(e) => {
-                e.preventDefault();
-                const off = Number(jogOffset);
-                if (Number.isFinite(off) && Math.abs(off) >= 0.1) p.onCreateJog(jogAxis, off);
-              }}
-            >
-              <span>5-Leg Jog:</span>
-              <select value={jogAxis} onChange={(e) => setJogAxis(e.target.value as "X" | "Y" | "Z")} aria-label="Jog offset axis">
-                <option value="X">X</option>
-                <option value="Y">Y (Elev)</option>
-                <option value="Z">Z</option>
-              </select>
-              <input value={jogOffset} onChange={(e) => setJogOffset(e.target.value)} aria-label="Jog offset metres" />
-              <button type="submit" disabled={!p.editAllowed}>Jog</button>
-            </form>
+          </div>
+        ) : isValveNode && p.activeTool === "FLANGE" ? (
+          <div className="iso-hud-row">
+            <div className="iso-range-inputs">
+              <strong className="iso-route-origin">Valve {p.activeNode!.label} · Class {p.ratingClass}# Flange</strong>
+              <button type="button" className="iso-apply-btn" disabled={!p.editAllowed} onClick={() => p.onMateFlangeAtValve(p.activeNode!.id, "upstream")}>
+                + Inlet Flange
+              </button>
+              <button type="button" className="iso-apply-btn" disabled={!p.editAllowed} onClick={() => p.onMateFlangeAtValve(p.activeNode!.id, "downstream")}>
+                + Outlet Flange
+              </button>
+            </div>
+          </div>
+        ) : p.selectedSeg && isInlineTool ? (
+          <div className="iso-hud-row">
+            <div className="iso-range-inputs">
+              <strong className="iso-route-origin">
+                Place {p.activeTool} on {p.selectedSeg.label} ({p.selectedSegLenM?.toFixed(2)}m)
+              </strong>
+              {(["start", "centre", "end"] as InlineStationPreset[]).map((st) => (
+                <button
+                  key={st}
+                  type="button"
+                  className={`iso-ax-btn ${station === st ? "active" : ""}`}
+                  onClick={() => setStation(st)}
+                >
+                  {st === "start" ? "Start" : st === "centre" ? "Centre" : "End"}
+                </button>
+              ))}
+              {p.activeTool === "VALVE" && (
+                <>
+                  <button type="button" className="iso-apply-btn" disabled={!p.editAllowed} onClick={() => p.onPlaceOnSegment("valve", station)}>
+                    Place Valve
+                  </button>
+                  <button type="button" className="iso-mini-btn" disabled={!p.editAllowed} onClick={() => p.onPlaceOnSegment("valve", station, { withFlanges: true })}>
+                    + Flanged Assembly
+                  </button>
+                </>
+              )}
+              {p.activeTool === "FLANGE" && (
+                <button type="button" className="iso-apply-btn" disabled={!p.editAllowed} onClick={() => p.onPlaceOnSegment("flange", station)}>
+                  Place Flange Pair
+                </button>
+              )}
+              {p.activeTool === "REDUCER" && (
+                <button type="button" className="iso-apply-btn" disabled={!p.editAllowed} onClick={() => p.onPlaceOnSegment("reducer", station, { minorNps: "6" })}>
+                  Place Reducer (6")
+                </button>
+              )}
+            </div>
+          </div>
+        ) : p.selectedSeg ? (
+          <div className="iso-hud-row">
+            <div className="iso-range-inputs">
+              <strong className="iso-route-origin">
+                {p.selectedSeg.label} · {p.selectedSegLenM?.toFixed(3)} m ({p.selectedSeg.npsLabel} Sch {p.selectedSeg.schedule})
+              </strong>
+              <button type="button" className="iso-mini-btn" disabled={!p.editAllowed} onClick={() => p.onPlaceOnSegment("valve", "centre")}>
+                + Valve
+              </button>
+              <button type="button" className="iso-mini-btn" disabled={!p.editAllowed} onClick={() => p.onPlaceOnSegment("valve", "centre", { withFlanges: true })}>
+                + Flanged Valve
+              </button>
+              <button type="button" className="iso-mini-btn" disabled={!p.editAllowed} onClick={() => p.onPlaceOnSegment("flange", "centre")}>
+                + Flange
+              </button>
+              <button type="button" className="iso-mini-btn" disabled={!p.editAllowed} onClick={() => p.onPlaceOnSegment("reducer", "centre", { minorNps: "6" })}>
+                + Reducer
+              </button>
+              <button type="button" className="iso-mini-btn" onClick={() => p.onSelectMode("extend")}>
+                Extend route
+              </button>
+            </div>
           </div>
         ) : (
-          <div className="iso-console-row">
-            <strong className="iso-origin-tag">From {p.activeNodeLabel}</strong>
-
-            <div className="iso-pill-group">
-              <button type="button" aria-pressed={entryMode === "axis"} onClick={() => setEntryMode("axis")}>Axis</button>
-              <button type="button" aria-pressed={entryMode === "xyz"} onClick={() => setEntryMode("xyz")}>XYZ</button>
+          <div className="iso-hud-row">
+            <div className="iso-range-inputs">
+              <strong className="iso-route-origin">From {p.activeNode?.label ?? "Origin"}</strong>
+              <div className="iso-axis-pills">
+                <button type="button" className={`iso-ax-btn ${entryMode === "axis" ? "active" : ""}`} onClick={() => setEntryMode("axis")}>Axis</button>
+                <button type="button" className={`iso-ax-btn ${entryMode === "xyz" ? "active" : ""}`} onClick={() => setEntryMode("xyz")}>XYZ</button>
+              </div>
+              {entryMode === "axis" ? (
+                <form
+                  className="iso-inline-form"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    const v = Number(lenInput);
+                    if (Number.isFinite(v) && v > 0) p.onAddAxisLeg(lenUnit === "mm" ? v * 0.001 : v, "free");
+                  }}
+                >
+                  <select value={p.axisLock} onChange={(e) => p.onSetAxisLock(e.target.value as IsoAxisLock)} aria-label="Route axis">
+                    <option value="AUTO">Auto ({ISO_AXIS_META[p.autoAxis].label})</option>
+                    {(["+X", "-X", "+Y", "-Y", "+Z", "-Z"] as IsoSignedAxis[]).map((ax) => (
+                      <option key={ax} value={ax}>{ISO_AXIS_META[ax].label}</option>
+                    ))}
+                  </select>
+                  <input value={lenInput} onChange={(e) => setLenInput(e.target.value)} aria-label="Run distance" data-iso-len-input />
+                  <select value={lenUnit} onChange={(e) => setLenUnit(e.target.value as "m" | "mm")} aria-label="Distance unit">
+                    <option value="m">m</option>
+                    <option value="mm">mm</option>
+                  </select>
+                  <button type="submit" className="iso-apply-btn" disabled={!p.editAllowed} data-iso-add-btn>
+                    + Add Pipe
+                  </button>
+                  <div className="iso-axis-pills">
+                    {[1, 2, 3, 5].map((mVal) => (
+                      <button key={mVal} type="button" className="iso-mini-btn" disabled={!p.editAllowed} onClick={() => p.onAddAxisLeg(mVal, "free")}>
+                        +{mVal}m
+                      </button>
+                    ))}
+                  </div>
+                </form>
+              ) : (
+                <form
+                  className="iso-inline-form"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    p.onAddXyzTarget(xyzInput, lenUnit);
+                  }}
+                >
+                  <div className="iso-axis-pills">
+                    {(["3D", "XZ", "XY", "YZ"] as IsoDraftPlane[]).map((pl) => (
+                      <button key={pl} type="button" className={`iso-ax-btn ${p.draftPlane === pl ? "active" : ""}`} onClick={() => p.onSetDraftPlane(pl)}>
+                        {pl}
+                      </button>
+                    ))}
+                  </div>
+                  <input className="iso-xyz-input" value={xyzInput} onChange={(e) => setXyzInput(e.target.value)} placeholder="X, Y, Z" aria-label="Target XYZ coordinates" data-iso-xyz-input />
+                  <select value={lenUnit} onChange={(e) => setLenUnit(e.target.value as "m" | "mm")} aria-label="XYZ unit">
+                    <option value="m">m</option>
+                    <option value="mm">mm</option>
+                  </select>
+                  <button type="submit" className="iso-apply-btn" disabled={!p.editAllowed} data-iso-xyz-btn>
+                    Route XYZ
+                  </button>
+                </form>
+              )}
             </div>
-
-            {entryMode === "axis" ? (
-              <form
-                className="iso-inline-form"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  const num = Number(lenInput);
-                  if (!Number.isFinite(num) || num <= 0) return;
-                  p.onAddAxisLeg(lenUnit === "mm" ? num * 0.001 : num, endKind);
-                }}
-              >
-                <select value={p.axisLock} onChange={(e) => p.onSetAxisLock(e.target.value as IsoAxisLock)} aria-label="Route axis">
-                  <option value="AUTO">Auto ({ISO_AXIS_META[p.autoAxis].label})</option>
-                  {(["+X", "-X", "+Y", "-Y", "+Z", "-Z"] as IsoSignedAxis[]).map((ax) => (
-                    <option key={ax} value={ax}>{ISO_AXIS_META[ax].label}</option>
-                  ))}
-                </select>
-                <input
-                  value={lenInput}
-                  onChange={(e) => setLenInput(e.target.value)}
-                  aria-label="Run distance"
-                  data-iso-len-input
-                />
-                <select value={lenUnit} onChange={(e) => setLenUnit(e.target.value as "m" | "mm")} aria-label="Distance unit">
-                  <option value="m">m</option>
-                  <option value="mm">mm</option>
-                </select>
-                <select value={endKind} onChange={(e) => setEndKind(e.target.value as PipingNodeKind)} aria-label="End fitting">
-                  {END_KINDS.map((k) => (
-                    <option key={k.kind} value={k.kind}>{k.label}</option>
-                  ))}
-                </select>
-                <button type="submit" className="iso-primary-btn" disabled={!p.editAllowed} data-iso-add-btn>
-                  + Add Pipe
-                </button>
-                <div className="iso-detents">
-                  {[1, 2, 3, 5].map((mVal) => (
-                    <button
-                      key={mVal}
-                      type="button"
-                      disabled={!p.editAllowed}
-                      onClick={() => p.onAddAxisLeg(mVal, endKind)}
-                    >
-                      +{mVal}m
-                    </button>
-                  ))}
-                </div>
-              </form>
-            ) : (
-              <form
-                className="iso-inline-form"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  p.onAddXyzTarget(xyzInput, lenUnit);
-                }}
-              >
-                <div className="iso-pill-group">
-                  {(["3D", "XZ", "XY", "YZ"] as IsoDraftPlane[]).map((pl) => (
-                    <button key={pl} type="button" aria-pressed={p.draftPlane === pl} onClick={() => p.onSetDraftPlane(pl)}>
-                      {pl}
-                    </button>
-                  ))}
-                </div>
-                <input
-                  className="iso-xyz-input"
-                  value={xyzInput}
-                  onChange={(e) => setXyzInput(e.target.value)}
-                  placeholder="X, Y, Z"
-                  aria-label="Target XYZ coordinates"
-                  data-iso-xyz-input
-                />
-                <select value={lenUnit} onChange={(e) => setLenUnit(e.target.value as "m" | "mm")} aria-label="XYZ unit">
-                  <option value="m">m</option>
-                  <option value="mm">mm</option>
-                </select>
-                <button type="submit" className="iso-primary-btn" disabled={!p.editAllowed} data-iso-xyz-btn>
-                  Route XYZ
-                </button>
-              </form>
-            )}
           </div>
         )}
       </div>
-    </>
+
+      {p.notice && (
+        <div className="iso-hud-notices">
+          <div className={`iso-banner ${/short|block|different|error|already/i.test(p.notice) ? "is-err" : "is-info"}`}>{p.notice}</div>
+        </div>
+      )}
+    </section>
   );
 }

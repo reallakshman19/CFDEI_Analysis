@@ -1,93 +1,21 @@
-import type {
-  AsmeFlangeClass,
-  FluidPhase,
-  PipingNetworkSpec,
-  PipingNodeKind,
-  PipingNodeSpec,
-  PipingSegmentSpec,
-  PipingSupportClass,
-  Vec3,
-} from "@g3d/core-contracts";
+import type { PipingNetworkSpec, PipingSegmentSpec, Vec3 } from "@g3d/core-contracts";
 import type { PipingPickHit } from "@g3d/viewport-gpu";
 import { connectExistingNodes, deleteSelectedEntity, extrudePipeRun } from "./aivFivNetworkOps";
-import { lookupAsmeB169Reducer, lookupPipeCatalogSection, type ElbowRadiusType, type ValveStyle } from "./pipingSpecCatalog";
+import { lookupPipeCatalogSection } from "./pipingSpecCatalog";
 import { canvasSourceProtected } from "./pipingCanvasActions";
-import { applyInstalledDimension, promoteJunctionNode, suggestCatalogPart } from "./topoFixEngine";
+import { promoteJunctionNode, suggestCatalogPart } from "./topoFixEngine";
+import {
+  buildCommonRouteParams,
+  nextNodeLabel,
+  roundVec3,
+  stampHardwareDimensions,
+  type ExtendIsoRouteInput,
+  type IsoActionResult,
+  type IsoRouteProcessDefaults,
+} from "./isoDrawTypes";
 
-export interface IsoRouteProcessDefaults {
-  nps: string;
-  schedule: string;
-  outerDiameterMm: number;
-  wallThicknessMm: number;
-  fluidPhase: FluidPhase;
-  fluidDensityKgM3: number;
-  fluidVelocityMs: number;
-  speedOfSoundMs: number;
-  operatingPressurePa: number;
-  supportClass: PipingSupportClass;
-  ratingClass?: AsmeFlangeClass;
-  valveStyle?: ValveStyle;
-  elbowType?: ElbowRadiusType;
-}
-
-export interface ExtendIsoRouteInput {
-  fromNodeId: string;
-  deltaM: Vec3;
-  snapNodeId?: string | null;
-  endKind?: PipingNodeKind;
-  endLabel?: string;
-  autoFittings?: boolean;
-  defaults: IsoRouteProcessDefaults;
-}
-
-export interface IsoActionResult {
-  net: PipingNetworkSpec;
-  selection: PipingPickHit | null;
-  activeNodeId: string | null;
-  label: string;
-  notice?: string;
-}
-
-function roundVec3(v: Vec3): Vec3 {
-  return [Number(v[0].toFixed(3)), Number(v[1].toFixed(3)), Number(v[2].toFixed(3))];
-}
-
-function nextNodeLabel(net: PipingNetworkSpec, prefix = "N"): string {
-  const used = new Set(net.nodes.map((n) => n.label));
-  let idx = net.nodes.length + 1;
-  while (used.has(`${prefix}-${idx}`)) idx += 1;
-  return `${prefix}-${idx}`;
-}
-
-function stampHardwareDimensions(
-  net: PipingNetworkSpec,
-  nodeId: string,
-  defaults: IsoRouteProcessDefaults
-): PipingNetworkSpec {
-  const node = net.nodes.find((n) => n.id === nodeId);
-  if (!node) return net;
-  if (node.kind === "anchor" || node.kind === "guide") {
-    const family = node.kind === "anchor" ? "ANCHOR" : "GUIDE";
-    return {
-      ...net,
-      nodes: net.nodes.map((n) =>
-        n.id === nodeId
-          ? {
-              ...n,
-              supportClass: node.kind === "anchor" ? "stiff" : "medium_stiff",
-              supports: [{ id: `${nodeId}_${family.toLowerCase()}`, family, tag: node.label }],
-            }
-          : n
-      ),
-    };
-  }
-  const part = suggestCatalogPart(net, node, {
-    ratingClass: defaults.ratingClass ?? net.lineClass?.ratingClass,
-    valveStyle: defaults.valveStyle ?? "globe_control",
-    elbowType: defaults.elbowType ?? "LR_1_5D",
-  });
-  return part ? applyInstalledDimension(net, nodeId, part) : net;
-}
+export * from "./isoDrawTypes";
+export * from "./isoDrawFittingOps";
 
 function applyAutoFittingAtOrigin(
   net: PipingNetworkSpec,
@@ -177,18 +105,7 @@ export function extendIsoRoute(net: PipingNetworkSpec, input: ExtendIsoRouteInpu
   if (!from) return null;
 
   const { defaults } = input;
-  const common = {
-    npsLabel: defaults.nps.endsWith('"') ? defaults.nps : `${defaults.nps}"`,
-    schedule: defaults.schedule,
-    outerDiameterMm: defaults.outerDiameterMm,
-    wallThicknessMm: defaults.wallThicknessMm,
-    fluidPhase: defaults.fluidPhase,
-    fluidDensityKgM3: defaults.fluidDensityKgM3,
-    fluidVelocityMs: defaults.fluidVelocityMs,
-    speedOfSoundMs: defaults.speedOfSoundMs,
-    operatingPressurePa: defaults.operatingPressurePa,
-    supportClass: defaults.supportClass,
-  };
+  const common = buildCommonRouteParams(defaults);
 
   if (input.snapNodeId && input.snapNodeId !== from.id) {
     const target = net.nodes.find((n) => n.id === input.snapNodeId);
@@ -242,159 +159,6 @@ export function extendIsoRoute(net: PipingNetworkSpec, input: ExtendIsoRouteInpu
   };
 }
 
-export function spliceIsoInlineComponent(
-  net: PipingNetworkSpec,
-  segmentId: string,
-  stationT: number,
-  kind: Exclude<PipingNodeKind, "free">,
-  defaults: IsoRouteProcessDefaults,
-  minorNps?: string
-): IsoActionResult | null {
-  if (canvasSourceProtected(net)) return null;
-  const seg = net.segments.find((s) => s.id === segmentId);
-  if (!seg) return null;
-  const a = net.nodes.find((n) => n.id === seg.startNodeId);
-  const b = net.nodes.find((n) => n.id === seg.endNodeId);
-  if (!a || !b) return null;
-
-  const t = Math.max(0.1, Math.min(0.9, stationT));
-  const midPos = roundVec3([
-    a.positionM[0] + (b.positionM[0] - a.positionM[0]) * t,
-    a.positionM[1] + (b.positionM[1] - a.positionM[1]) * t,
-    a.positionM[2] + (b.positionM[2] - a.positionM[2]) * t,
-  ]);
-  const stamp = `${Date.now().toString(36)}_${Math.floor(Math.random() * 999)}`;
-  const midId = `n_${net.nodes.length + 1}_${stamp}`;
-  const midLabel = nextNodeLabel(net, kind === "valve" ? "VLV" : kind === "flange" ? "FLG" : "N");
-
-  const midNode: PipingNodeSpec = {
-    id: midId,
-    label: midLabel,
-    positionM: midPos,
-    kind,
-    weldType: "unreinforced_stub",
-    branchOdMm: seg.outerDiameterMm,
-    ...(kind === "valve" || kind === "psv"
-      ? {
-          acousticSource: {
-            p1Pa: 45e5,
-            p2Pa: seg.operatingPressurePa,
-            massFlowKgS: 24,
-            tempK: 315,
-            molecularWeight: 20,
-            gamma: 1.3,
-            flFactor: 0.72,
-            vaporPressurePa: 25000,
-            hostSegmentId: seg.id,
-          },
-        }
-      : {}),
-  };
-
-  let seg2 = { ...seg, id: `s_${net.segments.length + 1}_${stamp}`, startNodeId: midId, endNodeId: b.id, label: `${seg.npsLabel} ${midLabel} -> ${b.label}` };
-  if (kind === "reducer") {
-    const pickNps = minorNps || "6";
-    const downCat = lookupPipeCatalogSection(pickNps, seg.schedule);
-    if (!downCat || Math.abs(downCat.outerDiameterMm - seg.outerDiameterMm) < 0.5) return null;
-    seg2 = {
-      ...seg2,
-      npsLabel: downCat.npsLabel,
-      outerDiameterMm: downCat.outerDiameterMm,
-      wallThicknessMm: downCat.wallThicknessMm,
-      label: `${downCat.npsLabel} ${midLabel} -> ${b.label}`,
-    };
-  }
-
-  const seg1: PipingSegmentSpec = { ...seg, endNodeId: midId, label: `${seg.npsLabel} ${a.label} -> ${midLabel}` };
-  let nextNet: PipingNetworkSpec = {
-    ...net,
-    nodes: [...net.nodes, midNode],
-    segments: net.segments.flatMap((s) => (s.id === seg.id ? [seg1, seg2] : [s])),
-  };
-  if (kind === "reducer" && minorNps) {
-    const red = lookupAsmeB169Reducer(seg.npsLabel, minorNps);
-    nextNet = applyInstalledDimension(nextNet, midId, {
-      kind: "reducer",
-      sizeMm: red.lengthMm,
-      reference: red.reference,
-    });
-  } else {
-    nextNet = stampHardwareDimensions(nextNet, midId, defaults);
-  }
-
-  return {
-    net: nextNet,
-    selection: { kind: "node", id: midId },
-    activeNodeId: midId,
-    label: `Insert ${kind} (${midLabel})`,
-  };
-}
-
-export function createIsoOffsetJog(
-  net: PipingNetworkSpec,
-  segmentId: string,
-  axis: "X" | "Y" | "Z",
-  offsetM: number,
-  defaults: IsoRouteProcessDefaults
-): IsoActionResult | null {
-  if (canvasSourceProtected(net) || !Number.isFinite(offsetM) || Math.abs(offsetM) < 0.1) return null;
-  const seg = net.segments.find((s) => s.id === segmentId);
-  if (!seg) return null;
-  const a = net.nodes.find((n) => n.id === seg.startNodeId);
-  const b = net.nodes.find((n) => n.id === seg.endNodeId);
-  if (!a || !b) return null;
-
-  const spanVec: Vec3 = [b.positionM[0] - a.positionM[0], b.positionM[1] - a.positionM[1], b.positionM[2] - a.positionM[2]];
-  const L = Math.hypot(...spanVec);
-  if (L < 0.4) return null;
-  const u: Vec3 = [spanVec[0] / L, spanVec[1] / L, spanVec[2] / L];
-  const offDir: Vec3 = axis === "X" ? [1, 0, 0] : axis === "Y" ? [0, 1, 0] : [0, 0, 1];
-  if (Math.abs(u[0] * offDir[0] + u[1] * offDir[1] + u[2] * offDir[2]) > 0.9) return null;
-
-  const lead = L * 0.25;
-  const midLen = L * 0.5;
-  const p1 = roundVec3([a.positionM[0] + u[0] * lead, a.positionM[1] + u[1] * lead, a.positionM[2] + u[2] * lead]);
-  const p2 = roundVec3([p1[0] + offDir[0] * offsetM, p1[1] + offDir[1] * offsetM, p1[2] + offDir[2] * offsetM]);
-  const p3 = roundVec3([p2[0] + u[0] * midLen, p2[1] + u[1] * midLen, p2[2] + u[2] * midLen]);
-  const p4 = roundVec3([p3[0] - offDir[0] * offsetM, p3[1] - offDir[1] * offsetM, p3[2] - offDir[2] * offsetM]);
-
-  const stamp = Date.now().toString(36);
-  const baseIdx = net.nodes.length + 1;
-  const jNodes: PipingNodeSpec[] = [p1, p2, p3, p4].map((pos, idx) => ({
-    id: `n_jog_${baseIdx + idx}_${stamp}`,
-    label: `ELB-${baseIdx + idx}`,
-    positionM: pos,
-    kind: "elbow",
-    weldType: "unreinforced_stub",
-    branchOdMm: seg.outerDiameterMm,
-  }));
-
-  const chain = [a.id, jNodes[0].id, jNodes[1].id, jNodes[2].id, jNodes[3].id, b.id];
-  const newSegs: PipingSegmentSpec[] = [];
-  for (let i = 0; i < 5; i += 1) {
-    newSegs.push({
-      ...seg,
-      id: i === 0 ? seg.id : `s_jog_${net.segments.length + i}_${stamp}`,
-      label: `${seg.npsLabel} Jog ${i + 1}`,
-      startNodeId: chain[i],
-      endNodeId: chain[i + 1],
-    });
-  }
-
-  let nextNet: PipingNetworkSpec = {
-    ...net,
-    nodes: [...net.nodes, ...jNodes],
-    segments: net.segments.flatMap((s) => (s.id === seg.id ? newSegs : [s])),
-  };
-  for (const j of jNodes) nextNet = stampHardwareDimensions(nextNet, j.id, defaults);
-  return {
-    net: nextNet,
-    selection: { kind: "node", id: jNodes[1].id },
-    activeNodeId: jNodes[1].id,
-    label: `5-leg offset jog (${offsetM.toFixed(2)} m)`,
-  };
-}
-
 export function stretchIsoSegment(net: PipingNetworkSpec, segmentId: string, nextLengthM: number): IsoActionResult | null {
   if (canvasSourceProtected(net) || !Number.isFinite(nextLengthM) || nextLengthM < 0.05) return null;
   const seg = net.segments.find((s) => s.id === segmentId);
@@ -429,6 +193,17 @@ export function stretchIsoSegment(net: PipingNetworkSpec, segmentId: string, nex
     selection: { kind: "segment", id: seg.id },
     activeNodeId: b.id,
     label: `Set span ${nextLengthM.toFixed(3)} m`,
+  };
+}
+
+export function moveIsoNode(net: PipingNetworkSpec, nodeId: string, pos: Vec3): IsoActionResult | null {
+  if (canvasSourceProtected(net) || !pos.every(Number.isFinite)) return null;
+  const nextPos = roundVec3(pos);
+  return {
+    net: { ...net, nodes: net.nodes.map((n) => (n.id === nodeId ? { ...n, positionM: nextPos } : n)) },
+    selection: { kind: "node", id: nodeId },
+    activeNodeId: nodeId,
+    label: `Move ${nodeId}`,
   };
 }
 
