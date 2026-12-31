@@ -1,6 +1,6 @@
 import {MultiphaseBenchmarkReceiptPanel} from "./MultiphaseBenchmarkReceiptPanel";
 import {VenturiCavitationFields,VENTURI_EXAMPLE,VENTURI_SPEC} from "./VenturiCavitationFields";
-import {StratifiedSlugControlFields,WASP_SLUG_EXAMPLE,WASP_SLUG_SETTINGS} from "./StratifiedSlugControlFields";
+import {StratifiedSlugControlFields,WASP_SLUG_EXAMPLE,WASP_SLUG_SETTINGS,MOHMMED_SLUG_SETTINGS} from "./StratifiedSlugControlFields";
 import {VofPlugControlFields,VOF_PLUG_EXAMPLE} from "./VofPlugControlFields";
 import type {
   CfdExporterPort,
@@ -20,6 +20,7 @@ export interface CfdLbmModalProps {
   open: boolean;
   caseName: string;
   seedFoamSpec?: OpenFoamCaseSpec | null;
+  initialDomainMode?: "cavitation_venturi"|"stratified_slug_control";
   cfdExporter?: CfdExporterPort;
   lbmSolver?: LbmSolverPort;
   onClose: () => void;
@@ -33,8 +34,8 @@ function turboRgb(x: number): [number, number, number] {
   return [Math.round(r * 255), Math.round(g * 255), Math.round(b * 255)];
 }
 
-export function CfdLbmModal({ open, caseName, seedFoamSpec, cfdExporter, lbmSolver, onClose }: CfdLbmModalProps) {
-  const [tab, setTab] = useState<"lbm" | "openfoam">(seedFoamSpec ? "openfoam" : "lbm");
+export function CfdLbmModal({ open, caseName, seedFoamSpec, initialDomainMode, cfdExporter, lbmSolver, onClose }: CfdLbmModalProps) {
+  const [tab, setTab] = useState<"lbm" | "openfoam">(seedFoamSpec||initialDomainMode ? "openfoam" : "lbm");
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
   // LBM interactive wind tunnel / cooling state
@@ -58,7 +59,7 @@ export function CfdLbmModal({ open, caseName, seedFoamSpec, cfdExporter, lbmSolv
 
   // OpenFOAM escape-hatch case spec
   const [foamSpec, setFoamSpec] = useState<OpenFoamCaseSpec>({
-    caseName: caseName || "cad_wind_tunnel",
+    caseName: initialDomainMode==="cavitation_venturi"?"venturi_control":initialDomainMode==="stratified_slug_control"?"slug_control":caseName || "cad_wind_tunnel",
     solver: "simpleFoam",
     turbulence: "kOmegaSST",
     inletVelocityMs: [15, 0, 0],
@@ -69,6 +70,7 @@ export function CfdLbmModal({ open, caseName, seedFoamSpec, cfdExporter, lbmSolv
     snappyRefinementLevel: 2,
     boundaryLayerCount: 3,
     maxIterations: 500,
+    ...(initialDomainMode?{domainMode:initialDomainMode,...(initialDomainMode==="cavitation_venturi"?VENTURI_SPEC:WASP_SLUG_SETTINGS)}:{}),
   });
   const [selectedFileIdx, setSelectedFileIdx] = useState(0);
 
@@ -76,11 +78,11 @@ export function CfdLbmModal({ open, caseName, seedFoamSpec, cfdExporter, lbmSolv
   const foamBundle=foamBuild.bundle;
 
   useEffect(() => {
-    if (open && seedFoamSpec) {
+    if (open && seedFoamSpec && !initialDomainMode) {
       setFoamSpec(seedFoamSpec);
       setTab("openfoam");
     }
-  }, [open, seedFoamSpec]);
+  }, [open, seedFoamSpec,initialDomainMode]);
 
   // Reset LBM grid when modal opens or geometry/physics changes
   useEffect(() => {
@@ -287,7 +289,7 @@ export function CfdLbmModal({ open, caseName, seedFoamSpec, cfdExporter, lbmSolv
                 <div className="grid grid-cols-2 gap-2">
                   {(foamSpec.domainMode==="cavitation_venturi"||foamSpec.domainMode==="stratified_slug_control")&&<MultiphaseBenchmarkReceiptPanel/>}
                   {foamSpec.domainMode==="cavitation_venturi"&&<VenturiCavitationFields value={foamSpec.cavitationVenturi??VENTURI_EXAMPLE} onChange={v=>setFoamSpec({...foamSpec,cavitationVenturi:v,inletVelocityMs:[(v.regime==="reentrant"?13.5:13.7)*(.01667/.05)**2,0,0]})}/>}
-                  {foamSpec.domainMode==="stratified_slug_control"&&<StratifiedSlugControlFields value={foamSpec.stratifiedSlugControl??WASP_SLUG_EXAMPLE} onChange={v=>setFoamSpec({...foamSpec,stratifiedSlugControl:v,inletVelocityMs:[v.superficialLiquidMs+v.superficialGasMs,0,0]})}/>}
+                  {foamSpec.domainMode==="stratified_slug_control"&&<StratifiedSlugControlFields value={foamSpec.stratifiedSlugControl??WASP_SLUG_EXAMPLE} onChange={v=>setFoamSpec({...foamSpec,stratifiedSlugControl:v,inletVelocityMs:[v.superficialLiquidMs+v.superficialGasMs,0,0]})} onPreset={p=>setFoamSpec({...foamSpec,...(p==="WASP"?WASP_SLUG_SETTINGS:MOHMMED_SLUG_SETTINGS)})}/>}
                   {foamSpec.domainMode==="vof_plug_control"&&<VofPlugControlFields value={foamSpec.vofPlugControl??VOF_PLUG_EXAMPLE} onChange={v=>setFoamSpec({...foamSpec,vofPlugControl:v})}/>}
                   {foamSpec.domainMode==="laminar_channel"&&<><label>Channel benchmark<select aria-label="Channel benchmark" value={foamSpec.channelKind} onChange={e=>{const kind=e.target.value as NonNullable<OpenFoamCaseSpec["channelKind"]>;setFoamSpec({...foamSpec,channelKind:kind,solver:kind==="couette_startup"?"pimpleFoam":"simpleFoam",turbulence:"laminar",...(kind==="couette_startup"?{channelTimeStepS:foamSpec.channelTimeStepS??.025,maxIterations:256}:{})});}}><option value="poiseuille">Plane Poiseuille</option><option value="couette">Plane Couette</option><option value="couette_startup">Transient Couette force control</option></select></label>{foamSpec.channelKind==="couette_startup"&&<label>Fixed transient dt (s)<input aria-label="Fixed transient dt (s)" type="number" step="any" value={foamSpec.channelTimeStepS} onChange={e=>setFoamSpec({...foamSpec,channelTimeStepS:Number(e.target.value)})}/></label>}{([["Channel length (m)","channelLengthM"],["Channel gap (m)","channelGapM"],["Channel Nx","channelNx"],["Channel Ny","channelNy"]] as const).map(([label,key])=><label key={key}>{label}<input aria-label={label} type="number" step="any" value={foamSpec[key]} onChange={e=>setFoamSpec({...foamSpec,[key]:Number(e.target.value)})} className="w-full bg-slate-950 rounded px-2 py-1"/></label>)}</>}
                   {foamSpec.domainMode==="internal_pipe_bend"&&<><label>Elbow mesh method<select aria-label="Elbow mesh method" value={foamSpec.internalMeshMethod??"snappy"} onChange={e=>setFoamSpec({...foamSpec,internalMeshMethod:e.target.value as "snappy"|"body_fitted_elbow",forceFieldWriteIntervalSteps:e.target.value==="body_fitted_elbow"?foamSpec.forceFieldWriteIntervalSteps:undefined,recordPhysicalBoundaryForces:e.target.value==="body_fitted_elbow"?foamSpec.recordPhysicalBoundaryForces:false,bendRadiusRatio:foamSpec.bendRadiusRatio??1.5,bodyFitSectionCells:foamSpec.bodyFitSectionCells??12,bodyFitRadialCells:foamSpec.bodyFitRadialCells??6,baseCellCountX:foamSpec.baseCellCountX??76})}><option value="snappy">Surface snappy (held)</option><option value="body_fitted_elbow">Parametric body-fit O-grid (candidate)</option></select></label>{foamSpec.internalMeshMethod==="body_fitted_elbow"&&([['Bend R/D','bendRadiusRatio'],['Section cells','bodyFitSectionCells'],['Radial cells','bodyFitRadialCells'],['Total axial divisions','baseCellCountX']] as const).map(([l,k])=><label key={k}>{l}<input aria-label={l} type="number" step="any" value={foamSpec[k]} onChange={e=>setFoamSpec({...foamSpec,[k]:Number(e.target.value)})} className="w-full bg-slate-950 p-1"/></label>)}</>}

@@ -1,0 +1,51 @@
+name: CA-H04 H05 objective modes and workbench
+on:
+  push:
+    branches: [dot/ca-h04-h05-workbench-20261230]
+  workflow_dispatch:
+jobs:
+  frontend:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck:src && npm run typecheck:test && npm test -- --reporter=basic && npm run build && npm run check:dist && npm run check:daemon
+      - uses: actions/download-artifact@v4
+        with:
+          name: ca-g-slug-matrix-summary
+          repository: reallakshman19/CFDEI_Analysis
+          run-id: 52714241916
+          github-token: ${{ github.token }}
+          path: prior-slug
+      - uses: actions/download-artifact@v4
+        with:
+          name: h02-coarse
+          repository: reallakshman19/CFDEI_Analysis
+          run-id: 52734936949
+          github-token: ${{ github.token }}
+          path: h02-coarse-actual
+      - name: Actual blank UI links, previous physical HOLD receipt and modal families
+        run: |
+          npm install --no-save --package-lock=false playwright@1.51.1
+          npx playwright install --with-deps chromium
+          npm --workspace=@g3d/studio-web run preview -- --host 127.0.0.1 --port 4194 > /tmp/h045-preview.log 2>&1 &
+          for i in {1..60}; do curl -fsS http://127.0.0.1:4194/ > /dev/null && break; sleep 1; done
+          PIPE_STRESS_BROWSER_URL=http://127.0.0.1:4194/ CA_H_ACTUAL_RECEIPT="$PWD/prior-slug/slug-matrix-summary.json" CA_H02_ACTUAL_RECEIPT="$PWD/h02-coarse-actual/h02-comparison.json" CA_H045_BROWSER_OUTPUT="$PWD/h045-browser" node scripts/ca-h04-h05-browser.mjs
+          mkdir -p browser-evidence
+          PIPE_STRESS_BROWSER_URL=http://127.0.0.1:4194/ SCREENSHOT_DIR="$PWD/browser-evidence" node scripts/ca-adoption-browser.mjs
+          PIPE_STRESS_BROWSER_URL=http://127.0.0.1:4194/ SCREENSHOT_DIR="$PWD/browser-evidence" node scripts/ca-beam-ui-benchmarks.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: h045-browser-and-benchmarks
+          path: |
+            h045-browser
+            browser-evidence

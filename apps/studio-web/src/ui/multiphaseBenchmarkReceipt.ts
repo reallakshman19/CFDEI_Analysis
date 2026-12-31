@@ -2,7 +2,7 @@
  * or a structural load. Physical pass/fail is deliberately not inferred from numeric agreement. */
 type JsonRecord=Record<string,unknown>;
 export interface MultiphaseStation {x:number;computed:number;reference?:number;errorPct?:number;note:string}
-export interface MultiphaseView {name:string;method:string;axisLabel:string;quantityLabel:string;status:string;rows:MultiphaseStation[];note:string}
+export interface MultiphaseView {name:string;method:string;axisLabel:string;quantityLabel:string;status:string;rows:MultiphaseStation[];note:string;xMin?:number;yMax?:number;referenceLegend?:string}
 const obj=(v:unknown):JsonRecord=>{if(!v||typeof v!=="object"||Array.isArray(v))throw Error("Expected structured benchmark record.");return v as JsonRecord};
 const list=(v:unknown,max:number):unknown[]=>{if(!Array.isArray(v)||v.length===0||v.length>max)throw Error("Invalid or excessive benchmark row count.");return v};
 const num=(v:unknown):number=>{if(typeof v!=="number"||!Number.isFinite(v))throw Error("Benchmark contains a nonfinite or missing quantity.");return v};
@@ -47,9 +47,28 @@ function slug(v:unknown,name:string):MultiphaseView{
  }));
  return {name,method:"3D finite-volume stratified VOF",axisLabel:"Station (m)",quantityLabel:"Liquid holdup",status:text(c.status,"HOLD_IMPORTED_STATUS_UNKNOWN"),rows,note:"Short-window front counts are not measured slug-frequency or bend-force qualification."};
 }
+function mohmmed(v:JsonRecord):MultiphaseView{
+ const name="Mohmmed 81D natural slug";
+ if(v.numericalCompletion!==true)return {name,method:"3D FVM stratified VOF",axisLabel:"Chord threshold",quantityLabel:"Frequency (Hz)",status:"HOLD_INCOMPLETE_ACTUAL_H02",rows:[],note:text(v.reason,"No complete actual trajectory.")};
+ const m=obj(v.model),source=obj(v.source),obs=obj(list(source.observations,1)[0]);
+ if(m.sourceCase!=="MOHMMED_81D_MIDDLE"||source.doi!=="10.1016/j.dib.2017.11.026"||
+  Math.abs(num(m.lengthM)-8)>1e-9||Math.abs(num(m.diameterM)-.074)>1e-9||Math.abs(num(m.superficialGasMs)-2.094)>1e-9||Math.abs(num(m.superficialLiquidMs)-.86)>1e-9||Math.abs(num(obs.stationM)-5.994)>1e-9||Math.abs(num(obs.approxFrequencyHz)-.671841)>1e-9)throw Error("Reported source case and 81D reference do not agree.");
+ const duration=num(v.observationSeconds);if(duration<30||duration>num(m.durationS))throw Error("No complete 30 s censored observation.");
+ const table=obj(v.thresholdSensitivity),rows=[.8,.85,.9].map(x=>{
+  const r=obj(table[String(x)]),count=num(r.speedQualifiedEvents),hz=num(r.frequencyHz);
+  if(count<0||!Number.isInteger(count)||Math.abs(hz-count/duration)>1e-9)throw Error("Reported count and observed frequency disagree.");
+  const error=100*(hz/.671841-1);
+  if(Math.abs(num(r.signedFrequencyDeltaPct)-error)>1e-7)throw Error("Reported 81D diagnostic error disagrees.");
+  const length=r.meanTransitLengthProxyOverD==null?"no matched length proxy":num(r.meanTransitLengthProxyOverD).toFixed(3)+"D proxy (not camera-equivalent)";
+  return {x,computed:hz,reference:.671841,errorPct:error,note:count+" matched fronts; "+length};
+ });
+ return {name,method:"3D finite-volume stratified VOF",axisLabel:"Chord threshold",quantityLabel:"Matched frequency (Hz)",
+  status:"HOLD_PHYSICAL_MOHMMED_81D",rows,note:"Source frequency is measured; numerical chord and transit-length proxy are not camera-equivalent. Translation source station unspecified; no physical force/fatigue claim.",xMin:.8,yMax:Math.max(.8,...rows.map(r=>r.computed*1.1)),referenceLegend:"Measured source (diagnostic only)"};
+}
 export function parseMultiphaseBenchmarkReceipt(raw:string):MultiphaseView[]{
  if(raw.length>4_000_000)throw Error("Receipt exceeds 4 MB review bound.");
  const v=obj(JSON.parse(raw));
+ if((typeof v.status==="string"&&v.status.includes("H02"))||(v.model&&obj(v.model).sourceCase==="MOHMMED_81D_MIDDLE"))return [mohmmed(v)];
  if(v.cases!==undefined)return list(v.cases,20).map(venturi);
  if(v.runs!==undefined){
   const entries=Object.entries(obj(v.runs));

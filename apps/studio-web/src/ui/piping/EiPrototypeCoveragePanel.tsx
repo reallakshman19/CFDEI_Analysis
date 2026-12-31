@@ -7,7 +7,7 @@ export function EiPrototypeCoveragePanel({network,onOpen}:{network:PipingNetwork
    {buildEiPrototypeCoverage(network).map(r=>{const c=EI_PROTOTYPE_CONTROLS[r.mechanism];return <article key={r.mechanism} aria-label={r.label} className="rounded border border-slate-800 p-1.5">
     <strong>{r.label}</strong><div className="text-amber-200">{r.configuredRecords===null?"Separate source — not reconciled":r.configuredRecords===0?"Source inputs required":`${r.configuredRecords} configured record(s) — unqualified`}</div>
     <div>Screen: {r.screeningMethod}</div><div>Physics: {r.physicalMethod}</div>
-    <div className="mt-1 text-sky-200">{c.id} · reference control</div><div>{c.method}</div><div>Independent reference: {c.reference}</div><div className="text-amber-300">{c.limit}</div>
-    {onOpen&&<div className="flex flex-wrap gap-1 mt-1"><button type="button" className="rounded bg-sky-800 p-1" onClick={()=>onOpen(c.tool)}>{c.button}</button>{c.reviewModel&&<button type="button" className="rounded bg-slate-700 p-1" onClick={()=>onOpen("review")}>Review current model</button>}</div>}
+    <div className="mt-1 text-sky-200">{c.id} · reference control</div><div>{c.method}</div><div>Independent reference: {c.reference}</div>{c.numerical&&<p className="text-sky-200">Bounded reference evidence (not this model): {c.numerical}</p>}<div className="text-amber-300">{c.limit}</div>
+    {onOpen&&<div className="flex flex-wrap gap-1 mt-1"><button type="button" className="rounded bg-sky-800 p-1" onClick={()=>onOpen(c.tool)}>{c.button}</button>{c.additional?.map(a=><button key={a.tool} type="button" className="rounded bg-slate-700 p-1" onClick={()=>onOpen(a.tool)}>{a.button}</button>)}{c.reviewModel&&<button type="button" className="rounded bg-slate-700 p-1" onClick={()=>onOpen("review")}>Review current model</button>}</div>}
    </article>;})}</section></details>;
 }

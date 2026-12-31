@@ -42,7 +42,7 @@ export interface OpenFoamCaseSpec {
   channelNy?:number;
   cavitationVenturi?:{regime:"bubbly"|"reentrant"|"liquid";sectionCells:number;radialCells:number;axialCells:number;durationS:number;maxDtS:number;vapourPressurePa:number;pressureHistoryIntervalS?:number;alphaNumericalMode?:"SCALED_DEFAULT"|"RAW_L1_LIMITER8"};
   vofPlugControl?:{lengthM:number;widthM:number;nx:number;crossCells:number;startM:number;endM:number;dtS:number;gasDensityKgM3:number;gasNuM2s:number};
-  stratifiedSlugControl?:{lengthM:number;diameterM:number;axialCells:number;sectionCells:number;radialCells:number;superficialLiquidMs:number;superficialGasMs:number;gasDensityKgM3:number;gasNuM2s:number;surfaceTensionNm:number;durationS:number;maxDtS:number;perturbationMs:number};
+  stratifiedSlugControl?:{sourceCase?:"MOHMMED_81D_MIDDLE";lengthM:number;diameterM:number;axialCells:number;sectionCells:number;radialCells:number;superficialLiquidMs:number;superficialGasMs:number;gasDensityKgM3:number;gasNuM2s:number;surfaceTensionNm:number;durationS:number;maxDtS:number;perturbationMs:number};
   inletVelocityMs: Vec3;
   kinematicViscosityM2s: number;
   fluidDensityKgM3: number;
