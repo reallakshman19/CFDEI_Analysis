@@ -1,2 +1,7 @@
-import init,{run_shell_modal_wasm} from "./wasm-shell-candidate/fea_kernel_rs.js";
-self.onmessage=async e=>{try{await init();const h=run_shell_modal_wasm(e.data);try{self.postMessage({result:h.summary()})}finally{h.free()}}catch(error){self.postMessage({error:String(error)})}};
+import * as runtime from "./wasm-shell-candidate/fea_kernel_rs.js";
+type Handle={summary:()=>unknown;free:()=>void};
+self.onmessage=async e=>{try{
+ await runtime.default();const candidate=runtime as unknown as {run_pipe_beam_modal_stable_wasm?:(c:unknown)=>unknown;run_shell_modal_objective_wasm?:(c:unknown)=>Handle};
+ if(e.data.wetBeamConfig){const f=e.data.candidate?candidate.run_pipe_beam_modal_stable_wasm:runtime.run_pipe_beam_modal_wasm;if(!f)throw Error("Fresh exact stable beam candidate required");self.postMessage({result:f(e.data.wetBeamConfig)});return}
+ const f=e.data.candidate?candidate.run_shell_modal_objective_wasm:runtime.run_shell_modal_wasm;if(!f)throw Error("Fresh exact objective shell candidate required");const h=f(e.data.wetShellConfig??e.data);try{self.postMessage({result:h.summary()})}finally{h.free()}
+}catch(error){self.postMessage({error:String(error)})}};

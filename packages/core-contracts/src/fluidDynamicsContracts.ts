@@ -1,3 +1,5 @@
+import type {SolidTransientInput,SolidTransientReceipt} from "./solidTransientContracts";
+import type {WetStraightPipeSettings,WetStraightPipeReceipt} from "./wetModalContracts";
 import type {TractionSamplingComparison,DynamicShellModalReceipt,DynamicGaugeFatigueSettings,DynamicGaugeFatigueReceipt} from "./dynamicFatigueQualificationContracts";
 import type {SurfaceTractionHistory,SurfaceTractionDynamicSettings,SurfaceTractionDynamicResult} from "./surfaceTractionHistoryContracts";
 import type {SignedWeldGaugeSource,SignedWeldGaugeResult} from "./signedWeldGaugeContracts";
@@ -141,6 +143,8 @@ export interface FluidDynamicsPort {
  solveSurfaceTractionShell?(spec:SurfaceTractionSource,settings:SurfaceTractionShellSettings):Promise<SurfaceTractionShellResult>;
  solveSurfaceTractionDynamic?(history:SurfaceTractionHistory,settings:SurfaceTractionDynamicSettings):Promise<SurfaceTractionDynamicResult>;
  compareTractionSampling?(history:SurfaceTractionHistory):TractionSamplingComparison;
+ solveSolidTransient?(input:SolidTransientInput):Promise<SolidTransientReceipt>;
+ solveWetStraightPipeModal?(settings:WetStraightPipeSettings):Promise<WetStraightPipeReceipt>;
  solveDynamicShellModal?(history:SurfaceTractionHistory,settings:SurfaceTractionDynamicSettings):Promise<DynamicShellModalReceipt>;
  evaluateDynamicGaugeFatigue?(result:SurfaceTractionDynamicResult,settings:DynamicGaugeFatigueSettings):DynamicGaugeFatigueReceipt;
   reviewPressureField?(spec:ReviewedPressureFieldSpec):ReviewedPressureFieldResult;

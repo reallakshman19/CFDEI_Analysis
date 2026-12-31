@@ -1,3 +1,7 @@
+import {solveSolidTransient} from "./solidTransient";
+import type {SolidTransientInput} from "@g3d/core-contracts";
+import {solveWetStraightPipeModal} from "./wetStraightPipeModal";
+import type {WetStraightPipeSettings} from "@g3d/core-contracts";
 import {compareTractionSampling} from "./tractionSampling";
 import {solveDynamicShellModal} from "./dynamicShellModal";
 import {evaluateDynamicGaugeFatigue} from "./dynamicGaugeFatigue";
@@ -421,6 +425,8 @@ export class FluidDynamicsEngine implements FluidDynamicsPort {
  transferSurfaceTraction(spec:SurfaceTractionSource){return transferSurfaceTraction(spec);}
  solveSurfaceTractionShell(spec:SurfaceTractionSource,settings:SurfaceTractionShellSettings){return solveSurfaceTractionShell(spec,settings);}
  solveSurfaceTractionDynamic(history:SurfaceTractionHistory,settings:SurfaceTractionDynamicSettings){return solveSurfaceTractionDynamic(history,settings);}
+ solveSolidTransient(input:SolidTransientInput){return solveSolidTransient(input);}
+ solveWetStraightPipeModal(settings:WetStraightPipeSettings){return solveWetStraightPipeModal(settings);}
  compareTractionSampling(history:SurfaceTractionHistory){return compareTractionSampling(history);}
  solveDynamicShellModal(history:SurfaceTractionHistory,settings:SurfaceTractionDynamicSettings){return solveDynamicShellModal(history,settings);}
  evaluateDynamicGaugeFatigue(result:SurfaceTractionDynamicResult,settings:DynamicGaugeFatigueSettings){return evaluateDynamicGaugeFatigue(result,settings);}

@@ -114,6 +114,8 @@ export function run_nonlinear_pipe_stress_wasm(config_js: any): any;
 
 export function run_physical_pipe_member_candidate_wasm(config_js: any): any;
 
+export function run_pipe_beam_modal_stable_wasm(config_js: any): any;
+
 export function run_pipe_beam_modal_wasm(config_js: any): any;
 
 export function run_pipe_exact_constraint_candidate_wasm(config_js: any): any;
@@ -126,11 +128,15 @@ export function run_shell_harmonic_pressure_candidate_wasm(input: any): any;
 
 export function run_shell_modal_band_wasm(config_js: any): WasmShellModalHandle;
 
+export function run_shell_modal_objective_wasm(config_js: any): WasmShellModalHandle;
+
 export function run_shell_modal_wasm(config_js: any): WasmShellModalHandle;
 
 export function run_shell_static_wasm(config_js: any): any;
 
 export function run_shell_traction_transient_wasm(input: any): any;
+
+export function run_solid_traction_transient_wasm(input: any): any;
 
 export function run_tee_aiv_3d_psd_wasm(config_js: any): any;
 
@@ -176,15 +182,18 @@ export interface InitOutput {
     readonly run_modal_wasm: (a: number, b: number, c: number, d: number, e: any) => [number, number, number];
     readonly run_nonlinear_pipe_stress_wasm: (a: any) => [number, number, number];
     readonly run_physical_pipe_member_candidate_wasm: (a: any) => [number, number, number];
+    readonly run_pipe_beam_modal_stable_wasm: (a: any) => [number, number, number];
     readonly run_pipe_beam_modal_wasm: (a: any) => [number, number, number];
     readonly run_pipe_exact_constraint_candidate_wasm: (a: any) => [number, number, number];
     readonly run_pipe_shoe_liftoff_wasm: (a: any) => [number, number, number];
     readonly run_psd_fatigue_wasm: (a: any) => [number, number, number];
     readonly run_shell_harmonic_pressure_candidate_wasm: (a: any) => [number, number, number];
     readonly run_shell_modal_band_wasm: (a: any) => [number, number, number];
+    readonly run_shell_modal_objective_wasm: (a: any) => [number, number, number];
     readonly run_shell_modal_wasm: (a: any) => [number, number, number];
     readonly run_shell_static_wasm: (a: any) => [number, number, number];
     readonly run_shell_traction_transient_wasm: (a: any) => [number, number, number];
+    readonly run_solid_traction_transient_wasm: (a: any) => [number, number, number];
     readonly run_tee_aiv_3d_psd_wasm: (a: any) => [number, number, number];
     readonly run_tee_pressure_submodel_wasm: (a: any) => [number, number, number];
     readonly run_thermal_wasm: (a: number, b: number, c: number, d: number, e: any) => [number, number, number];

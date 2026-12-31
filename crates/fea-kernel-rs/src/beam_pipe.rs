@@ -230,7 +230,11 @@ fn invert_lower(l: &Mat<f64>) -> Mat<f64> {
 }
 
 /// Extracts natural frequencies of a 3D Timoshenko piping network with fluid added mass & ASME B31.3 elbows.
-pub fn solve_pipe_beam_modal(cfg: &PipeBeamModalConfig) -> Result<PipeBeamModalResult, String> {
+pub fn solve_pipe_beam_modal(cfg: &PipeBeamModalConfig) -> Result<PipeBeamModalResult, String> {solve_pipe_beam_modal_impl(cfg,false)}
+/// Explicit candidate for supported beams: compliance eigenvalues avoid the extreme
+/// stiffness spectrum burying the smallest bending modes. Does not alter the legacy path.
+pub fn solve_pipe_beam_modal_stable(cfg: &PipeBeamModalConfig) -> Result<PipeBeamModalResult, String> {solve_pipe_beam_modal_impl(cfg,true)}
+fn solve_pipe_beam_modal_impl(cfg: &PipeBeamModalConfig, compliance:bool) -> Result<PipeBeamModalResult, String> {
     let n_nodes = cfg.nodes_m.len();
     if n_nodes < 2 || cfg.segments.is_empty() {
         return Err("Pipe beam model requires >= 2 nodes and >= 1 segment.".into());
@@ -338,6 +342,28 @@ pub fn solve_pipe_beam_modal(cfg: &PipeBeamModalConfig) -> Result<PipeBeamModalR
         }
     }
 
+    let eigs = if compliance {
+        // K = L L^T. M' = L^-1 M L^-T has eigenvalues 1/omega²;
+        // largest eigenvalues are the sought low bending frequencies.
+        if n_free>600 {return Err("Stable beam modal candidate limited to 600 free DOFs.".into())}
+        let k_chol=k_dense.llt(Side::Lower).map_err(|_|"Stable beam modal requires positive supported stiffness.".to_string())?;
+        let l_inv=invert_lower(&k_chol.L().to_owned());
+        let mut a_std=&l_inv*&m_dense*l_inv.transpose();
+        for i in 0..n_free {for j in i+1..n_free {let s=0.5*(a_std[(i,j)]+a_std[(j,i)]);a_std[(i,j)]=s;a_std[(j,i)]=s;}}
+        let eig=a_std.self_adjoint_eigen(Side::Lower).map_err(|e|format!("Stable compliance eigensolve failed: {e:?}"))?;
+        let sv=eig.S().column_vector();let mut order:Vec<usize>=(0..n_free).collect();order.sort_by(|&a,&b|sv[b].total_cmp(&sv[a]));
+        let mut lambdas=Vec::new();
+        for &idx in order.iter().take(cfg.num_modes.clamp(1,n_free)){
+            let inv=sv[idx];if !inv.is_finite()||inv<=0.{return Err("Nonpositive compliance eigenvalue.".into())}
+            let lambda=1./inv;let q=faer::Col::from_fn(n_free,|i|eig.U()[(i,idx)]);
+            let u=l_inv.transpose()*q;let ku=&k_dense*&u;let mu=&m_dense*&u;
+            let norm=|a:&faer::Col<f64>|(0..n_free).map(|i|a[i]*a[i]).sum::<f64>().sqrt();
+            let residual=norm(&faer::Col::from_fn(n_free,|i|ku[i]-lambda*mu[i]))/(norm(&ku)+lambda*norm(&mu)).max(1e-30);
+            if !residual.is_finite()||residual>1e-5{return Err(format!("Stable beam modal residual {residual:e}"))}
+            lambdas.push(lambda);
+        }
+        lambdas
+    } else {
     let m_chol = m_dense.llt(Side::Lower).map_err(|_| "Pipe beam mass matrix is not positive definite.".to_string())?;
     let l_inv = invert_lower(&m_chol.L().to_owned());
     let mut a_std = &l_inv * &k_dense * l_inv.transpose();
@@ -356,6 +382,8 @@ pub fn solve_pipe_beam_modal(cfg: &PipeBeamModalConfig) -> Result<PipeBeamModalR
     let mut eigs: Vec<f64> = (0..n_free).map(|i| s_vec[i].max(0.0)).collect();
     eigs.sort_by(|a, b| a.total_cmp(b));
 
+        eigs
+    };
     let num_out = cfg.num_modes.clamp(1, n_free);
     let modes: Vec<PipeBeamModeSummary> = (0..num_out)
         .map(|i| {

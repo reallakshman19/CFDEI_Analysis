@@ -1,0 +1,12 @@
+import fs from "node:fs";
+import assert from "node:assert/strict";
+import {resolve} from "node:path";
+import init,{run_shell_traction_transient_wasm} from "../packages/solver-fea/src/wasm-shell-candidate/fea_kernel_rs.js";
+const root=resolve(process.argv[2]);await init({module_or_path:fs.readFileSync("packages/solver-fea/src/wasm-shell-candidate/fea_kernel_rs_bg.wasm")});
+const r=JSON.parse(fs.readFileSync(resolve(root,"fine-shell/actual-shell-response.json")));
+const c=JSON.parse(fs.readFileSync(resolve(root,"finer-shell/actual-shell-config.json")));const s=run_shell_traction_transient_wasm(c);
+assert.equal(r.points.length,s.points.length);
+for(let i=0;i<r.points.length;i++)assert(Math.abs(r.points[i].time_from_first_s-s.points[i].time_from_first_s)<1e-12);
+const err=(a,b)=>100*Math.sqrt(a.reduce((n,v,i)=>n+(v-b[i])**2,0)/Math.max(b.reduce((n,v)=>n+v*v,0),1e-60));
+const metrics={topRmsPct:err(r.points.flatMap(q=>q.gauge_top_pa.flat()),s.points.flatMap(q=>q.gauge_top_pa.flat())),bottomRmsPct:err(r.points.flatMap(q=>q.gauge_bottom_pa.flat()),s.points.flatMap(q=>q.gauge_bottom_pa.flat())),displacementRmsPct:err(r.points.map(q=>q.max_displacement_m),s.points.map(q=>q.max_displacement_m))};
+fs.writeFileSync(resolve(root,"source-refined-structural-response.json"),JSON.stringify({status:"HOLD_PHYSICAL_BANDWIDTH_AND_DAMPING",commonPoints:r.points.length,...metrics},null,2));fs.writeFileSync(resolve(root,"finer-shell/actual-shell-response.json"),JSON.stringify(s));console.log(metrics);
