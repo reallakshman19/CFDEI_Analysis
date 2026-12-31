@@ -56,7 +56,8 @@ export function RouteLibrary({net,start,span,part,apply,commit}:Props){
    <details><summary>Command guide</summary>
     <p>Use +X, −X (type -X), +Y, -Y, +Z, -Z or =1:1:0 followed by lengths. Put R:radius_mm before a turn.</p>
     <p>For valves or flanges, place V:length:OD:kg:cx:cy:cz or F:length:OD:kg:cx:cy:cz between two lengths on the same axis. Dimensions and global CG offsets in mm. Include contents and lagging in kg.</p>
-    <p>After a length use !A:station or !G:station:+Y:restGap:guideGap:stiffness. Station from installed start face in m, gaps in mm and stiffness in N/mm. Specify one per member. For a branch use the existing tee and branch commands.</p>
+    <p>After a length use !A:station or !G:station:+Y:restGap:guideGap:stiffness. Station from installed start face in m, gaps in mm and stiffness in N/mm. Specify one per member. For tees and reducers use the commands below.</p>
+    <p>Between two run lengths use B:runTakeout:branchTakeout:+Y:reachM:OD:wall:kg:cx:cy:cz or D:length:OD:wall:kg:cx:cy:cz. Branch direction must be perpendicular. Reach is in m from the tee centre. All remaining dimensions and global CG offsets are mm. OD and wall describe the outlet. D is concentric. Use one support per run member.</p>
    </details>
    {section&&<p>{held?"Saved":"Current"} · {section.npsLabel} Sch {section.schedule} · {section.outerDiameterMm} × {section.wallThicknessMm} mm · {section.fluidPhase} · {section.fluidVelocityMs} m/s · {section.operatingPressurePa} Pa</p>}
    {held&&<button onClick={()=>setHeld(undefined)}>Use current section and process</button>}

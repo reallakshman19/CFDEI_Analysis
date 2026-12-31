@@ -25,6 +25,22 @@ export function differences(g:Series,metric:string,temporal:boolean){
  });
 }
 
+export function discrepancyReview(){
+ return groups.flatMap(g=>g.rows.filter(r=>r.status==="REFERENCE_DISCREPANCY").map(r=>{
+   const misses=Object.entries(g.metrics).flatMap(([metric,m])=>{
+     const value=r.actual[metric];
+     if(!m.range||compareValue(value,m.range)==="Inside range")return [];
+     const recovers=(time:boolean)=>g.rows.some(v=>(time?
+       v.mesh===r.mesh&&v.step_s!==null&&r.step_s!==null&&v.step_s<r.step_s:
+       v.step_s===r.step_s&&v.mesh>r.mesh)&&compareValue(v.actual[metric],m.range)==="Inside range");
+     return [{metric,value,range:m.range,mesh:recovers(false),time:recovers(true)}];
+   });
+   const cause=!misses.length?"Receipt requires review":misses.every(m=>m.mesh||m.time)?
+     "Refinement sensitive":misses.some(m=>m.mesh||m.time)?"Mixed evidence":"Unresolved";
+   return {series:g.id,id:r.id,mesh:r.mesh,step:r.step_s,cause,misses,receipt:r.receipt_sha256};
+ }));
+}
+
 export default function Refinements(){
  const [id,choose]=useState(""),[metric,pick]=useState(""),[axis,mode]=useState("mesh");
  const g=groups.find(v=>v.id===id);
@@ -35,6 +51,13 @@ export default function Refinements(){
  return <>
   <h3>Convergence registry</h3>
   <p className="mf-alert">{all.length} historical runs · {adverse} discrepancies · {all.length-adverse} unqualified. These are independent of the open model.</p>
+  <details><summary>Review {adverse} discrepancies</summary>
+    <p>Each flag identifies a quantity outside its reference interval or missing. Mesh and time indicate a finer run entering range with the other setting fixed. This is evidence of sensitivity only. The cause may remain unresolved.</p>
+    {discrepancyReview().map(r=><details key={r.id}><summary>{r.series} · {r.mesh} · {r.step} s · {r.cause}</summary>
+      {r.misses.map(m=><p key={m.metric}>{m.metric} · {m.value??"missing"} · {m.range.join(" to ")} · {m.mesh?"mesh ":""}{m.time?"time":""}{!m.mesh&&!m.time?"no recovery observed":""}</p>)}
+    </details>)}
+    <button onClick={()=>triggerTextDownload("discrepancies.json",JSON.stringify(discrepancyReview(),null,2),"application/json")}>Export discrepancy review</button>
+  </details>
   <label>Reference series<select value={id} onChange={e=>{choose(e.target.value);pick("");mode("mesh");}}>
     <option value="">Choose method and case</option>
     {groups.map(s=><option key={s.id} value={s.id}>{s.id} · {s.rows.length}</option>)}

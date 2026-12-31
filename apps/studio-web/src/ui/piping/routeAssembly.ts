@@ -85,7 +85,8 @@ export function makeRecipe(name:string,reference:string,command:string,section?:
 export function routeAssembly(net:Net,start:string,r:Recipe){
  let next=net,end=start,d:Vec3|undefined,last:Vec3|undefined,span="",count=0;
  const stations:{span:string;station:number;law:Restraint}[]=[];
- const section=r.section;
+ let section=r.section;
+ const branches:{parent:string;delta:Vec3;section:RouteSection}[]=[];
  if(!section?.npsLabel?.trim()||!section.schedule?.trim()||
     !["gas","liquid","two_phase"].includes(section.fluidPhase)||
     !["stiff","medium_stiff","medium","flexible"].includes(section.supportClass)||
@@ -101,6 +102,30 @@ export function routeAssembly(net:Net,start:string,r:Recipe){
      const [type,at,...args]=t.slice(1).split(":");
      if(!span||stations.some(s=>s.span===span))throw Error("Use one station after each pipe length. Split long runs with additional lengths.");
      stations.push({span,station:value(at),law:restraint([type,...args].join(":"))});continue;
+   }
+   if(t.startsWith("B:")||t.startsWith("D:")){
+     const tee=t.startsWith("B:"),args=t.slice(2).split(":");
+     const node=next.nodes.at(-1)!;
+     if(!span||!d||node.installed||args.length!==(tee?10:7))throw Error("Check branch or reducer fields and preceding length");
+     const sizeMm=value(args.shift()!);
+     const branchMm=tee?value(args.shift()!):undefined;
+     const along=tee?axis(args.shift()!):undefined;
+     const length=tee?value(args.shift()!):0;
+     const [od,wall,kg,x,y,z]=args.map(value);
+     if(sizeMm<=0||od<=2*wall||wall<=0||kg<0||od>section.outerDiameterMm||
+       (!tee&&od===section.outerDiameterMm))throw Error("Review fitting length, outlet section and inclusive mass");
+     const part={...section,npsLabel:"OD "+od+" mm",schedule:"Manual",sectionSource:r.reference,
+       outerDiameterMm:od,wallThicknessMm:wall};
+     if(along){
+       if(!(branchMm!>0&&length>branchMm!/1000)||Math.abs(dot3(along,d))>1e-8)
+         throw Error("Use a perpendicular branch longer than its positive takeout");
+       branches.push({parent:end,delta:times(along,length),section:part});
+     }else section=part;
+     const kind=tee?"tee":"reducer";
+     replace({...node,kind,installed:{kind,sizeMm,branchMm,reference:r.reference}});
+     const fields={...next.assemblyInputs,["source:"+end]:r.reference};
+     [kg,x,y,z].forEach((v,i)=>fields[end+":"+i]=String(v));
+     next={...next,assemblyInputs:fields};continue;
    }
    if(t.startsWith("V:")||t.startsWith("F:")){
      const [sizeMm,bodyOdMm,kg,x,y,z,...extra]=t.slice(2).split(":").map(value);
@@ -129,6 +154,7 @@ export function routeAssembly(net:Net,start:string,r:Recipe){
    next=added.net;end=added.id;span=next.segments.at(-1)!.id;last=d;count++;
  }
  if(!span||next.nodes.at(-1)?.installed)throw Error("Finish the assembly with a straight pipe");
+ for(const b of branches)next=route(next,b.parent,b.delta,b.section).net;
  const positions:Vec3[]=[];
  for(const s of stations){
    const placed=placeSupport(next,s.span,s.station,s.law,r.reference);

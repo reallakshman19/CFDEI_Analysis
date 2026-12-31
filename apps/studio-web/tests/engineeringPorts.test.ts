@@ -153,3 +153,24 @@ describe("Engineering setup and explicit sweeps · #5",()=>{
  });
  it.each(["1","1,1","1,","NaN,1","-1,2","1,2,3,4,5,6,7,8,9,10,11,12,13"])("rejects malformed sweep %s",raw=>expect(()=>runScreen(engine,"fip_t26",inputs,"length_m",raw)).toThrow());
 });
+
+import {discrepancyReview} from "../src/ui/piping/Refinements";
+describe("Paired recovery follow-up",()=>{
+ it("keeps all historical discrepancies and their source IDs",()=>{
+   const rows=discrepancyReview();
+   expect(rows).toHaveLength(21);
+   expect(new Set(rows.map(r=>r.id)).size).toBe(21);
+   expect(rows.every(r=>r.receipt)).toBe(true);
+ });
+ for(const part of ["B:150:150:+Y:1:114.3:6.02","B:150:130:+Z:1:88.9:5.49","D:200:88.9:5.49"]){
+   it.each(["!A:0.75","!G:0.75:+Y:0:2:1000"])("places "+part+" and %s",law=>{
+     const r=make("+X 2 "+part+":12.5:2:3:4 3 "+law);
+     expect(r.issues).toEqual([]);
+     expect(r.positions[0][0]).toBeCloseTo(part.startsWith("B")?2.9:2.85,10);
+     expect(r.net.assemblyInputs?.[r.net.nodes[1].id+":0"]).toBe("12.5");
+   });
+ }
+ it.each(["B:150:150:+X:1:114.3:6","B:150:150:+Y:0.1:114.3:6","D:200:114.3:5","D:0:88:4","D:200:88:50"])("rejects invalid %s",part=>{
+   expect(()=>make("+X 2 "+part+":12:0:0:0 3")).toThrow();
+ });
+});

@@ -21,6 +21,14 @@ export async function exceptions(ui,out){
    if(process.env.HEX_FIELDS){
      await summary("Compare signed cylinder stresses");
      await choose("Compare recovery","ring");
+     if(process.env.PAIRED_SOLIDS){
+       const pair=page.getByLabel("Paired solid fields");
+       await pair.setInputFiles(["w6","x6"].map(m=>process.env.HEX_FIELDS+"/"+m+".json"));
+       const r=JSON.parse(await download("Export solid shear","paired-"+file));
+       assert.equal(r.rows.length,56);assert.equal(r.deck.internalPressurePa,+pressure*1e6);
+       if(tag==="1-500_0_0")await shot("paired-solid");
+       checks.push({tag,count:r.rows.length});continue;
+     }
      const input=page.getByLabel("Signed reference JSON");
      for(const mesh of ["w6","x6","s32","s40","s48","w5"]){
        await input.setInputFiles(process.env.HEX_FIELDS+"/"+mesh+".json");

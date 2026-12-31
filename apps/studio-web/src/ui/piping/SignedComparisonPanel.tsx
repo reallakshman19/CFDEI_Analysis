@@ -1,3 +1,4 @@
+import {pairedGauge} from "./pairedGauge";
 import {recoverSolid} from "./hexRecovery";
 import {weldDisclosure} from "./weldDisclosure";
 import {useRef,useState} from "react";
@@ -11,11 +12,16 @@ export function SignedComparisonPanel({level,inspect}:{level:Tee;inspect:(sample
  const ticket=useRef(0),[msg,say]=useState("");
  const [threshold,limit]=useState(""),[surface,restrict]=useState(false);
  const [method,select]=useState<Recovery>("reference");
- const [report,save]=useState<{reference:FaceReference;result:ReturnType<typeof compareSigned>}>();
- async function read(file:File){
+ const [report,save]=useState<{solidReview?:ReturnType<typeof pairedGauge>["solidReview"];reference:FaceReference;result:ReturnType<typeof compareSigned>}>();
+ async function read(file:File,other?:File){
    const id=++ticket.current;save(undefined);say("");
    try{
      const raw=JSON.parse(await file.text());
+     if(other){
+       const pair=pairedGauge(level,raw,JSON.parse(await other.text()),method);
+       if(id===ticket.current)save(pair);
+       return;
+     }
      const reference=raw.format?recoverSolid(level,raw):raw;
      if(id===ticket.current)save({reference,result:compareSigned(level,reference,method)});
    }catch(e){if(id===ticket.current)say(String(e));}
@@ -29,6 +35,7 @@ export function SignedComparisonPanel({level,inspect}:{level:Tee;inspect:(sample
   <label>Compare recovery<select aria-label="Compare recovery" value={method} onChange={e=>{
     const next=e.target.value as typeof method;
     ++ticket.current;select(next);
+    if(report?.solidReview){save(undefined);say("Reload the pair for the selected recovery.");return;}
     if(report)try{save({...report,result:compareSigned(level,report.reference,next)});say("");}
     catch(error){say(String(error));save(undefined);}
   }}>
@@ -43,6 +50,19 @@ export function SignedComparisonPanel({level,inspect}:{level:Tee;inspect:(sample
   <label>Signed reference JSON<input type="file" accept=".json" onChange={e=>{
     const f=e.target.files?.[0];if(f)void read(f);e.target.value="";
   }}/></label>
+  <label>Two HEX20 fields · primary then check<input type="file" aria-label="Paired solid fields" multiple accept=".json" onChange={e=>{
+    const files=Array.from(e.target.files??[]);e.target.value="";
+    if(files.length===2)void read(files[0],files[1]);
+    else{++ticket.current;save(undefined);say("Choose exactly two displacement files.");}
+  }}/></label>
+  {report?.solidReview&&<section>
+    <h4>Solid shear · MPa</h4>
+    <p>Primary {report.solidReview.primaryMesh.slice(0,12)} · check {report.solidReview.checkMesh.slice(0,12)}</p>
+    <p>Showing signed AT from the primary solid only where both signs agree and the difference is within 5% of the larger magnitude. Check both meshes and supports independently. Shell contours remain experimental.</p>
+    <p>{report.solidReview.rows.filter(r=>r.shellConflict&&r.stable).length} shell reversals with consistent solid values</p>
+    {report.solidReview.rows.filter(r=>r.shellConflict).map(r=><p key={r.gauge}>{r.gauge} · shell {r.shell.toPrecision(5)} · solid {r.solidMPa?.toPrecision(5)??"unresolved"} · check {r.second.toPrecision(5)}</p>)}
+    <button onClick={()=>triggerTextDownload("solid-shear.json",JSON.stringify({deck:level.deck,...report.solidReview},null,2),"application/json")}>Export solid shear</button>
+  </section>}
   {msg&&<p role="alert">{msg}</p>}
   {r&&report&&<>
     {r.directOpposite>0&&<p className="mf-alert">Unresolved signs on {r.directOpposite} exposed components. Filters affect only the list.</p>}
