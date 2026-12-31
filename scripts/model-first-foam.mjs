@@ -29,7 +29,7 @@ export async function foamTrial({page,click,choose,fill,summary,shot,download,sa
      assert.ok(Math.abs(reduced.residual)<1);
      if(kind==="insert")assert.ok(Math.abs(reduced.row.throat.speedMs-13.7)<1e-7);
      else assert.ok(Number.isFinite(reduced.row.storageKgS));
-     if(name){
+     if(name && !process.env.HOSTS_ONLY){
        const file=dir+"/"+name+".json";
        const input=page.getByLabel("External history JSON");
        if(name==="venturi"){

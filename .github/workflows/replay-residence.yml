@@ -1,0 +1,58 @@
+name: Verify packaged 3D flow histories
+on:
+  push:
+    branches: [codex/verify-16-residence-4a404f3]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  replay:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    env:
+      OPENBLAS_NUM_THREADS: '1'
+      EVIDENCE_DIR: replay
+      PAIR: '1'
+      WINDOWS: '0.1,0.25,1'
+      PHASE_DIR: records
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52895468022
+          pattern: installed-residence-*
+          path: records
+      - name: Integrate 12 sets of raw monitors
+        run: |
+          python3 -m venv .replay
+          .replay/bin/pip install numpy==2.2.6
+          .replay/bin/python scripts/verify-residence.py
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - name: Build original package and install Chromium driver
+        run: |
+          npm ci
+          npm run build
+          npm install --no-save --package-lock=false --ignore-scripts playwright@1.55.1
+          node_modules/.bin/playwright install --with-deps chromium
+      - name: Build fresh host projects and replay twelve histories
+        run: |
+          node_modules/.bin/vite preview apps/studio-web --port 4194 --host 127.0.0.1 &
+          pid=$!
+          trap 'kill "$pid"' EXIT
+          curl -fsS --retry 6 --retry-connrefused http://127.0.0.1:4194/ -o /dev/null
+          for d in records/installed-residence-*; do ln -s "${d##*/}" "records/${d#records/installed-residence-}"; done
+          HOSTS_ONLY=1 node scripts/model-first-browser.mjs H-1366-1
+          node scripts/model-first-browser.mjs I-1366-1
+          .replay/bin/python scripts/verify-residence.py --browser
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: packaged-flow-comparison
+          path: replay/
+          retention-days: 14
