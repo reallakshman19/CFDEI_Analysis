@@ -18,6 +18,34 @@ export async function exceptions(ui,out){
    for(const [i,x] of moment.entries())await fill("Local M"+"xyz"[i]+" · N m",x);
    await click("Run three levels");
    await page.getByText(/Three levels returned/).first().waitFor({timeout:180000});
+   if(process.env.HEX_FIELDS){
+     await summary("Compare signed cylinder stresses");
+     await choose("Compare recovery","ring");
+     const input=page.getByLabel("Signed reference JSON");
+     for(const mesh of ["w6","x6","s32","s40","s48","w5"]){
+       await input.setInputFiles(process.env.HEX_FIELDS+"/"+mesh+".json");
+       await page.getByText(/Solid AT from displacement gradients/).waitFor({timeout:12000});
+       const r=JSON.parse(await download("Export signed comparison",mesh+"-"+file));
+       verifyWarning(r.weldReview,tag);assert.equal(r.result.exposed,168);
+       assert.equal(r.reference.deck.internalPressurePa,+pressure*1e6);
+       if(mesh==="w6"){
+         await page.getByLabel("Exposed faces only").check();
+         await page.getByLabel("Opposite signs only").check();
+         await fill("Show |reference| above MPa",1);
+         const rows=page.locator("button").filter({hasText:/outer AT.*opposite/});
+         const flips=r.result.samples.filter(x=>x.location==="surface"&&x.component==="AT"&&x.opposite&&Math.abs(x.ref)>1);
+         assert.equal(await rows.count(),flips.length);
+         for(let i=0;i<flips.length;i++){
+           await rows.nth(i).click();
+           const w=page.getByTestId("shear-sign-warning").filter({hasText:"Unresolved outer AT"});
+           assert.ok((await w.innerText()).includes(flips[i].ui.toFixed(3)));
+           if(!i){await rows.nth(i).scrollIntoViewIfNeeded();await shot("solid-"+tag);}
+         }
+         checks.push({tag,count:flips.length});
+       }
+     }
+     continue;
+   }
    if(tag==="1-500_0_0")await disclosure(ui,out,root,tag);
    await summary("Solid mesh convergence");await fill("Mesh change limit · %",2);
    await page.getByRole("combobox",{name:"Shell recovery"}).selectOption("ring");

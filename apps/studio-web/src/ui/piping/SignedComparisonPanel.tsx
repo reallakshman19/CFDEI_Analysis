@@ -1,3 +1,4 @@
+import {recoverSolid} from "./hexRecovery";
 import {weldDisclosure} from "./weldDisclosure";
 import {useRef,useState} from "react";
 import type {Tee} from "./toeDistance";
@@ -14,7 +15,8 @@ export function SignedComparisonPanel({level,inspect}:{level:Tee;inspect:(sample
  async function read(file:File){
    const id=++ticket.current;save(undefined);say("");
    try{
-     const reference=JSON.parse(await file.text());
+     const raw=JSON.parse(await file.text());
+     const reference=raw.format?recoverSolid(level,raw):raw;
      if(id===ticket.current)save({reference,result:compareSigned(level,reference,method)});
    }catch(e){if(id===ticket.current)say(String(e));}
  }
@@ -37,12 +39,14 @@ export function SignedComparisonPanel({level,inspect}:{level:Tee;inspect:(sample
     <option value="corner">Approaching corner · cylinder axes</option>
     <option value="curved">Curved faces · equal corners</option>
   </select></label>
+  <p>Load signed stresses or HEX20 displacement fields. The latter use the current pressure and moments with imported unit solutions. Check support conditions and mesh provenance before use.</p>
   <label>Signed reference JSON<input type="file" accept=".json" onChange={e=>{
     const f=e.target.files?.[0];if(f)void read(f);e.target.value="";
   }}/></label>
   {msg&&<p role="alert">{msg}</p>}
   {r&&report&&<>
     {r.directOpposite>0&&<p className="mf-alert">Unresolved signs on {r.directOpposite} exposed components. Filters affect only the list.</p>}
+    {report.reference.method.startsWith("HEX20 displacement recovery")&&<p className="mf-note">Solid AT from displacement gradients · {report.reference.meshHash.slice(0,12)}. The 3D colours still show shell values.</p>}
     <p>{report.reference.method} · {report.reference.weight} reference weights · {r.recovery} recovery</p>
     <p>{r.within} / {r.samples.length} within 5% · {r.opposite} opposite signs · {r.zero} zero references without percentages</p>
     <p>{r.directWithin} / {r.exposed} exposed face components within 5% · {r.directOpposite} opposite</p>
@@ -50,7 +54,7 @@ export function SignedComparisonPanel({level,inspect}:{level:Tee;inspect:(sample
     <label>Show |reference| above MPa<input type="number" min="0" step="any" value={threshold} onChange={e=>limit(e.target.value)}/></label>
     <label><input type="checkbox" checked={surface} onChange={e=>restrict(e.target.checked)}/>Exposed faces only</label>
     <label><input type="checkbox" checked={opposite} onChange={e=>filter(e.target.checked)}/>Opposite signs only</label>
-    <p>{subset.length} shown · {subset.length? "Inspect a difference · UI / reference · MPa":"No matching components"}</p>
+    <p>{subset.length} shown · {subset.length? "Inspect a difference · Shell / comparison · MPa":"No matching components"}</p>
     <div style={{maxHeight:235,overflowY:"auto"}}>
     {subset.map(v=><button style={{width:"100%",height:"auto",textAlign:"left"}} key={[v.angle,v.offset,v.side,v.field,v.component].join("/")}
       onClick={()=>inspect(v,method==="reference"?(report.reference.weight==="equal"?"equal":"cylinder"):method)}>{v.side} {v.angle}° · {v.offset}t · {v.field} {v.component}<br/>
