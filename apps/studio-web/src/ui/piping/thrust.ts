@@ -58,10 +58,10 @@ export function applyThrust(net:Net,layout:InstalledLayout,deck:Deck,v:Record<st
  return {pressurePa,mode:v.thrust,faces,applied:sumWrench(faces.filter(f=>!f.external)),
    excluded:sumWrench(faces.filter(f=>f.external)),originM:[0,0,0],basis:"OCC only · signed forces on pipe · global SI"};
 }
-export function balance(deck:Deck,members:{centroidM:V;lengthM:number;gravityNYperM:number}[],c:PipeStressCaseResult){
+export function balance(deck:Deck,members:{centroidM:V;lengthM:number;gravityNYperM:number}[],c:Pick<PipeStressCaseResult,"caseId"|"supportReactions">){
  const gravity:Load[]=members.map(m=>({pointM:m.centroidM,forceN:[0,m.lengthM*m.gravityNYperM,0]}));
  for(const b of deck.rigidBodies??[])gravity.push({pointM:b.cogM,forceN:[0,-9.80665*b.massKg,0]});
- const loads=c.caseId==="OCC"?deck.occasionalForces??[]:[];
+ const loads=c.caseId==="OCC"||c.caseId==="SERVICE"?deck.occasionalForces??[]:[];
  const applied=sumWrench([...gravity,...loads.map(f=>({...f,pointM:deck.nodesM[f.nodeIndex]}))]);
  const reaction=sumWrench(c.supportReactions.map(r=>({...r,pointM:deck.nodesM[r.nodeIndex]})));
  const residualN=plus(applied.forceN,reaction.forceN),residualNm=plus(applied.momentNm,reaction.momentNm);

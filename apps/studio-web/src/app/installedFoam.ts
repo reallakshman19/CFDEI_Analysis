@@ -1,8 +1,9 @@
+import {monitored} from "./phaseMonitors";
 import type {OpenFoamCaseSpec} from "@g3d/core-contracts";
 import {generateOpenFoamCaseBundle,packOpenFoamCaseToTar} from "@g3d/exporter-cfd";
 
 export function exportFlow(spec:OpenFoamCaseSpec,receipt:object){
- const bundle=generateOpenFoamCaseBundle(spec);
+ const bundle=monitored(spec);
  const descriptor={...receipt,spec,cellEstimate:bundle.cellEstimate};
  bundle.files.push({path:"installed-boundaries.json",content:JSON.stringify(descriptor,null,2)});
  const bytes=packOpenFoamCaseToTar(bundle);

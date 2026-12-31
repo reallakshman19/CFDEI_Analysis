@@ -1,0 +1,58 @@
+import {useRef,useState} from "react";
+import type {Level} from "./meshStudies";
+import {triggerTextDownload} from "../eiReportExporter";
+
+type Tee=Extract<Level,{kind:"tee"}>;
+type Sample={angle:number;side:"header"|"branch";s04:number;s10:number;mpa:number};
+type Reference={deck:Tee["deck"];method:string;digest:string;rows:Sample[]};
+export const normalized=(value:unknown)=>JSON.stringify(value,(_,o)=>o&&typeof o==="object"&&!Array.isArray(o)?
+ Object.fromEntries(Object.keys(o).sort().map(k=>[k,o[k]])):o);
+
+export function compareTee(l:Tee,file:Reference){
+ if(!file.method?.trim()||!(/^[0-9a-f]{64}$/i.test(file.digest))||normalized(l.deck)!==normalized(file.deck))
+   throw Error("Check source, shell geometry, material and pressure.");
+ const seen=new Set<string>();
+ if(file.rows.length!==16)throw Error("Supply eight angles per side.");
+ return file.rows.map(({side,angle,s04,s10,mpa})=>{
+   const id=side+" "+angle;
+   const h=l.result.polarHotspots.find(x=>Math.abs(x.angleDeg-angle)<1e-5);
+   if(!h||!["header","branch"].includes(side)||seen.has(id)||![angle,s04,s10,mpa].every(Number.isFinite)||
+      angle<0||angle>=360||angle%45||s04<0||s10<0||mpa<=0)throw Error("Check position or stress at "+id);
+   seen.add(id);
+   if(Math.abs(mpa-Math.max(s04,1.67*s04-.67*s10))>1e-4*Math.max(1,mpa))throw Error("Check hotspot extrapolation at "+id);
+   const [ui04,ui10,ui]=side==="header"?[h.header04tMpa,h.header10tMpa,h.headerHotspotMpa]:
+     [h.branch04tMpa,h.branch10tMpa,h.branchHotspotMpa];
+   if(![ui04,ui10,ui].every(Number.isFinite))throw Error("Missing shell samples.");
+   return {angle,side,s04,s10,mpa,ui04,ui10,ui,errorPct:100*(ui-mpa)/mpa};
+ });
+}
+
+export function TeeReference({level}:{level:Tee}){
+ const [report,set]=useState<{file:Reference;rows:ReturnType<typeof compareTee>;level:Tee}>(),[issue,say]=useState("");
+ const ticket=useRef(0);
+ const read=async(f:File)=>{
+   const id=++ticket.current;set(undefined);say("");
+   try{
+     const file=JSON.parse(await f.text());
+     if(id===ticket.current)set({file,level,rows:compareTee(level,file)});
+   }catch(e){if(id===ticket.current)say(String(e));}
+ };
+ const rows=report?.level===level?report.rows:undefined;
+ return <details>
+   <summary>Compare independent shell paths</summary>
+   <p>Use MPa at 0.4t and 1.0t every 45° on each side. Check the reference digest separately. This comparison does not establish mesh convergence.</p>
+   <button onClick={()=>triggerTextDownload("shell-input.json",JSON.stringify({deck:level.deck,method:"",digest:"",
+     rows:["header","branch"].flatMap(side=>Array.from({length:8},(_,i)=>({angle:i*45,side,s04:null,s10:null,mpa:null})))}),"application/json")}>Reference template</button>
+   <label>Shell reference JSON<input type="file" accept=".json" onChange={e=>{
+     const file=e.target.files?.[0];if(file)void read(file);e.target.value="";
+   }}/></label>
+   <p role="status">{issue}</p>
+   {rows&&report&&<>
+    <p>{report.file.method} · {rows.filter(r=>Math.abs(r.errorPct)<=5).length}/16 within 5% · hotspot MPa</p>
+    <button onClick={()=>triggerTextDownload("paths.json",JSON.stringify({reference:report.file,rows}),"application/json")}>Export path comparison</button>
+    <table><thead><tr><th>Path</th><th>UI</th><th>Ref</th><th>Δ %</th></tr></thead>
+    <tbody>{rows.map(r=><tr key={r.side+r.angle}><td>{r.side[0].toUpperCase()} {r.angle}°</td>
+      <td>{r.ui.toFixed(2)}</td><td>{r.mpa.toFixed(2)}</td><td>{r.errorPct.toFixed(2)}{Math.abs(r.errorPct)>5?" ⚠":""}</td></tr>)}</tbody></table>
+   </>}
+ </details>;
+}

@@ -64,11 +64,12 @@ export function PartEditor({node,layout,update}:Props){
         const restId=node.id+"_rest",gapMm=Number(d.get("Gap · mm")),stiffnessNmm=Number(d.get("Stiffness · N/mm"));
         const kept=(node.supports??[]).filter(s=>s.id!==restId&&s.id!==node.id+"_guide"&&s.id!==node.id+"_gde");
         if(kept.some(s=>s.family==="ANCHOR"))throw Error("Change the anchor type before adding a guide.");
-        update({...node,supports:[...kept,{id:restId,hostSegmentId,family:"REST",sourceAttrs:{direction:frame.vertical}},
+        update({...node,supports:[...kept,{id:restId,hostSegmentId,family:"REST",gapMm:Number(d.get("Rest gap · mm")),sourceAttrs:{direction:frame.vertical}},
           {id:node.id+"_guide",hostSegmentId,family:"GUIDE",gapMm,localGuide:{up,stiffnessNmm,restId},sourceAttrs:{direction:frame.lateral}}]},"Bind rest and guide");
       })}>
         {host(guide?.hostSegmentId)}
         {axis("Local up",guide?.localGuide?.up)}
+        {number("Rest gap · mm",node.supports?.find(s=>s.id===guide?.localGuide?.restId)?.gapMm??0,true)}
         {number("Gap · mm",guide?.gapMm,true)}
         {number("Stiffness · N/mm",guide?.localGuide?.stiffnessNmm)}
         <button>Bind rest + guide</button>

@@ -1,3 +1,4 @@
+import {catalog,catalogState,loadCatalog} from "./reviewCatalog";
 import {useState} from "react";
 import {ASME_MATERIALS_DB,type PipingNetworkSpec as Net,type InstalledLayout} from "@g3d/core-contracts";
 import {triggerTextDownload} from "../eiReportExporter";
@@ -28,17 +29,18 @@ export function LoadReview({v,net,l,data,edit}:Props){
      <option value="cut">Thrust · external equipment boundary</option>
    </select></label>
    {v.thrust!=="off"&&<>
-     <p>Static, uniform gauge pressure. Axial bore forces enter OCC only, in addition to your point and patch loads. Exclude any duplicate end load. SUS and OPE remain unpressurised.</p>
+     {v.study!=="service"&&<><p>Static, uniform gauge pressure. Axial bore forces enter OCC only, in addition to your point and patch loads. Exclude any duplicate end load. SUS and OPE remain unpressurised.</p>
      <div className="mf-grid"><label>Gauge · MPa<input type="number" step="any" value={v.gauge} onChange={e=>edit({gauge:e.target.value})}/></label>
        <button type="button" onClick={()=>{
          const values=new Set(net.segments.map(s=>s.operatingPressurePa));
          if(values.size!==1){say("Process pressures differ. Review a uniform basis.");return;}
          edit({gauge:String(net.segments[0].operatingPressurePa/1e6)});
        }}>Copy process pressure</button></div>
+     </>}
      {v.thrust==="cut"&&<><p>Select end closures outside the analysed assembly. Their thrust is reported separately.</p>
        {net.nodes.filter(n=>l.edges.get(n.id)?.length===1).map(n=><label key={n.id}>
          <input type="checkbox" checked={v["cut:"+n.id]==="yes"} onChange={e=>edit({["cut:"+n.id]:e.target.checked?"yes":"no"})}/>External {n.label}</label>)}</>}
-     {data?.thrust&&<details open><summary>Pressure wrench at global origin</summary>
+     {v.study!=="service"&&data?.thrust&&<details open><summary>Pressure wrench at global origin</summary>
        <p>On pipe · N {vector(data.thrust.applied.forceN)}<br/>N·m {vector(data.thrust.applied.momentNm)}</p>
        <p>External · N {vector(data.thrust.excluded.forceN)}<br/>N·m {vector(data.thrust.excluded.momentNm)}</p>
        <details><summary>Face forces · N</summary>{data.thrust.faces.map(f=><p key={f.span+f.id}>
@@ -54,12 +56,28 @@ export function LoadReview({v,net,l,data,edit}:Props){
        <br/>α {+(mat.thermalAlphaPerK*1e6).toFixed(4)} µ/K · Sc / Sh {mat.allowableScPa/1e6} / {mat.allowableShPa/1e6} MPa
        <br/>{mat.warnings}</p>}</>}
    <details><summary>Component and support records</summary>
+     <label>Catalog revision<input value={v.catalogRevision??""} onChange={e=>edit({catalogRevision:e.target.value})}/></label>
+     <p>Catalog · {catalogState(net,l,v)} {v.reviewRevision} · match all installed frames, mass offsets, bend factors and restraint laws before applying a revision.</p>
+     <button onClick={()=>{
+       try{triggerTextDownload("installed-review.json",JSON.stringify(catalog(net,l,v),null,2),"application/json");}
+       catch(e){say(String(e));}
+     }}>Export reviewed catalog</button>
+     <label>Import reviewed catalog<input type="file" accept=".json" onChange={async e=>{
+       const f=e.target.files?.[0];e.target.value="";if(!f)return;
+       try{
+         const record=JSON.parse(await f.text());
+         edit(loadCatalog(net,l,v,record));
+         say("Applied reviewed catalog "+record.revision);
+       }catch(error){say(String(error));}
+     }}/></label>
+     {v.reviewFrame&&<button onClick={()=>edit({reviewFrame:"",reviewRevision:""})}>Accept current values as manual</button>}
      <p>Blank references use the study reference. Exchange inclusive masses and global CG offsets by installed ID and dimensions. Verify orientation after a change.</p>
      {net.nodes.map(n=>n.installed&&ref(n.id,n.label+" · "+n.kind))}
      {net.nodes.flatMap(n=>n.supports?.map(s=>ref(s.id,n.label+" · "+s.family))??[])}
      <button onClick={()=>triggerTextDownload("masses.json",JSON.stringify(projectRows(net,l,v),null,2),"application/json")}>Export mass records</button>
      <label>Load mass records<input type="file" accept=".json" onChange={e=>{const f=e.target.files?.[0];if(f)void load(f);e.target.value="";}}/></label>
    </details>
+   {catalogState(net,l,v)==="stale"&&<p className="mf-alert">Stale catalog. Review component and support records.</p>}
    {msg&&<p>{msg}</p>}
    {!!data?.sources.missing.length&&<p className="mf-alert">Check source for {data.sources.missing.join(", ")}</p>}
  </>;

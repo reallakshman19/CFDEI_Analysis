@@ -53,6 +53,6 @@ export function projectRows(net:Net,l:InstalledLayout,v:Record<string,string>){
    const num=(i:number)=>v[n.id+":"+i]?.trim()?Number(v[n.id+":"+i]):null;
    return [n.id,{kind:f.kind,sizeMm:f.sizeMm,branchMm:f.branchMm,bodyOdMm:f.bodyOdMm,
      axes:p.map(x=>x.outward),flatSide:f.flatSide,odMm:p.map(x=>x.odMm),wallMm:p.map(x=>x.wallMm),dimensionRef:f.reference,
-     massKg:num(0),cgMm:[num(1),num(2),num(3)],source:v["source:"+n.id]||v.basis}];
+     massKg:num(0),cgMm:[num(1),num(2),num(3)],source:v["source:"+n.id]?.trim()||v.basis?.trim()}];
  }));
 }

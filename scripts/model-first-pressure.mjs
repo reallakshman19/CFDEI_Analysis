@@ -69,6 +69,16 @@ export async function finer(k,{page,click,choose,fill,download,shot,checks}){
      await shot(name+"-path");
    }
    if(tee){
+     if(process.env.TEE_RECORDS){
+       await page.getByText("Compare independent shell paths").click();
+       const input=page.getByLabel("Shell reference JSON");
+       await input.setInputFiles(process.env.TEE_RECORDS+"/ref-56-"+(3-v)+".json");
+       await page.getByText(/Check source, shell geometry/).waitFor();
+       await input.setInputFiles(process.env.TEE_RECORDS+"/ref-56-"+v+".json");
+       const ref=JSON.parse(await download("Export path comparison","paths-"+v+".json"));
+       assert.equal(ref.rows.length,16);await shot("reference-"+v);
+       await page.getByText("Compare independent shell paths").click();
+     }
      const shared=r.comparisons.filter(c=>c.grid===48&&c.quantity.includes("branchHotspotMpa at ")&&c.review);
      assert.equal(shared.length,2);
    }

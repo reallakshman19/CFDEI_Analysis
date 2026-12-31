@@ -1,3 +1,4 @@
+import {service,reopenService} from "./model-first-service.mjs";
 import {foamTrial} from "./model-first-foam.mjs";
 import {pressureStudy,finer} from "./model-first-pressure.mjs";
 import {flowTrial} from "./model-first-flow.mjs";
@@ -38,7 +39,7 @@ async function trial(type,width,rep){
  const fill=(k,v)=>record("field",k,()=>input(k).fill(String(v)));
  const choose=(k,v)=>record("list",k,()=>input(k).selectOption(v));
  const summary=s=>record("panel",s,()=>page.getByText(s,{exact:true}).first().click());
- const shot=async n=>{if(rep===1||n==="error")await page.screenshot({path:out+"/"+id+"-"+n+".png"});};
+ const shot=async n=>{if(rep===1||process.env.SHOTS||n==="error")await page.screenshot({path:out+"/"+id+"-"+n+".png"});};
  const download=async (btn,n)=>{
    const [d]=await Promise.all([page.waitForEvent("download"), click(btn)]);
    const path=out+"/"+id+"-"+n;await d.saveAs(path);return readFile(path,"utf8");
@@ -178,6 +179,7 @@ async function trial(type,width,rep){
       assert.deepEqual(JSON.parse(await readFile(await dl.path(),"utf8")),net);
     }finally{await fresh.close();}
     await solveAssembly({page,click,choose,fill,shot,download,save,checks},net);
+    if(process.env.SERVICE)await service({page,click,choose,fill,download,shot,save,checks,summary,selectNode});
     if(process.env.PRESSURE)await pressureStudy({page,click,choose,fill,download,save,shot,summary,selectNode,checks},net);
     if(process.env.FINER)await finer("tee",{page,click,choose,fill,download,shot,checks});
     if(process.env.STUDIES)for(const k of ["branch","acoustic","tee"])await run(k);
@@ -314,7 +316,7 @@ async function trial(type,width,rep){
  }
  try{
   await session();
-  await ({H:()=>foamTrial({page,click,choose,fill,summary,shot,download,save,checks,span},out,id),G:()=>guideSweep({page,click,choose,fill,download,shot,checks},out+"/P-1366-1-with-inputs.g3d.json"),Q:()=>flowTrial({page,click,choose,fill,summary,shot,download,save,checks,span,selectNode}),A:beam,C:connections,B:branch,P:branch,W:interchange,F:historical,D:delayed,T:classAndPorts}[type])();
+  await ({K:()=>reopenService({page,click,paths:()=>finer("tee",{page,click,choose,fill,download,shot,checks})},out+"/P-1366-1-with-inputs.g3d.json"),J:()=>reopenService({page,click,choose,fill,download,shot,save,checks,summary,selectNode},out+"/P-1366-1-with-inputs.g3d.json"),H:()=>foamTrial({page,click,choose,fill,summary,shot,download,save,checks,span},out,id),G:()=>guideSweep({page,click,choose,fill,download,shot,checks},out+"/P-1366-1-with-inputs.g3d.json"),Q:()=>flowTrial({page,click,choose,fill,summary,shot,download,save,checks,span,selectNode}),A:beam,C:connections,B:branch,P:branch,W:interchange,F:historical,D:delayed,T:classAndPorts}[type])();
   assert.deepEqual(errors,[]);console.log("PASS",id,JSON.stringify(checks).slice(0,330));
  }catch(e){
   console.log(e.stack?.slice(-850));errors.push(String(e).slice(0,700));await shot("error");console.log("FAIL",id,errors);process.exitCode=1;

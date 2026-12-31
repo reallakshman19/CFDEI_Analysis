@@ -1,3 +1,4 @@
+import {TeeReference} from "./TeeReference";
 import {useEffect,useState,type MutableRefObject} from "react";
 import {type PipeStressCaseResult,type Vec3,plus,times} from "@g3d/core-contracts";
 import type {ViewportCanvasHandle} from "../../viewport/ViewportCanvas";
@@ -81,9 +82,10 @@ function BeamProbe({level:l,viewport,revision,selected,pick}:Omit<Props,"level">
       {l.deck.elements.map((el,i)=><option key={el.id} value={i}>{i+1} · {el.id}</option>)}</select></label>
     {c.memberEndForces?.[idx]&&<p>Local end forces · N, N·m<br/>{c.memberEndForces[idx].localEndForces.map(fmt).join(" / ")}</p>}
     {l.kind==="beam"&&stress&&<p>{stress.elementId} · SUS {fmt(stress.susStressMpa)} MPa · EXP {fmt(stress.expStressMpa)} MPa</p>}
-    <p>Color · maximum calculated utilization across cases. Green ≤ 0.7, amber ≤ 1, red above 1. Gray indicates unavailable ratios.</p>
+    {c.caseId==="SERVICE"?<p>Gray · service displacements and forces only. No code utilization.</p>:<><p>Color · maximum calculated utilization across cases. Green ≤ 0.7, amber ≤ 1, red above 1. Gray indicates unavailable ratios.</p>
     <p>Cold modes (Hz) · {l.result.coldModesHz.map(fmt).join(" / ")||"unavailable"}<br/>
       Operating (Hz) · {l.result.hotOperatingModesHz.map(fmt).join(" / ")||"unavailable"}</p>
+    </>}
     {l.refHz&&<div className="mf-note">
       Euler–Bernoulli comparison · paired bending frequencies
       {[l.refHz,l.refHz*(4.694091132974/1.875104068712)**2].map((reference,i)=>{
@@ -112,6 +114,7 @@ export function LevelResult(props:Props){
   },[l,viewport]);
   if(l.kind==="tee")return <><h3>Local shell · MPa</h3>
     <p>Header hoop {fmt(l.result.barlowHoopMpa)} · header hotspot {fmt(l.result.maxHeaderHotspotMpa)} · branch hotspot {fmt(l.result.maxBranchHotspotMpa)}</p>
+    <TeeReference key={JSON.stringify(l.deck)} level={l}/>
     <details><summary>Weld toe paths · {l.result.polarHotspots.length} stations</summary>
       <p>Each row shows the 0.4t and 1.0t samples then the hotspot in MPa. The extrapolation retains a minimum of the 0.4t stress. H = header, B = branch.</p>
       {l.result.polarHotspots.map(h=><p key={h.angleDeg}>{fmt(h.angleDeg)}° · H {fmt(h.header04tMpa)} / {fmt(h.header10tMpa)} → {fmt(h.headerHotspotMpa)}

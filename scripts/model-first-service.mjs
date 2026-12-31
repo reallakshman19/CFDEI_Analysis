@@ -1,0 +1,64 @@
+import assert from "node:assert/strict";
+export async function service({page,click,choose,fill,download,shot,save,checks,summary,selectNode}){
+ await click("Analysis");await choose("Study type","assembly");
+ await fill("Load & mass reference","Explicit combined-load control, inclusive masses");
+ await choose("Assembly grade","SA_106_B");await fill("Table temperature · °C",200);
+ await choose("Assembly study","service");await choose("Pressure transfer","cut");
+ await page.getByLabel("External N-7").check();
+ await summary("Component and support records");await fill("Catalog revision","R1");
+ const file=JSON.parse(await download("Export reviewed catalog","catalog.json"));
+ assert.equal(file.geometry.parts.length,6);assert.equal(file.geometry.supports.length,3);
+ const upload=record=>page.getByLabel("Import reviewed catalog").setInputFiles({name:"catalog.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify(record))});
+ await fill("N-5 Mass kg",81);
+ await upload({...file,revision:"R2"});await page.getByText(/Revision mismatch/).waitFor();
+ const moved=structuredClone(file);moved.geometry.parts[1].body.offset[1]=.1;
+ await upload(moved);await page.getByText(/Geometry or support laws changed/).waitFor();
+ assert.equal(await page.getByLabel("N-5 Mass kg").inputValue(),"81");
+ await upload(file);await page.getByText(/Applied reviewed catalog/).waitFor();
+ assert.equal(await page.getByLabel("N-5 Mass kg").inputValue(),"80");
+ await summary("Component and support records");
+ await fill("Gauges · MPa","0,1,2");await fill("Temperature rises · K","0,110");
+ await choose("Service boundaries","both");await click("Store assembly inputs");await save("service");
+ await click("Analysis");await choose("Study type","assembly");
+ await page.getByRole("checkbox",{name:/I reviewed the service/}).check();await shot("service-inputs");
+ await click("Run service combinations");await page.getByRole("button",{name:"Export service matrix"}).waitFor({timeout:90000});
+ const m=JSON.parse(await download("Export service matrix","matrix.json"));
+ assert.equal(m.rows.length,12);
+ for(const r of m.rows){
+   assert.ok(r.service,r.issue);const {check,response}=r.service;
+   assert.ok(Math.max(check.forcePct,check.momentPct)<1);
+   assert.equal(response.rigidBodyPortLoads.length,7);
+   const p=r.case.thrust==="cut"?r.case.gauge:0;
+   assert.ok(Math.abs(response.supportReactions[0].forceN[0]-p*1e6*Math.PI*.15408**2/4)<1e-4);
+   assert.equal(r.input.sources.catalog,"linked");
+ }
+ await choose("Service case","11");await choose("Probe","0");
+ await download("Export signed reactions","on-pipe.csv");await shot("service");
+ await click("On support");await download("Export signed reactions","on-support.csv");
+ await summary("Axial stress · tension positive");await shot("axial");
+ checks.push({cases:m.rows.length,maxPct:Math.max(...m.rows.map(r=>r.service.check.forcePct))});
+ for(const axis of ["+Y","-Y","+Z","-Z"]){
+   await click("3D Model");await selectNode(7);await summary("Supports & attachments");
+   await choose("Local up",axis);await click("Bind rest + guide");
+   await click("Analysis");await choose("Study type","assembly");await choose("Assembly study","native");
+   await summary("Component and support records");
+   if(axis!=="+Y"){
+     await upload(file);await page.getByText(/Geometry or support laws changed/).waitFor();
+   }
+   await click("Accept current values as manual");await summary("Component and support records");
+   await fill("Gauge · MPa",1);await fill("OCC Fx · N",-1300);await fill("OCC Fy · N",-1800);await fill("OCC Fz · N",3500);
+   await page.getByRole("checkbox",{name:/I reviewed axial/}).check();await click("Solve assembly");
+   await page.getByRole("button",{name:"Export assembly results"}).waitFor();
+   const r=JSON.parse(await download("Export assembly results","frame-"+axis+".json"));
+   assert.equal(r.sources.supports.length,3);assert.ok(r.checks.every(c=>Math.max(c.forcePct,c.momentPct)<1));
+   checks.push({axis,forces:r.response.result.caseResults[2].supportReactions.map(s=>s.forceN)});
+   await shot("frame-"+axis);
+ }
+}
+export async function reopenService(args,path){
+ const {click,page}=args;
+ await click("Project");
+ const [file]=await Promise.all([page.waitForEvent("filechooser"),click("Open project or UXML")]);
+ await file.setFiles(path);await page.getByRole("button",{name:"Tree (9)",exact:true}).waitFor();
+ return args.paths?args.paths():service(args);
+}

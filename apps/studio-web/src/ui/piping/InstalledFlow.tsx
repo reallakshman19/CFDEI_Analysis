@@ -1,3 +1,4 @@
+import {PhaseAudit} from "./PhaseAudit";
 import {useRef,useState} from "react";
 import {bindFlow,referencePath,correlate,inputs,insertLength,settingsFor,type Observation,type CFDKind} from "./installedDomain";
 import {evaluateFlow,flowSettings,type Params,type Domain} from "./flowProjection";
@@ -109,6 +110,7 @@ export function InstalledFlow({model,revision,stored,store}:Props){
          }catch(e){say(String(e));}
        }}>Download input template</button>
      </details>
+     <PhaseAudit key={JSON.stringify([revision,v])} binding={binding}/>
      <label>External history JSON<input type="file" accept=".json" onChange={e=>{
        const file=e.target.files?.[0];if(file)void read(file);e.target.value="";
      }}/></label>

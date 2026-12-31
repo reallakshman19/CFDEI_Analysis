@@ -1,3 +1,4 @@
+import {catalogState} from "./reviewCatalog";
 import {applyThrust} from "./thrust";
 import {sourceRecords} from "./assemblySources";
 import {projectLoads} from "./lineLoads";
@@ -32,7 +33,9 @@ export function assembly(net:Net,l:InstalledLayout,v:Record<string,string>){
    if(!v[key]?.trim()||!Number.isFinite(Number(v[key])))throw Error("Supply "+key);
    return Number(v[key]);
  };
- const sources=sourceRecords(net,l,v);
+ const catalog=catalogState(net,l,v);
+ if(catalog==="stale")throw Error("Catalog binding changed. Review as manual inputs or reload the matching revision.");
+ const sources={...sourceRecords(net,l,v),catalog,revision:catalog==="linked"?v.reviewRevision:undefined};
  const mat="youngsModulusPa" in sources.material?sources.material:undefined;
  if(mat)v={...v,young:String(mat.youngsModulusPa/1e9),nu:String(mat.poissonsRatio),metal:String(mat.metalDensityKgM3),
     alpha:String(mat.thermalAlphaPerK*1e6),allowable:String(mat.allowableScPa/1e6)};
@@ -92,12 +95,14 @@ export function assembly(net:Net,l:InstalledLayout,v:Record<string,string>){
    if((n.kind==="anchor"&&!records.some(r=>r.family==="ANCHOR"))||(n.kind==="guide"&&!records.some(r=>r.localGuide)))
      throw Error("Resolve missing restraint at "+n.label);
    for(const s of records){
+     if(!["REST","GUIDE","ANCHOR"].includes(s.family))throw Error("Review unsupported law "+s.id);
+     if(s.family==="REST"&&(!Number.isFinite(s.gapMm??0)||(s.gapMm??0)<0))throw Error("Review rest clearance at "+s.id);
      if(!s.id||seen.has(s.id))throw Error("Duplicate or missing support ID");
      seen.add(s.id);supportRecordIds.push(s.id);
      if(s.family==="ANCHOR"){deck.supports.push({kind:"anchor",nodeIndex});continue;}
      const pair=records.filter(t=>t.family==="GUIDE"&&t.localGuide&&(s.family==="REST"?t.localGuide.restId===s.id:t.id===s.id));
      const g=pair[0],h=g?.localGuide,span=l.spans.get(s.hostSegmentId!);
-     if(pair.length!==1||!h||!span||g.hostSegmentId!==s.hostSegmentId||!l.edges.get(n.id)?.some(e=>e.id===s.hostSegmentId)||
+     if(records.filter(r=>r.family==="REST"&&r.id===h?.restId).length!==1||pair.length!==1||!h||!span||g.hostSegmentId!==s.hostSegmentId||!l.edges.get(n.id)?.some(e=>e.id===s.hostSegmentId)||
         !records.some(r=>r.id===h.restId&&r.family==="REST")||!(h.stiffnessNmm>0)||!(g.gapMm!>=0))
        throw Error("Check host, gap and restraint pair at "+n.label);
      const {vertical,lateral}=pipeFrame(minus(span.b,span.a),h.up);

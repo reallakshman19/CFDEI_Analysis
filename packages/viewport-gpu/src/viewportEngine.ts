@@ -292,7 +292,7 @@ export class ViewportEngine {
   }
   private linesOnly=false;
   centerlines(enabled:boolean){
-    this.linesOnly=enabled;this.pipingLayer.centerlines(enabled);
+    this.linesOnly=enabled;this.renderer.shadowMap.enabled=!enabled;this.pipingLayer.centerlines(enabled);
     this.renderer.setPixelRatio(enabled?.5:Math.min(window.devicePixelRatio || 1,2));
     this.requestRender();
   }
