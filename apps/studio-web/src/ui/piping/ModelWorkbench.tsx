@@ -57,9 +57,19 @@ export default function ModelWorkbench(p:Props) {
  const [nps,setSize]=useState(""),[sch,setSch]=useState("");
  const [fluid,setFluid]=useState<Process>(screening);
  const layout=useMemo(()=>installPiping(net),[net]);
- const node=net.nodes.find(n=>n.id===sel?.id), span=net.segments.find(s=>s.id===sel?.id);
- const start=node??net.nodes.find(n=>n.id===span?.endNodeId)??(net.nodes.length===1?net.nodes[0]:undefined);
- const parent=net.segments.find(s=>s.endNodeId===start?.id)??net.segments.find(s=>s.startNodeId===start?.id);
+ const lookup=useMemo(()=>{
+   const nodes=new Map(net.nodes.map(v=>[v.id,v]));
+   const segments=new Map(net.segments.map(v=>[v.id,v]));
+   const incident=new Map<string,typeof net.segments[number]>();
+   // Preserve the first upstream preference at a tee or shared end.
+   for(const k of ["endNodeId","startNodeId"] as const)
+     for(const s of net.segments)if(!incident.has(s[k]))incident.set(s[k],s);
+   return {nodes,segments,incident};
+ },[net]);
+ const node=sel?.kind==="node"?lookup.nodes.get(sel.id):undefined;
+ const span=sel?.kind==="segment"?lookup.segments.get(sel.id):undefined;
+ const start=node??(span?lookup.nodes.get(span.endNodeId):undefined)??(net.nodes.length===1?net.nodes[0]:undefined);
+ const parent=start?lookup.incident.get(start.id):undefined;
  const line=net.lineClass;
  const projectPart=line&&section(rows,line.nps,line.schedule);
  const choice=section(rows,nps,sch);
@@ -70,7 +80,7 @@ export default function ModelWorkbench(p:Props) {
  const focus=(kind:Hit["kind"],id:string)=>{pick({kind,id});setTree(false);show("3D Model");};
  const apply=(next:Net,id:string,label:string)=>{commit(next,label);focus("node",id);setTarget("");setLength("");p.fit();};
  function add(from:string,d:Vec3,to?:string){
-   const host=net.segments.find(s=>s.endNodeId===from)??net.segments.find(s=>s.startNodeId===from);
+   const host=lookup.incident.get(from);
    if(nps&&!choice)throw Error("Unresolved section. Choose an available row or explicitly use the host.");
    const part=choice??host??projectPart;
    if(!part)throw Error("Select a pipe section before drawing.");
@@ -92,7 +102,7 @@ export default function ModelWorkbench(p:Props) {
      e.preventDefault();e.stopPropagation();
      const hit=p.viewport.current?.pipeAt(e.clientX,e.clientY);
      if(!hit){warn("Drop onto an existing port or span.");return;}
-     const id=hit.kind==="node"?hit.id:net.segments.find(s=>s.id===hit.id)?.endNodeId;
+     const id=hit.kind==="node"?hit.id:lookup.segments.get(hit.id)?.endNodeId;
      if(id){commit(changeKind(net,id,type),"Drop "+type);focus("node",id);}
    }
    document.addEventListener("drop",drop,true);

@@ -1,3 +1,4 @@
+import {residenceScale} from "./residenceStudy";
 import {PhaseAudit} from "./PhaseAudit";
 import {useRef,useState} from "react";
 import {bindFlow,referencePath,correlate,inputs,insertLength,settingsFor,type Observation,type CFDKind} from "./installedDomain";
@@ -19,12 +20,27 @@ type Props={model:Domain;revision:number;stored?:Record<string,string>;store:(v:
 export function InstalledFlow({model,revision,stored,store}:Props){
  const [v,set]=useState<Record<string,string>>(stored??{kind:""}),[msg,say]=useState("");
  const [source,accept]=useState<Observation>();
+ const [cycles,setCycles]=useState("");
  const current=useRef(0);
  const k=v.kind as CFDKind;
  const insert=k==="insert";
  const change=(next:Record<string,string>)=>{current.current++;set(next);say("");accept(undefined);};
  const edit=(key:string,text:string)=>change({...v,[key]:text});
  const binding=()=>bindFlow(model,k,v,revision);
+ const sizeRun=()=>{
+   try{
+     const n=Number(cycles);
+     if(!(n>0&&Number.isFinite(n)))throw Error("Enter a positive number of residence times.");
+     const scale=residenceScale(binding());
+     const interval=Number(insert?v.interval:v.step);
+     const target=n*scale.seconds+Number(v.ramp||0);
+     const duration=Math.ceil(target/interval)*interval;
+     if(!(interval>0&&Number.isFinite(duration)))throw Error("Check the time interval.");
+     change({...v,duration:String(duration)});
+     say("Nominal residence "+scale.seconds.toPrecision(6)+" s. Duration includes the ramp and rounds up to the next interval."+
+       (insert&&duration/interval>129?" Increase the pressure interval to limit output to 129 intervals.":""));
+   }catch(e){say(String(e));}
+ };
  const download=async()=>{
    const ticket=++current.current;
    try{
@@ -89,6 +105,12 @@ export function InstalledFlow({model,revision,stored,store}:Props){
      {v.ramp?.trim()&&<p>OpenFOAM starts at rest and ramps both inlet velocities to their specified values. Reduced and empirical checks use the plateau only.</p>}
      <label>Pressure stations from inlet · m<input aria-label="Pressure stations" value={v.stations??""}
        placeholder="Three distances, optional" onChange={e=>edit("stations",e.target.value)}/></label>
+     <details>
+       <summary>Size the run by residence time</summary>
+       <label>Residence times after ramp<input type="number" step="any" value={cycles} onChange={e=>{setCycles(e.target.value);say("");}}/></label>
+       <button onClick={sizeRun}>Calculate duration</button>
+       <p>Uses installed volume and design flow. Check station drift in the imported histories.</p>
+     </details>
      <button onClick={()=>store(v)}>Store CFD inputs</button>
      <button onClick={download}>Export OpenFOAM TAR</button>
      <details><summary>Reduced mass check</summary>

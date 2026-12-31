@@ -79,10 +79,29 @@ export async function phaseTrial({page,click,choose,fill,download,shot,summary,c
    await choose("3D flow case",kind);
    if(process.env.RAMP_STUDY)await fill("Inlet ramp",insert?.01:.5);
    if(process.env.PAIR)await fill("Pressure stations",insert?".125,.205,.32":"1.57,3.93,6.27");
+   if(process.env.SIZE_RUN){
+     if(insert)await fill("CFD interval",.01);
+     else await fill("CFD step",.002);
+     await summary("Size the run by residence time");
+     await page.getByLabel("Residence times after ramp").fill("3");
+     await click("Calculate duration");
+     const v=Number(await page.getByLabel("CFD duration").inputValue());
+     assert.ok(Math.abs(v-(insert?.86:4.572))<1e-8);
+     await shot(kind+"-duration");
+     checks.push({kind,calculated:v});
+     for(const n of insert?[64,72,80]:[80,96,120])for(const half of [false,true]){
+       for(const [key,value] of Object.entries({axial:n,section:8,radial:2,duration:insert?.86:4.6,step:(insert?.00004:.002)/(half?2:1)}))
+         await fill("CFD "+key,value);
+       const [dl]=await Promise.all([page.waitForEvent("download"),click("Export OpenFOAM TAR")]);
+       await dl.saveAs(out+"/"+kind+"-"+n+(half?"-half":"")+".tar");
+     }
+     continue;
+   }
    for(const n of insert?[64,72,80]:[80,96,120]){
      const tag=kind+"-"+n;
      const file=process.env.PHASE_DIR+"/"+tag+"/phase-series.json";
      const data=JSON.parse(await readFile(file,"utf8"));
+     if(insert)await fill("CFD interval",data.spec.cavitationVenturi.pressureHistoryIntervalS);
      const opts=insert?data.spec.cavitationVenturi:data.spec.stratifiedSlugControl;
      for(const [key,value] of Object.entries({axial:n,section:8,radial:2,duration:opts.durationS,step:opts.maxDtS}))
        await fill("CFD "+key,value);

@@ -33,7 +33,7 @@ export function ModelTree({net,pick}:{net:PipingNetworkSpec;pick:(kind:"node"|"s
       <button disabled={!start} onClick={()=>setPage(start/60-1)}>Previous</button>
       <button disabled={start+60>=list.length} onClick={()=>setPage(start/60+1)}>Next</button>
     </div>}
-    {list.slice(start,start+60).map(row=><button key={row.id} className="mf-item" title={row.id}
+    {list.slice(start,start+60).map(row=><button key={row.kind+"/"+row.id} className="mf-item" title={row.id}
       onClick={()=>pick(row.kind,row.id)}>{row.text}</button>)}
   </>;
 }

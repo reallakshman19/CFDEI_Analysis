@@ -5,7 +5,7 @@ on:
       study:
         description: Inlet and duration control
         type: choice
-        options: [long-ramp, long-step, short-ramp, short-step]
+        options: [long-ramp, long-step, short-ramp, short-step, residence]
         default: long-ramp
   pull_request:
     paths:
@@ -19,12 +19,12 @@ permissions:
 jobs:
   external:
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 100
     strategy:
       fail-fast: false
       matrix:
-        # Run the two missing controls separately from the archived short step and long ramp.
-        study: ${{ fromJSON(inputs.study && format('["{0}"]', inputs.study) || '["long-step","short-ramp"]') }}
+        # The four short/long controls remain selectable. Exercise full residence on the PR.
+        study: ${{ fromJSON(inputs.study && format('["{0}"]', inputs.study) || '["residence"]') }}
         tag: [insert-64, insert-72, insert-80, stratified-80, stratified-96, stratified-120, insert-64-half, insert-72-half, insert-80-half, stratified-80-half, stratified-96-half, stratified-120-half]
     env:
       INSTALLED_FLOW_DIR: ${{ github.workspace }}/cases

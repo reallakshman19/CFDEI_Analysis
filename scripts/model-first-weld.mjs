@@ -63,7 +63,7 @@ export async function weldStudy(args,out){
      await summary("Compare signed cylinder stresses");
      const src=page.getByLabel("Signed reference JSON");
      const prefix=process.env.FACE_DIR+"/";
-     await src.setInputFiles(prefix+(3-p)+"-"+m.join("_")+".json");
+     await src.setInputFiles(prefix+(3-p)+"-500_0_0.json");
      await page.getByText(/Check load, geometry, axes/).waitFor();
      await src.setInputFiles(prefix+name+".json");
      const {result}=JSON.parse(await download("Export signed comparison","compare-"+name+".json"));
@@ -78,7 +78,34 @@ export async function weldStudy(args,out){
        assert.equal(x.result.samples.length,384);
      }
      await page.getByText(/zero references without percentages/).scrollIntoViewIfNeeded();
-     if(process.env.INSPECT&&m[0]>0){
+     if(process.env.SOLID_DIR){
+       for(const method of ["director","patch"]){
+         await choose("Compare recovery",method);
+         const r=JSON.parse(await download("Export signed comparison",method+"-"+name+".json"));
+         assert.equal(r.result.recovery,method);assert.equal(r.result.samples.length,384);
+       }
+       const solid=process.env.SOLID_DIR+"/"+name+".json";
+       await src.setInputFiles(solid);
+       await page.getByText(/buried face components excluded/).waitFor();
+       const {result:r}=JSON.parse(await download("Export signed comparison","solid-"+name+".json"));
+       assert.equal(r.buried+r.exposed,192);
+       await page.getByLabel("Exposed faces only").check();
+       await page.getByLabel(/Show .*reference.* above MPa/).fill("1");
+       await page.getByLabel("Opposite signs only").check();
+       const buttons=page.locator("details").filter({has:page.getByLabel("Compare recovery")}).getByRole("button",{name:/opposite/});
+       const n=r.samples.filter(v=>v.location==="surface"&&v.opposite&&Math.abs(v.ref)>1).length;
+       assert.equal(await buttons.count(),n);
+       if(n){
+         await buttons.first().click();
+         assert.equal(await page.getByLabel("Stress frame").inputValue(),"patch");
+         await page.getByText(/Displacement gradients/).scrollIntoViewIfNeeded();
+         if(m[0]>0)await shot("solid-inspect-"+name);
+       }
+       await page.getByLabel("Opposite signs only").uncheck();
+       await page.getByLabel("Exposed faces only").uncheck();
+       await page.getByLabel(/Show .*reference.* above MPa/).fill("");
+     }
+     if(process.env.INSPECT&&!process.env.SOLID_DIR&&m[0]>0){
        await page.getByLabel("Opposite signs only").check();
        const target=page.locator("details").filter({has:page.getByLabel("Compare recovery")}).getByRole("button",{name:/opposite/}).first();
        await target.click();
@@ -115,6 +142,14 @@ export async function weldStudy(args,out){
        checks.push({p,n,max:Math.max(...errors),within:errors.filter(x=>x<=5).length});
      }
    }else{
+     if(process.env.OBLIQUE){
+       for(const v of [[300,400,0],[0,300,-400],[-400,0,300]]){
+         const m=v.map(x=>p===1?x:-x);
+         const r=await solve(p,m);
+         r.cap.momentNm.forEach((x,i)=>assert.ok(Math.abs(x-m[i])<1e-6));
+       }
+       continue;
+     }
      for(const k of [0,1,2])for(const sign of [-1,1]){
        const moments=[0,0,0];moments[k]=sign*500;
        if(process.env.INSPECT&&(k!==0||sign<0||p!==1))continue;

@@ -1,7 +1,7 @@
 import {SignedComparisonPanel} from "./SignedComparisonPanel";
 import {useRef,useState,type MutableRefObject} from "react";
 import type {ViewportCanvasHandle} from "../../viewport/ViewportCanvas";
-import type {Vec3} from "@g3d/core-contracts";
+import type {Vec3,TeeSignedStation} from "@g3d/core-contracts";
 import type {Tee} from "./toeDistance";
 import {triggerTextDownload} from "../eiReportExporter";
 const format=(v:Vec3)=>v.map(x=>(Math.abs(x)<.0005?0:x).toFixed(3)).join(" / ");
@@ -12,11 +12,17 @@ export function SignedTee({level,view}:{level:Tee;view:MutableRefObject<Viewport
  const [index,select]=useState(0),[field,set]=useState<Field|"">(""),[component,choose]=useState(0);
  const [basis,setBasis]=useState("facet");
  const detail=useRef<HTMLDetailsElement>(null);
- const point=s?.stations[index],weight=basis==="corner"?"corner":basis==="curved"?"curved":basis==="equal"?"equal":"mean",cyl=basis!=="facet"?point?.cylinder:undefined;
+ const point=s?.stations[index],cyl=basis!=="facet"?point?.cylinder:undefined;
+ const gradient=basis==="director"||basis==="patch";
  const range=field&&cyl?cyl[field]:undefined;
+ function values(x:TeeSignedStation,key:Field,frame=basis):Vec3{
+   if(frame==="director"||frame==="patch")return x.gradients![frame][key];
+   if(frame==="facet"||!x.cylinder)return x[key];
+   return x.cylinder[key][frame==="corner"?"corner":frame==="curved"?"curved":frame==="equal"?"equal":"mean"];
+ }
  function paint(key:Field|"",k:number,frame=basis){
   set(key);choose(k);
-  const band=key?s?.stations.map(x=>({element:x.element,value:frame!=="facet"&&x.cylinder?x.cylinder[key][frame==="corner"?"corner":frame==="curved"?"curved":frame==="equal"?"equal":"mean"][k]:x[key][k]})):undefined;
+  const band=key?s?.stations.map(x=>({element:x.element,value:values(x,key,frame)[k]})):undefined;
   view.current?.setShellSubmodel({...r,deformScale:0,band});
  }
  return <>
@@ -40,9 +46,13 @@ export function SignedTee({level,view}:{level:Tee;view:MutableRefObject<Viewport
        <option value="cylinder">Cylinder · area weighted</option>
        <option value="corner">Cylinder · approaching corner</option>
        <option value="curved">Cylinder · curved faces</option>
+       {s.stations.every(x=>x.gradients)&&<>
+        <option value="director">Cylinder · director gradients</option>
+        <option value="patch">Cylinder · quadratic patch</option>
+       </>}
        <option value="equal">Cylinder · equal corners</option>
      </select></label>}
-     {cyl&&<p>Mesh-sensitive diagnostic. {basis==="corner"?"Single approaching corner.":basis==="curved"?"Equal corners with the through-wall change in radius. Range below uses uncorrected corners.":basis==="equal"?"Equal corner weights.":"Area weights."} A = axial, T = outward normal × A. Rotate each facet to the cylinder before averaging. Check the corner range before using signs.</p>}
+     {cyl&&<p>Mesh-sensitive diagnostic. {gradient?"Face displacement including director rotation. The raw facet range is shown separately.":basis==="corner"?"Single approaching corner.":basis==="curved"?"Equal corners with the through-wall change in radius. Range below uses uncorrected corners.":basis==="equal"?"Equal corner weights.":"Area weights."} A = axial, T = outward normal × A. Rotate each facet to the cylinder before averaging. Check the corner range before using signs.</p>}
      <div className="mf-grid">
        <label>Weld field<select aria-label="Weld field" value={field} onChange={e=>paint(e.target.value as Field|"",component)}>
          <option value="">Equivalent stress</option>
@@ -52,16 +62,23 @@ export function SignedTee({level,view}:{level:Tee;view:MutableRefObject<Viewport
         {(cyl?["AA","TT","AT"]:["xx","yy","xy"]).map((v,i)=><option key={v} value={i}>{v}</option>)}
        </select></label>
      </div>
-     {field&&<p>Blue − / red + · ±{Math.max(...s.stations.map(x=>Math.abs(cyl&&x.cylinder?x.cylinder[field][weight][component]:x[field][component]))).toFixed(3)} MPa. Grey outside sampled facets.</p>}
+     {field&&<p>Blue − / red + · ±{Math.max(...s.stations.map(x=>Math.abs(values(x,field)[component]))).toFixed(3)} MPa. Grey outside sampled facets.</p>}
      <label>Station<select aria-label="Weld station" value={index} onChange={e=>select(+e.target.value)}>
        {s.stations.map((v,i)=><option key={v.element} value={i}>{v.side} · {v.angle.toFixed(2)}° · {v.offset}t</option>)}
      </select></label>
      <p>Element {point.element} · node {point.node} · zero based</p>
      <table style={{width:"100%",fontVariantNumeric:"tabular-nums"}}><thead><tr><th>MPa</th>{(cyl?["AA","TT","AT"]:["xx","yy","xy"]).map(v=><th key={v}>{v}</th>)}</tr></thead>
        <tbody>{(Object.keys(labels) as Field[]).map(key=><tr key={key}><td>{labels[key]}</td>
-         {(cyl?cyl[key][weight]:point[key]).map((x,i)=><td key={i}>{x.toFixed(3)}</td>)}</tr>)}</tbody>
+         {values(point,key).map((x,i)=><td key={i}>{x.toFixed(3)}</td>)}</tr>)}</tbody>
      </table>
-     {range&&<p role="status">Four corners · {range.min[component].toFixed(3)} to {range.max[component].toFixed(3)} MPa
+     {point.gradientIssue&&<p className="mf-alert">{point.gradientIssue}</p>}
+     {(basis==="director"||basis==="patch")&&point.gradients&&<p>Displacement gradients · µstrain units<br/>
+       {(["outerGradient","innerGradient"] as const).map((key,i)=>{
+         const g=point.gradients![basis][key];
+         return <span key={key}>{i?"Inner":"Outer"} · ∂T uA {(g[1]*1e6).toFixed(3)} + ∂A uT {(g[2]*1e6).toFixed(3)} = γAT {((g[1]+g[2])*1e6).toFixed(3)}<br/></span>;
+       })}
+     </p>}
+     {range&&<p role="status">Raw · Four corners · {range.min[component].toFixed(3)} to {range.max[component].toFixed(3)} MPa
        {range.min[component]<0&&range.max[component]>0&&<strong className="mf-alert"> · Mixed signs at this station</strong>}</p>}
      {cyl?<p>A · {format(cyl.axial)}<br/>T · {format(cyl.transverse)}<br/>Outward · {format(cyl.normal)}</p>:<p>Facet x · {format(point.axes[0])}<br/>Facet y · {format(point.axes[1])}<br/>Outward · {format(point.axes[2])}</p>}
      <p>Rotation residual {s.residual.toExponential(2)} · {s.iterations} iterations. Maximum averaged envelope difference from native VM {s.maxDifferenceMPa.toPrecision(3)} MPa.</p>

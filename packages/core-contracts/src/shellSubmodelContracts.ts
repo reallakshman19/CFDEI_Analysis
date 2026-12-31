@@ -45,6 +45,10 @@ export interface TeeWeldHotspotAngle {
 }
 
 export interface TeeSignedStation {
+  gradients?: Record<"director"|"patch",Record<"membrane"|"bending"|"outer"|"inner",Vec3> & {
+    outerGradient:[number,number,number,number];innerGradient:[number,number,number,number]
+  }>;
+  gradientIssue?:string;
   cylinder?:{axial:Vec3;transverse:Vec3;normal:Vec3} &
     Record<"membrane"|"bending"|"outer"|"inner",{mean:Vec3;equal:Vec3;curved:Vec3;corner:Vec3;min:Vec3;max:Vec3}>;
   side:"header"|"branch";angle:number;offset:number;node:number;element:number;axes:Vec3[];

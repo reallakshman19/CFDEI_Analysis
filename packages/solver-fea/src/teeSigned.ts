@@ -1,3 +1,4 @@
+import {faceGradients} from "./teeGradients";
 import {cylinderGauge,type Corner} from "./teeCylinder";
 import {unit3,dot3,cross3,plus,minus,type Vec3 as V,type TeeSubmodelStaticRequest as Request,
  type TeeSignedStation} from "@g3d/core-contracts";
@@ -95,13 +96,15 @@ export function signedStations(mesh:Mesh,req:Request,s:Static){
  });
  const {x,relative,it}=system.solve(),sum=new Float64Array(N),weights=sum.slice();
  const start=mesh.elem_region.indexOf(2),stations:TeeSignedStation[]=[];
+ const neighbours=new Map<number,number[][]>();
  const incident=new Map<number,Corner[]>();
  for(const ring of [mesh.header_04t_ring,mesh.header_10t_ring,mesh.branch_04t_ring,mesh.branch_10t_ring])
-   for(const id of ring)incident.set(id,[]);
+   for(const id of ring){incident.set(id,[]);neighbours.set(id,[]);}
  for(const [element,{g,area}] of elements.entries()){
   const branch=element>=start,e=element-(branch?start:0);
   const values=corners(g,x,req);
   g.ids.forEach((p,j)=>{sum[p]+=values[j].envelope*area;weights[p]+=area;
+    neighbours.get(p)?.push(g.ids);
     incident.get(p)?.push({axes:g.axes,area,approach:j===(branch?1:3),...values[j]});});
   const depth=req.weldSubdivisions??1,ring=Math.floor(e/n)+1;
   if(ring!==depth&&ring!==2*depth)continue;
@@ -112,6 +115,12 @@ export function signedStations(mesh:Mesh,req:Request,s:Static){
  let peak=0,diff=0;
  for(const a of stations){
   a.cylinder=cylinderGauge(a.side,vec(mesh.node_coords,a.node),incident.get(a.node)??[],req);
+  try{
+    const wall=a.side==="branch"?req.mesh.branchWallMm:req.mesh.headerWallMm;
+    a.gradients=faceGradients(a.cylinder,a.node,neighbours.get(a.node)!,i=>({
+      p:vec(mesh.node_coords,i),u:vec(s.nodal_disp_f32,i),rotation:vec(x,i)
+    }),wall/1000,req.youngsModulusPa/1e6,req.poissonsRatio);
+  }catch(err){a.gradientIssue=String(err);}
   const native=s.nodal_von_mises_f32[a.node]/1e6;
   peak=Math.max(peak,native);diff=Math.max(diff,Math.abs(sum[a.node]/weights[a.node]-native));
  }

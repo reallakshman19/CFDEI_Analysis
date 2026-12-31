@@ -1,19 +1,22 @@
+import {solidLocation,type SolidLocation} from "./solidGauge";
+export type Recovery="reference"|"curved"|"corner"|"director"|"patch";
 import {physicalDeck,verifyCoordinates} from "./independentStations";
 import type {Tee} from "./toeDistance";
 import type {Vec3} from "@g3d/core-contracts";
 import {normalized} from "./TeeReference";
 
-type Point={side:"header"|"branch";angle:number;offset:number;point:Vec3;outer:Vec3;inner:Vec3};
+type Point=SolidLocation&{side:"header"|"branch";angle:number;offset:number;point:Vec3;outer:Vec3;inner:Vec3};
 export type FaceReference={deck:Tee["deck"];axes:"axial-normalCrossAxial";weight:"equal"|"area";
-  method:string;meshHash:string;digest:string;rows:Point[]};
+  kind?:"solid"|"shell";method:string;meshHash:string;digest:string;rows:Point[]};
 
-export function compareSigned(level:Tee,file:FaceReference,recovery:"reference"|"curved"|"corner"="reference"){
+export function compareSigned(level:Tee,file:FaceReference,recovery:Recovery="reference"){
  const signed=level.result.signed;
  if(!signed||!level.deck.rightHand||!file.deck.rightHand||file.axes!=="axial-normalCrossAxial"||
    !["area","equal"].includes(file.weight)||!file.method?.trim()||
    ![file.meshHash,file.digest].every(s=>/^[0-9a-f]{64}$/i.test(s))||
    normalized(physicalDeck(file.deck))!==normalized(physicalDeck(level.deck)))
    throw Error("Check load, geometry, axes and reference method.");
+ if(file.kind!==undefined&&file.kind!=="shell"&&file.kind!=="solid")throw Error("Unknown reference type.");
  if(!Array.isArray(file.rows)||file.rows.length!==32)throw Error("Expect 32 signed gauges.");
  const keys=new Set<string>();
  const samples=file.rows.flatMap(a=>{
@@ -28,17 +31,28 @@ export function compareSigned(level:Tee,file:FaceReference,recovery:"reference"|
    const station=signed.stations.find(x=>x.side===side&&x.angle===angle&&x.offset===offset);
    const native=station?.cylinder;
    if(!native)throw Error("No matching cylinder gauge.");
+   const solid=file.kind==="solid";
+   if(!solid&&("outerState" in a||"innerState" in a))throw Error("Identify solid references explicitly.");
+   const outer=solid?solidLocation(level.deck.mesh,a,"outer"):"shell";
+   const inner=solid?solidLocation(level.deck.mesh,a,"inner"):"shell";
    const m=a.outer.map((v,j)=>(v+a.inner[j])/2),b=a.outer.map((v,j)=>(v-a.inner[j])/2);
    const values={membrane:m,bending:b,outer:a.outer,inner:a.inner};
    return (Object.keys(values) as (keyof typeof values)[]).flatMap(field=>values[field].map((ref,k)=>{
-     const v=native[field],ui=v[recovery==="curved"?"curved":recovery==="corner"?"corner":file.weight==="equal"?"equal":"mean"][k];
+     const location=field==="outer"?outer:field==="inner"?inner:
+       outer==="buried"||inner==="buried"?"buried":"derived";
+     const v=native[field],ui=recovery==="director"||recovery==="patch"?station.gradients?.[recovery][field][k]:v[recovery==="curved"?"curved":recovery==="corner"?"corner":file.weight==="equal"?"equal":"mean"][k];
+     if(ui===undefined||!Number.isFinite(ui))throw Error(station.gradientIssue??"Signed recovery unavailable.");
      const delta=ui-ref,pct=ref===0?null:100*delta/Math.abs(ref);
      return {side,angle,offset,field,component:["AA","TT","AT"][k],ui,ref,delta,pct,
-       opposite:ui*ref<0,mixed:v.min[k]<0&&v.max[k]>0};
+       location,opposite:ui*ref<0,mixed:v.min[k]<0&&v.max[k]>0};
    }));
  });
  const ordered=samples.sort((a,b)=>Math.abs(b.delta)-Math.abs(a.delta));
- return {recovery,samples:ordered,opposite:samples.filter(x=>x.opposite).length,
+ const direct=ordered.filter(s=>s.location==="surface"||s.location==="shell");
+ const buried=ordered.filter(s=>s.location==="buried"&&(s.field==="outer"||s.field==="inner"));
+ return {recovery,samples:ordered,exposed:direct.length,buried:buried.length,
+   directWithin:direct.filter(x=>x.pct!==null&&Math.abs(x.pct)<=5).length,
+   directOpposite:direct.filter(x=>x.opposite).length,opposite:samples.filter(x=>x.opposite).length,
    within:samples.filter(x=>x.pct!==null&&Math.abs(x.pct)<=5).length,
    zero:samples.filter(x=>x.pct===null).length};
 }
