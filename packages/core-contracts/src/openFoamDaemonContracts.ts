@@ -40,6 +40,13 @@ export interface OpenFoamResidualPoint {
 
 export interface OpenFoamProbePoint {
   timeS: number;
+  // Legacy Pa names carry native field numbers in daemon events. Inspect rawUnit before use.
+  rawUnit?: "Pa"|"m²/s²"|"unverified";
+  field?: "p"|"p_rgh";
+  iteration?: boolean;
+  pressuresPa?: number[];
+  locationsM?: number[][];
+  identity?: "column-only" | "declared" | "matched";
   probe0Pa: number;
   probe1Pa?: number;
   forceMagN?: number;

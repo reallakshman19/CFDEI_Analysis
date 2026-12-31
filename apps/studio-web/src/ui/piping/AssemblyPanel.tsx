@@ -23,7 +23,10 @@ export function AssemblyPanel(props:StudyProps){
  const edit=(patch:Record<string,string>)=>{
    const manual=Object.keys(patch).some(k=>k.startsWith("source:")||/:\d+$/.test(k)||["rest","friction","flexIn","flexOut","torsion","sifIn","sifOut"].includes(k));
    set(prev=>({...prev,...(manual?{reviewFrame:"",reviewRevision:""}:{}),...patch}));accept(false);assign(undefined);say("");};
- const update=(k:string,t:string)=>edit({[k]:t});
+ const update=(k:string,t:string)=>{
+   const part=k.match(/^(.+):[0-3]$/)?.[1];
+   edit(part&&net.nodes.some(n=>n.id===part&&n.installed)?{[k]:t,["source:"+part]:""}:{[k]:t});
+ };
  const field=(k:string,label:string,name=label)=><label key={k}>{label}
    <input type="number" aria-label={name} step="any" value={values[k]} onChange={e=>update(k,e.target.value)}/></label>;
  const solve=async()=>{

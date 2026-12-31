@@ -71,7 +71,7 @@ export function splitSpan(net:Net,id:string,station:number) {
   return {net:{...net,nodes:[...net.nodes,node],segments:net.segments.flatMap(q=>q.id===id?[head,tail]:[q])},id:node.id};
 }
 export type RouteSection = Pick<Span,"npsLabel"|"outerDiameterMm"|"wallThicknessMm"|"schedule"|"sectionSource"|
-  "fluidPhase"|"operatingPressurePa"|"fluidDensityKgM3"|"fluidVelocityMs"|"speedOfSoundMs"|"supportClass">;
+  "fluidPhase"|"fluidViscosityPaS"|"operatingPressurePa"|"fluidDensityKgM3"|"fluidVelocityMs"|"speedOfSoundMs"|"supportClass">;
 export function route(net:Net,from:string,d:Vec3,part:RouteSection,to?:string) {
   if(canvasSourceProtected(net))throw Error("Source topology is read-only. Start an authored model.");
   if(to && net.segments.some(s=>[s.startNodeId,s.endNodeId].includes(from)&&[s.startNodeId,s.endNodeId].includes(to)))

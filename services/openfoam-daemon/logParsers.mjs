@@ -101,19 +101,4 @@ export function parseForceCoeffsFile(datText) {
   return out;
 }
 
-export function parseProbePressureFile(probeText) {
-  const out = [];
-  for (const raw of probeText.split(/\r?\n/)) {
-    const line = raw.trim();
-    if (!line || line.startsWith("#")) continue;
-    const vals = line.split(/\s+/).map(Number);
-    if (vals.length >= 2 && Number.isFinite(vals[0]) && Number.isFinite(vals[1])) {
-      out.push({
-        timeS: vals[0],
-        probe0Pa: vals[1],
-        probe1Pa: vals.length >= 3 && Number.isFinite(vals[2]) ? vals[2] : undefined,
-      });
-    }
-  }
-  return out;
-}
+export {readPressure as parseProbePressureFile} from "./probeHistory.mjs";
