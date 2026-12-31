@@ -402,7 +402,7 @@ export function OpenFoamDaemonModal({
           {/* Right: Live Residual Chart, Force Coeffs, VTK Midplane Slice & Solver Console */}
           <div className="space-y-2.5 md:col-span-7">
             <ResidualConvergenceSvg points={residuals} />
-            {probes.length >= 6 && <ProbePressurePsdSvg probes={probes} targetFreqHz={targetFreqHz} />}
+            {probes.length > 0 && <ProbePressurePsdSvg probes={probes} targetFreqHz={targetFreqHz} />}
             {forces.length > 1 && <ForceCoeffsConvergenceSvg points={forces} />}
 
             {vtkSlice && (

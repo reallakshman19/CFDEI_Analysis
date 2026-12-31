@@ -1,3 +1,4 @@
+import {requestedLocations,pressureUpdate,pressureUnit} from "./probeHistory.mjs";
 import { spawn } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -5,7 +6,6 @@ import {
   createStreamingResidualParser,
   parseCheckMeshStdout,
   parseForceCoeffsFile,
-  parseProbePressureFile,
 } from "./logParsers.mjs";
 
 const BASHRC_CANDIDATES = [
@@ -278,7 +278,29 @@ export function runRealOpenFoamPipeline(job, bashrcPath, emit) {
 
     setStage("solving", `Running ${job.solver}${useMpi ? ` (MPI -np ${job.numProcs})` : ""}`);
     const resParser = createStreamingResidualParser((pt) => emit({ type: "residual", point: pt }));
-    let lastProbeCount = 0;
+    const sent=[];
+    let probeWarning, lastField, lastUnit;
+    const pollPressure = (finished=false) => {
+      const pFile = findLatestFile(join(job.caseDir, "postProcessing/acousticProbes"), (_, n) => n === "p" || n === "p_rgh");
+      if (!pFile) return;
+      try {
+        const expected = requestedLocations(readFileSync(join(job.caseDir,"system/controlDict"),"utf-8"));
+        const field = pFile.endsWith("p_rgh") ? "p_rgh" : "p";
+        if(lastField && lastField!==field)throw Error("Pressure field changed during monitoring");
+        const initial = join(job.caseDir,"0",field);
+        const unit = pressureUnit(existsSync(initial)?readFileSync(initial,"utf-8"):"");
+        if(lastUnit && unit!==lastUnit)throw Error("Pressure units changed during monitoring");
+        const points=pressureUpdate(sent,readFileSync(pFile,"utf-8"),expected,finished);
+        for(const point of points){
+          emit({type:"probe",point:{...point,field,rawUnit:unit,iteration:/^simpleFoam$/.test(job.solver)}});
+          sent.push(point); lastField=field; lastUnit=unit;
+        }
+        probeWarning=undefined;
+      }catch(error){
+        if(probeWarning!==error.message)emit({type:"log",line:"Probe warning · "+error.message});
+        probeWarning=error.message;
+      }
+    };
 
     // Poll forceCoeffs1 and acousticProbes every 1.2s during solve
     forcePollTimer = setInterval(() => {
@@ -290,14 +312,7 @@ export function runRealOpenFoamPipeline(job, bashrcPath, emit) {
           lastForceCount = pts.length;
         } catch { /* ignore concurrent write */ }
       }
-      const pFile = findLatestFile(join(job.caseDir, "postProcessing/acousticProbes"), (_, n) => n === "p" || n === "p_rgh");
-      if (pFile) {
-        try {
-          const pPts = parseProbePressureFile(readFileSync(pFile, "utf-8"));
-          for (let i = lastProbeCount; i < pPts.length; i += 1) emit({ type: "probe", point: pPts[i] });
-          lastProbeCount = pPts.length;
-        } catch { /* ignore concurrent write */ }
-      }
+      pollPressure();
     }, 1200);
 
     const solveCmd = useMpi
@@ -308,6 +323,7 @@ export function runRealOpenFoamPipeline(job, bashrcPath, emit) {
       emit({ type: "log", line });
     });
     resParser.finish();
+    pollPressure(true);
     if (forcePollTimer) { clearInterval(forcePollTimer); forcePollTimer = null; }
     if (cancelled) return;
 

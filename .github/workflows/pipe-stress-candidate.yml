@@ -104,6 +104,7 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/ca-geometry-env"
           "$RUNNER_TEMP/ca-geometry-env/bin/pip" install numpy==2.2.6
           OPENBLAS_NUM_THREADS=1 "$RUNNER_TEMP/ca-geometry-env/bin/python" scripts/verify_ca_surface_intersections.py fvm-evidence
+          node scripts/monitor-pressure.mjs fvm-evidence "$image"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

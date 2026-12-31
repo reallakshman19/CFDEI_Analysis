@@ -1,12 +1,12 @@
 import {
-  type AcousticNetworkPort,type AcousticNetworkResult,type AcousticNetworkSpec,
+  type EmpiricalCalculatorPort,type AcousticNetworkPort,type AcousticNetworkResult,type AcousticNetworkSpec,
   type EngineeringWorkspaceState,type InstalledLayout,type LbmPreviewSpec,type LbmSliceFrame,
   type NonlinearPipeStressSpec,type NonlinearPipeStressResult,type PipeStressPort,
   type TeeSubmodelPort,type TeeSubmodelStaticRequest,type TeeSubmodelStaticResult,
 } from "@g3d/core-contracts";
 import {beamDeck,branchAcoustic,branchBeam,cantileverMode,localTee} from "./studyProjection";
 
-export type Engines={beam?:PipeStressPort;tee?:TeeSubmodelPort;acoustic?:AcousticNetworkPort};
+export type Engines={empirical?:EmpiricalCalculatorPort;beam?:PipeStressPort;tee?:TeeSubmodelPort;acoustic?:AcousticNetworkPort};
 export type Method="beam"|"branch"|"tee"|"acoustic"|"channel";
 export type Level=(
   {kind:"beam"|"branch"|"assembly";deck:NonlinearPipeStressSpec;result:NonlinearPipeStressResult;refHz?:number}|

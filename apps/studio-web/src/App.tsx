@@ -15,7 +15,7 @@ import { type PipingDrawCommit, createPinnedProbeFromHit, type FeaAnimationMode,
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { historyManager, PersistenceClient, useSceneStore } from "./state";
 import type { DemoPresetId } from "./ui/demoModels";
-import { buildEiDemoNetwork } from "./ui/eiDemoNetworks";
+import { initialPiping } from "./ui/initialPiping";
 import type { EmpiricalHandoffSeed } from "./ui/empirical/useEmpiricalPersistence";
 import type { FeaDisplayControls } from "./ui/FeaLegendHud";
 import { connectExistingNodes, createBlankAivFivNetwork, extrudePipeRun } from "./ui/piping/aivFivNetworkOps";
@@ -117,7 +117,7 @@ export function App({
   const [linBusy, setLinBusy] = useState(false);
   const [linError, setLinError] = useState<string | null>(null);
   const [study, setStudy] = useState<FeaStudySpec>(blankStudy);
-  const defaultPipingNet = useMemo(() => buildEiDemoNetwork("flare_blowdown_aiv"), []);
+  const defaultPipingNet = useMemo(initialPiping, []);
   const blankModel = useMemo(emptyNetwork, [doc.id]);
   const pipingNet = doc.engineering?.pipingNetwork ?? (workbench?blankModel:defaultPipingNet);
   const exportXml=()=>import("./ui/piping/pipingFileImporters")
@@ -380,7 +380,7 @@ export function App({
             )}
           </main>
           {workbench && <Suspense fallback={<div>Loading piping tools…</div>}>
-            <ModelWorkbench engines={{beam:pipeStressPort,tee:teeSubmodelPort,acoustic:acousticNetPort}} viewport={viewportRef} key={pipingNet.id} doc={doc} net={pipingNet} report={pipingReport} rows={schedules} sel={pipingSel}
+            <ModelWorkbench engines={{empirical:empiricalEngine,beam:pipeStressPort,tee:teeSubmodelPort,acoustic:acousticNetPort}} viewport={viewportRef} key={pipingNet.id} doc={doc} net={pipingNet} report={pipingReport} rows={schedules} sel={pipingSel}
               dirty={dirty} commit={setPipingNet} pick={setPipingSel} draw={drawRoute} focused={canvasFocused}
               status={status} save={saveProject} open={()=>fileInputRef.current?.click()}
               exit={()=>{setModelFirst(false);setCanvasFocused(false);}} fit={fitPiping}

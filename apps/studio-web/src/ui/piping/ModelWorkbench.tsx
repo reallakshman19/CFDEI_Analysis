@@ -1,3 +1,4 @@
+import {RouteLibrary} from "./RouteLibrary";
 import {RouteSheet} from "./RouteSheet";
 import {Dimensions,Supports} from "./InstallationTools";
 import {installPiping} from "@g3d/core-contracts";
@@ -174,6 +175,10 @@ export default function ModelWorkbench(p:Props) {
     {tab==="3D Model"&&<div hidden={tree}>
       <h3>{span?"Span properties":bound?"Source topology":"Route pipe"}</h3>
       <p className="mf-note">{span?.label??start?.label??"Pick a port on the model or in Tree"} {start&&!span&&" · "+start.kind}</p>
+      {!bound&&<RouteLibrary net={net} start={start?.id} span={span?.id} commit={commit} apply={apply}
+        part={(()=>{const q=choice??origin??projectPart;
+          return q&&(!nps||choice)?{...settings(origin??fluid),fluidViscosityPaS:origin?.fluidViscosityPaS,npsLabel:q.npsLabel,schedule:q.schedule,sectionSource:q.sectionSource,
+            outerDiameterMm:q.outerDiameterMm,wallThicknessMm:q.wallThicknessMm}:undefined;})()}/>}
       {!bound&&!span&&<RouteSheet net={net} rows={rows} process={fluid} apply={apply}/>}
       {!bound&&net.segments.length>0&&<Dimensions net={net} commit={commit}/>}
       {bound?<><p>Source geometry · {net.segments.length} displayed spans, {anchorCount} restraint laws. Edit source gaps in Validate.</p>

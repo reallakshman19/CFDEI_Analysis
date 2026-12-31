@@ -1,6 +1,6 @@
 import {weldDisclosure} from "./weldDisclosure";
 import {FlowPanel} from "./FlowPanel";
-import {useEffect,useRef,useState} from "react";
+import {lazy,Suspense,useEffect,useRef,useState} from "react";
 import type {StudyProps} from "./studyProps";
 import {triggerTextDownload} from "../eiReportExporter";
 import {cancelStudy,methods,params,runLevel,settings,type Level,type Method,type Param} from "./meshStudies";
@@ -10,20 +10,34 @@ import {toeDistance} from "./toeDistance";
 import {LevelResult,measure} from "./LevelResult";
 
 import {AssemblyPanel} from "./AssemblyPanel";
+const QuickScreen=lazy(()=>import("./QuickScreen"));
+const Refinements=lazy(()=>import("./Refinements"));
+const TransferCheck=lazy(()=>import("./EvidencePanels").then(x=>({default:x.TransferCheck})));
+type Choice=Method|"flow"|"assembly"|"review"|"probeData"|"workCheck"|"registry"|"screen";
 export function StudyPanel(p:StudyProps){
- const [method,change]=useState<Method|"flow"|"assembly"|"review">(p.layout.bodies.size?"assembly":"review");
+ const [method,change]=useState<Choice>(p.layout.bodies.size?"assembly":"review");
  return <>
    <label>Study type<select aria-label="Study type" value={method} onChange={e=>{
-     change(e.target.value as Method|"flow"|"assembly"|"review");p.show("Analysis");
+     change(e.target.value as Choice);p.show("Analysis");
    }}>
      <option value="assembly">Installed assembly</option>
      <option value="flow">Flow · installed path</option>
      <option value="review">Stress · review & transfer</option>
+     <optgroup label="Engineering checks">
+       <option value="screen">Quick setup & sweeps</option>
+       <option value="probeData">Pressure probes</option>
+       <option value="workCheck">CFD–FEA interface work</option>
+       <option value="registry">Convergence registry</option>
+     </optgroup>
      {Object.entries(methods).map(([k,v])=><option key={k} value={k}>{v.title}</option>)}
    </select></label>
-   {method==="flow"?<FlowPanel {...p}/>:method==="assembly"?<AssemblyPanel {...p}/>:method==="review"?p.results?p.saved:p.state.pipingNetwork?.nodes.some(n=>n.installed||n.supports?.some(s=>s.localGuide))?
+   <Suspense fallback={<p>Loading study…</p>}>
+   {method==="screen"?<QuickScreen key={p.state.pipingRevision} {...p}/>:method==="registry"?<Refinements/>:
+    method==="probeData"||method==="workCheck"?<TransferCheck key={method} work={method==="workCheck"}/>:
+    method==="flow"?<FlowPanel {...p}/>:method==="assembly"?<AssemblyPanel {...p}/>:method==="review"?p.results?p.saved:p.state.pipingNetwork?.nodes.some(n=>n.installed||n.supports?.some(s=>s.localGuide))?
     <p className="mf-note">Choose Installed assembly to include dimensioned parts and local guide pairs. The route alone omits fitting faces and offsets.</p>:p.children:
     <MeshStudy key={method} {...p} method={method}/>}
+   </Suspense>
  </>;
 }
 function MeshStudy({state,method,layout,engines,viewport,pick,selected,show,results}:StudyProps&{method:Method}){

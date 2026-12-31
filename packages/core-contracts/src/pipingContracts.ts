@@ -198,6 +198,8 @@ export interface PipingSegmentSpec {
 }
 
 export interface PipingNetworkSpec {
+  routeTemplates?: {name:string;reference:string;command:string;section:Omit<PipingSegmentSpec,"id"|"label"|"startNodeId"|"endNodeId">}[];
+  massChanges?: {id:string;label:string;kg:string;cgMm:string[];source?:string;reason:string}[];
   /** Draft engineering inputs only. A fresh review is required after reopening or editing. */
   assemblyInputs?: Record<string,string>;
   installedFlowInputs?: Record<string,string>;
