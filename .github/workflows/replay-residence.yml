@@ -30,6 +30,7 @@ jobs:
           python3 -m venv .replay
           .replay/bin/pip install numpy==2.2.6
           .replay/bin/python scripts/verify-residence.py
+          cat replay/balance.csv replay/windows.csv replay/phase.csv
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
@@ -50,6 +51,9 @@ jobs:
           HOSTS_ONLY=1 node scripts/model-first-browser.mjs H-1366-1
           node scripts/model-first-browser.mjs I-1366-1
           .replay/bin/python scripts/verify-residence.py --browser
+          cd replay
+          sha256sum *.png *.json *.csv *.tar > SHA256SUMS.txt
+          cat SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         if: always()
         with:
