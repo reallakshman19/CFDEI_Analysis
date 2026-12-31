@@ -1,3 +1,4 @@
+import {resection} from "./piping/modelCommands";
 import {
   DEFAULT_MATERIAL_ID,
   type EmpiricalFieldMap,
@@ -23,9 +24,9 @@ import type { PinnedFeaProbe, PipingPickHit, ViewportPickHit } from "@g3d/viewpo
 import { lazy, Suspense } from "react";
 import { historyManager } from "../state";
 import { buildEiDemoNetwork, type EiDemoNetworkId } from "./eiDemoNetworks";
-import { FeatureBrowser } from "./FeatureBrowser";
+const FeatureBrowser = lazy(() => import("./FeatureBrowser").then(m => ({default:m.FeatureBrowser})));
 import { deleteSelectedEntity } from "./piping/aivFivNetworkOps";
-import { PropertiesInspector } from "./PropertiesInspector";
+const PropertiesInspector = lazy(() => import("./PropertiesInspector").then(m => ({default:m.PropertiesInspector})));
 import type {EiPrototypeTool} from "./piping/eiPrototypeControlCatalog";
 import type { StudioWorkspaceMode } from "./StudioRibbon";
 import { deleteNodeCommand, updateNodeCommand } from "./useCadActions";
@@ -94,7 +95,7 @@ export function StudioLeftSidebar(p: StudioLeftSidebarProps) {
     );
   }
   return (
-    <FeatureBrowser
+    <Suspense fallback={null}><FeatureBrowser
       workspace={p.workspace === "simulate" ? "simulate" : "model"}
       doc={p.doc}
       selectedNodeIds={p.selectedNodeIds}
@@ -125,7 +126,7 @@ export function StudioLeftSidebar(p: StudioLeftSidebarProps) {
         })
       }
       onSelectModeIndex={p.onSelectModeIndex}
-    />
+    /></Suspense>
   );
 }
 
@@ -186,7 +187,9 @@ export function StudioRightSidebar(p: StudioRightSidebarProps) {
             p.onSetPipingNet({ ...p.pipingNet, nodes: p.pipingNet.nodes.map((n) => (n.id === next.id ? next : n)) }, `Edit ${next.label}`)
           }
           onUpdateSegment={(next) =>
-            p.onSetPipingNet({ ...p.pipingNet, segments: p.pipingNet.segments.map((s) => (s.id === next.id ? next : s)) }, `Edit ${next.label}`)
+            p.onSetPipingNet(p.pipingNet.structuralSource || p.pipingNet.uxmlMeta
+              ? {...p.pipingNet,segments:p.pipingNet.segments.map(s=>s.id===next.id?next:s)}
+              : resection(p.pipingNet,next.id,next),"Edit "+next.label)
           }
           onDeleteSelected={() => {
             if (!p.pipingSel) return;
@@ -204,14 +207,14 @@ export function StudioRightSidebar(p: StudioRightSidebarProps) {
   }
   if (p.workspace === "model") {
     return (
-      <PropertiesInspector
+      <Suspense fallback={null}><PropertiesInspector
         doc={p.doc}
         selectedNodeId={p.selectedNodeIds[0] ?? p.selectedHit?.nodeId ?? null}
         selectedFaceId={p.selectedHit?.faceId ?? 0}
         selectedEdgeId={p.selectedHit?.edgeId ?? 0}
         onUpdateNode={(n, lbl) => updateNodeCommand(p.doc, n, lbl)}
         onAssignMaterialToNode={(nodeId, matId) => assignMaterialCommand(p.doc, nodeId, matId)}
-      />
+      /></Suspense>
     );
   }
   return (

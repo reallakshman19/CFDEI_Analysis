@@ -1,3 +1,5 @@
+import {installPiping,pipeFrame} from "@g3d/core-contracts";
+import {installedGraphic,spanBatch,pickInstance} from "./installedGraphic";
 import type {
   LofBand,
   PipingNetworkSpec,
@@ -12,10 +14,8 @@ import { add, dot, normalize, scale, sub, vecLength, type Vec3Tuple } from "./pi
 import { compileSupportGraphicIR, type GraphicColorRole } from "./pipingSupportProtocol";
 import { buildThreeGroupFromGraphicIR, disposeGroupTree } from "./pipingThreeRenderer";
 
-export interface PipingPickHit {
-  kind: "segment" | "node";
-  id: string;
-}
+import type { PipingPickHit } from "./installedGraphic";
+export type { PipingPickHit } from "./installedGraphic";
 
 const BAND_COLORS: Record<LofBand, number> = {
   low: 0x10b981,
@@ -63,7 +63,45 @@ export class PipingOverlayLayer {
   private readonly accentMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.62, roughness: 0.28 });
 
   private activeSpec: PipingNetworkSpec | null = null;
-  private selectedId: string | null = null;
+
+  private report:PipingScreeningReport|null=null;
+  private markers=new Map<string,{pos:THREE.Vector3;r:number;axis:Vec3Tuple}>();
+  private marker?:THREE.Mesh;
+  private markerTube?:number;
+  private batch?:ReturnType<typeof spanBatch>;
+  private merged?:ReturnType<typeof spanBatch>;
+  private combine=false;
+  private lightweight=false;
+  private fastSolid=false;
+  centerlines(enable:boolean,combine=false,fastSolid=this.fastSolid){
+    this.fastSolid=fastSolid;
+    this.batch?.flat(fastSolid);
+    this.merged?.flat(fastSolid);
+    this.lightweight=enable;
+    this.combine=combine;
+    if(this.batch){
+      this.batch.mesh.visible=!enable&&!combine;this.batch.lines.visible=enable&&!combine;
+      if(this.merged){this.merged.mesh.visible=!enable&&combine;this.merged.lines.visible=enable&&combine;}
+    }
+  }
+
+  private highlight(id:string|null){
+    const item=id?this.markers.get(id):undefined;
+    if(!item){if(this.marker)this.marker.visible=false;return;}
+    const {pos,r,axis}=item;
+    const radius=Math.max(r,1e-9),tube=Math.max(.006/radius,.11);
+    if(!this.marker||this.markerTube!==tube){
+      if(this.marker){this.root.remove(this.marker);this.marker.geometry.dispose();}
+      this.marker=new THREE.Mesh(new THREE.TorusGeometry(1.48,tube,10,28),this.selectedRingMat);
+      this.markerTube=tube;
+      this.root.add(this.marker);
+    }
+    const ring=this.marker;
+    ring.visible=true;ring.scale.setScalar(radius);
+    ring.position.copy(pos);
+    ring.quaternion.setFromUnitVectors(new THREE.Vector3(0,0,1),new THREE.Vector3(...axis));
+
+  }
 
   constructor() {
     this.root.name = "__ei_piping_network__";
@@ -74,11 +112,15 @@ export class PipingOverlayLayer {
   }
 
   setNetwork(spec: PipingNetworkSpec | null, report: PipingScreeningReport | null, selectedId: string | null = null): void {
+    if(spec && this.activeSpec===spec && this.report===report){this.highlight(selectedId);return;}
+    this.report=report;
     this.clearMeshes();
     this.activeSpec = spec;
-    this.selectedId = selectedId;
     if (!spec) return;
 
+    const layout=spec.nodes.some(n=>n.installed)?installPiping(spec):null;
+    const batch=spec.segments.length>=500?spanBatch(spec.segments.length):null;
+    const merged=batch?spanBatch(spec.segments.length,true):null;
     const nodeMap = new Map<string, PipingNodeSpec>(spec.nodes.map((n) => [n.id, n]));
     const incSegsByNode = new Map<string, PipingSegmentSpec[]>();
     const maxRadiusByNode = new Map<string, number>();
@@ -87,8 +129,9 @@ export class PipingOverlayLayer {
 
     // 1. Render pipe segments + dedicated CAD components (FLANGE / VALVE / REDUCER / OLET)
     for (const seg of spec.segments) {
-      const a = nodeMap.get(seg.startNodeId);
-      const b = nodeMap.get(seg.endNodeId);
+      const cut=layout?.spans.get(seg.id);
+      const a = cut?{positionM:cut.a,id:seg.startNodeId}:nodeMap.get(seg.startNodeId);
+      const b = cut?{positionM:cut.b,id:seg.endNodeId}:nodeMap.get(seg.endNodeId);
       if (!a || !b) continue;
       incSegsByNode.get(a.id)?.push(seg);
       incSegsByNode.get(b.id)?.push(seg);
@@ -97,13 +140,13 @@ export class PipingOverlayLayer {
       const lenM = vecLength(delta);
       if (lenM < 1e-5) continue;
 
-      const odMm = Math.max(36, seg.outerDiameterMm);
+      const odMm = seg.outerDiameterMm;
       const radiusM = (odMm * 0.001) * 0.5;
       maxRadiusByNode.set(a.id, Math.max(maxRadiusByNode.get(a.id) ?? 0.05, radiusM));
       maxRadiusByNode.set(b.id, Math.max(maxRadiusByNode.get(b.id) ?? 0.05, radiusM));
 
       const band: LofBand = report?.segmentResults[seg.id]?.fitBand ?? "low";
-      const isSelected = this.selectedId === seg.id;
+      this.markers.set(seg.id,{pos:new THREE.Vector3(...a.positionM).lerp(new THREE.Vector3(...b.positionM),.5),r:radiusM,axis:normalize(delta)});
       const compCls = seg.componentClass && seg.componentClass !== "PIPE" ? seg.componentClass : null;
 
       if (compCls && ["FLANGE", "VALVE", "REDUCER", "OLET"].includes(compCls)) {
@@ -139,6 +182,9 @@ export class PipingOverlayLayer {
           paletteOverride,
         }, this.pickTargets);
         this.root.add(grp);
+      } else if(batch){
+        merged!.add(a.positionM,b.positionM,radiusM,seg.id,this.bandMaterials[band].color);
+        batch.add(a.positionM,b.positionM,radiusM,seg.id,this.bandMaterials[band].color);
       } else {
         const mesh = new THREE.Mesh(new THREE.CylinderGeometry(radiusM, radiusM, lenM, 20), this.bandMaterials[band]);
         mesh.position.set(...a.positionM).addScaledVector(new THREE.Vector3(...delta), 0.5);
@@ -150,13 +196,13 @@ export class PipingOverlayLayer {
         this.pickTargets.push(mesh);
       }
 
-      if (isSelected) {
-        const ring = new THREE.Mesh(new THREE.TorusGeometry(radiusM * 1.42, Math.max(0.008, radiusM * 0.14), 10, 24), this.selectedRingMat);
-        ring.position.set(...a.positionM).addScaledVector(new THREE.Vector3(...delta), 0.5);
-        ring.quaternion.setFromUnitVectors(UP_VEC, new THREE.Vector3(...normalize(delta)));
-        ring.rotateX(Math.PI / 2);
-        this.root.add(ring);
-      }
+    }
+    this.batch=batch??undefined;
+    if(batch){
+      this.root.add(batch.mesh,batch.lines);this.pickTargets.push(batch.mesh);
+      this.merged=merged!;
+      this.root.add(merged!.mesh,merged!.lines);
+      batch.finish();merged!.finish();this.centerlines(this.lightweight,this.combine);
     }
 
     // 2. Render junctions, inline node valves/flanges, protocol supports, attachments, and rings
@@ -165,15 +211,21 @@ export class PipingOverlayLayer {
       const band: LofBand = nodeRes?.governingBand ?? "low";
       const incSegs = incSegsByNode.get(node.id) ?? [];
       const baseR = maxRadiusByNode.get(node.id) ?? 0.08;
-      const pos = new THREE.Vector3(...node.positionM);
+      const center=layout?.centers.get(node.id)??node.positionM;
+      const pos = new THREE.Vector3(...center);
       const { tangent, odMm } = resolveHostInfo(incSegs, nodeMap);
 
+      const body=layout?.bodies.get(node.id);
+      this.markers.set(node.id,{pos,r:baseR,axis:tangent});
+      if(batch&&!body&&node.kind==="free"&&!node.supports?.length&&!node.sbc&&!node.thermowell&&!node.deadLeg)continue;
       const inlineNodeComp =
         (node.kind === "valve" || node.kind === "psv" || node.kind === "flange") && !nodesWithComponentSpan.has(node.id);
 
-      if (inlineNodeComp) {
+      if(body){
+        this.root.add(installedGraphic(body,this.pickTargets));
+      } else if (inlineNodeComp) {
         const spanMm = node.kind === "flange" ? Math.max(odMm * 0.45, 90) : Math.max(odMm * 1.45, 220);
-        const cMm: Vec3Tuple = scale(node.positionM, 1000);
+        const cMm: Vec3Tuple = scale(center, 1000);
         const ep1Mm = add(cMm, scale(tangent, -spanMm * 0.5));
         const ep2Mm = add(cMm, scale(tangent, spanMm * 0.5));
         const g = node.componentGraphic || {};
@@ -221,6 +273,10 @@ export class PipingOverlayLayer {
       supportRecords.forEach((sup, slotIndex) => {
         const supHostSeg = sup.hostSegmentId ? incSegs.find((s) => s.id === sup.hostSegmentId) : undefined;
         const supHostInfo = supHostSeg ? resolveHostInfo([supHostSeg], nodeMap) : { tangent, odMm };
+        let vertical:Vec3Tuple=[0,1,0];
+        if(sup.localGuide){
+          try{vertical=pipeFrame(supHostInfo.tangent,sup.localGuide.up).vertical;}catch{/* validation reports axis conflict */}
+        }
         const supIr = compileSupportGraphicIR({
           id: sup.id,
           node: node.id,
@@ -232,10 +288,10 @@ export class PipingOverlayLayer {
           springResolved: sup.springResolved,
           attrs: sup.sourceAttrs,
         }, {
-          point: scale(node.positionM, 1000),
+          point: scale(center, 1000),
           tangent: supHostInfo.tangent,
           odMm: supHostInfo.odMm,
-          worldUp: [0, 1, 0],
+          worldUp: vertical,
           slotIndex,
           occupiedDirs,
         });
@@ -249,8 +305,8 @@ export class PipingOverlayLayer {
 
       // Cantilevered SBC visual stub protruding vertically (+Y)
       if (node.sbc) {
-        const stubLen = Math.max(0.18, node.sbc.overhangLengthM);
-        const stubR = Math.max(0.015, (node.sbc.branchOdMm * 0.001) * 0.5);
+        const stubLen = node.sbc.overhangLengthM;
+        const stubR = node.sbc.branchOdMm / 2000;
         const stub = new THREE.Mesh(new THREE.CylinderGeometry(stubR, stubR, stubLen, 12), this.bandMaterials[band]);
         stub.position.set(pos.x, pos.y + baseR + stubLen * 0.5, pos.z);
         stub.userData.pipingPick = { kind: "node", id: node.id } satisfies PipingPickHit;
@@ -263,7 +319,7 @@ export class PipingOverlayLayer {
       }
 
       // Closed side-branch dead-leg visual stub protruding in +Z
-      if (node.deadLeg) {
+      if (node.deadLeg && node.kind!=="dead_leg") {
         const dlLen = Math.max(0.3, Math.min(3.0, node.deadLeg.lengthM));
         const dlR = Math.max(0.025, (node.deadLeg.branchIdMm * 0.001) * 0.5);
         const stub = new THREE.Mesh(new THREE.CylinderGeometry(dlR, dlR, dlLen, 14), this.bandMaterials[band]);
@@ -274,12 +330,12 @@ export class PipingOverlayLayer {
         this.pickTargets.push(stub);
       }
 
-      // Thermowell insertion probe cue protruding diagonally
+      // Straight insertion from the lower surface toward +Y.
       if (node.thermowell) {
-        const twLen = Math.max(0.18, node.thermowell.lengthMm * 0.001);
-        const twR = Math.max(0.014, (node.thermowell.rootOdMm * 0.001) * 0.6);
-        const probe = new THREE.Mesh(new THREE.CylinderGeometry(twR * 0.7, twR, twLen, 10), this.accentMat);
-        probe.position.set(pos.x, pos.y - baseR - twLen * 0.5, pos.z);
+        const twLen = node.thermowell.lengthMm * 0.001;
+        const twR = node.thermowell.rootOdMm / 2000;
+        const probe = new THREE.Mesh(new THREE.CylinderGeometry(node.thermowell.tipOdMm / 2000, twR, twLen, 10), this.accentMat);
+        probe.position.set(pos.x, pos.y - baseR + twLen * 0.5, pos.z);
         probe.userData.pipingPick = { kind: "node", id: node.id } satisfies PipingPickHit;
         this.root.add(probe);
         this.pickTargets.push(probe);
@@ -295,8 +351,8 @@ export class PipingOverlayLayer {
           nodeRes.sbcLof,
           nodeRes.twLof ?? 0
         ) >= 0.5;
-      if (this.selectedId === node.id || hasNodeHighRisk) {
-        const ringMat = this.selectedId === node.id ? this.selectedRingMat : this.highRingMat;
+      if (hasNodeHighRisk && !body) {
+        const ringMat = this.highRingMat;
         const ring = new THREE.Mesh(new THREE.TorusGeometry(baseR * 1.48, Math.max(0.008, baseR * 0.1), 10, 24), ringMat);
         ring.position.copy(pos);
         ring.quaternion.setFromUnitVectors(UP_VEC, new THREE.Vector3(...tangent));
@@ -304,13 +360,14 @@ export class PipingOverlayLayer {
         this.root.add(ring);
       }
     }
+    this.highlight(selectedId);
   }
 
   pickRay(raycaster: THREE.Raycaster): PipingPickHit | null {
     if (this.pickTargets.length === 0) return null;
     const hits = raycaster.intersectObjects(this.pickTargets, false);
     for (const h of hits) {
-      const tag = h.object.userData.pipingPick as PipingPickHit | undefined;
+      const tag = pickInstance(h);
       if (tag) return tag;
     }
     return null;
@@ -323,7 +380,8 @@ export class PipingOverlayLayer {
   }
 
   private clearMeshes(): void {
-    this.pickTargets.length = 0;
+    this.merged?.flat(false);this.batch?.flat(false);
+    this.merged=undefined;this.batch=undefined;this.pickTargets.length = 0;this.marker=undefined;this.markers.clear();
     const keep = new Set<THREE.Material>([
       this.bandMaterials.low,
       this.bandMaterials.medium,
@@ -332,9 +390,9 @@ export class PipingOverlayLayer {
       this.selectedRingMat,
       this.highRingMat,
     ]);
-    while (this.root.children.length > 0) {
-      const child = this.root.children[0];
-      this.root.remove(child);
+    const children=this.root.children.slice();this.root.clear();
+    for(const child of children){
+      if(child instanceof THREE.InstancedMesh)child.dispose();
       disposeGroupTree(child, keep);
     }
   }
@@ -342,7 +400,6 @@ export class PipingOverlayLayer {
   clear(): void {
     this.clearMeshes();
     this.activeSpec = null;
-    this.selectedId = null;
   }
 
   dispose(): void {

@@ -182,11 +182,13 @@ export class ViewportEngine {
   }
 
   setShellSubmodel(data: ShellSubmodelRenderData | null): void {
+    this.pipingLayer.root.visible=!data;
     this.shellSubLayer.setSubmodel(data);
     this.cadLayer.setSolidsVisible(!data && !this.pipingLayer.isActive && !this.feaLayer.isActive && !this.multiPhysLayer.hasPipeStress, false);
     this.requestRender();
   }
   setPipeStressOverlay(spec: NonlinearPipeStressSpec | null, res: NonlinearPipeStressResult | null, deformScale = 25): void {
+    this.pipingLayer.root.visible=!(spec&&res)&&!this.shellSubLayer.isActive;
     this.multiPhysLayer.setPipeStressResult(spec, res, deformScale);
     this.cadLayer.setSolidsVisible(!spec && !this.pipingLayer.isActive && !this.feaLayer.isActive && !this.shellSubLayer.isActive, false);
     this.requestRender();
@@ -288,6 +290,29 @@ export class ViewportEngine {
     this.ndcPointer.set((cssX / w) * 2 - 1, 1 - (cssY / h) * 2);
     this.raycaster.setFromCamera(this.ndcPointer, this.cameraRig.activeCamera);
   }
+  private linesOnly=false;
+  centerlines(enabled:boolean,ratio=.5,combine=false,solid?:number){
+    this.linesOnly=enabled||combine||solid!==undefined;this.renderer.shadowMap.enabled=!enabled&&solid===undefined;this.pipingLayer.centerlines(enabled,combine,solid===.25);
+    this.renderer.setPixelRatio(enabled?ratio:solid??Math.min(window.devicePixelRatio || 1,2));
+    this.requestRender();
+  }
+  private arrow?:THREE.ArrowHelper;
+  studyArrow(pos:readonly number[]|null,dir:readonly number[],moment:boolean){
+    if(this.arrow){this.scene.remove(this.arrow);this.arrow.dispose();this.arrow=undefined;}
+    if(pos&&Math.hypot(...dir)){
+      const arrow=new THREE.ArrowHelper(new THREE.Vector3(...dir),new THREE.Vector3(...pos),1.15,moment?0xffac45:0x2cffee,.23,.16);
+      for(const obj of [arrow.line,arrow.cone]){
+        (obj.material as THREE.Material).depthTest=false;obj.renderOrder=999;
+      }
+      this.scene.add(arrow);this.arrow=arrow;
+    }
+    this.requestRender();
+  }
+  pipeAt(clientX:number,clientY:number){
+    const b=this.canvas.getBoundingClientRect();
+    this.setRayFromCss(clientX-b.left,clientY-b.top);
+    return this.pipingLayer.pickRay(this.raycaster);
+  }
   pickAtSync(cssX: number, cssY: number): ViewportPickHit | null {
     const t0 = performance.now(); this.setRayFromCss(cssX, cssY);
     const hit = this.cadLayer.pickRay(this.raycaster, this.pickFilter); this.lastPickMs = performance.now() - t0; return hit;
@@ -333,6 +358,7 @@ export class ViewportEngine {
   }
 
   private handleClick(cx: number, cy: number, additive: boolean): void {
+    if(this.shellSubLayer.isActive)return;
     if (this.pipingLayer.isActive) {
       this.setRayFromCss(cx, cy);
       if (this.pipingToolMode === "draw") {
@@ -365,6 +391,7 @@ export class ViewportEngine {
 
     const camMoving = this.cameraRig.tick(now);
     const feaAnimating = this.feaLayer.tickAnimation(now);
+    if(this.env.setMotionPreview(this.linesOnly&&camMoving))this.dirty=true;
     if (!this.dirty && !camMoving && !feaAnimating) return;
     this.dirty = false;
 
@@ -414,7 +441,7 @@ export class ViewportEngine {
   }
 
   dispose(): void {
-    this.disposed = true; this.contextGuard?.dispose(); this.startOrbitBenchmark(false);
+    this.arrow?.dispose();this.disposed = true; this.contextGuard?.dispose(); this.startOrbitBenchmark(false);
     if (this.rafId !== null) cancelAnimationFrame(this.rafId);
     this.pointer.dispose(); this.resizeObserver.disconnect(); this.gizmo.dispose(); this.cameraRig.dispose();
     for (const d of [this.cadLayer, this.feaLayer, this.bcLayer, this.pipingLayer, this.pipingDraw, this.shellSubLayer, this.multiPhysLayer, this.env, this.renderer]) d.dispose();

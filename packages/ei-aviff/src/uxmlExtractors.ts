@@ -15,7 +15,7 @@ import type {
   UxmlParseResult,
   Vec3,
 } from "@g3d/core-contracts";
-import { lookupPipeSchedule } from "./pipeSchedules";
+import { ASME_PIPE_SCHEDULES, lookupPipeSchedule } from "./pipeSchedules";
 import {
   checkedJsonParse,
   numOrNull,
@@ -51,9 +51,14 @@ export function resolveSectionMm(comp: RawRecord): { odMm: number; wallMm: numbe
 
   const boreMm = numOrNull(comp.bore) ?? numOrNull(derived.bore) ?? 150;
   const npsRaw = strVal(norm.nps || attrs.SIZE || comp.sizeRaw || Math.max(1, Math.round(boreMm / 25.4))).replace(/[^0-9.]/g, "");
-  const nps = npsRaw || String(Math.max(1, Math.round(boreMm / 25.4)));
+  // Several adapters write DN into normalized.nps as well as SIZE.
+  // Use physical OD for disambiguation, never a nearest-neighbour schedule.
+  const explicit = numOrNull(geom.odMm) ?? numOrNull(dims.odMm) ?? numOrNull(attrs["CONNECTION-OD-MM"]);
+  const byOd = ASME_PIPE_SCHEDULES.find(row => explicit !== null && Math.abs(row.odMm - explicit) < 0.01);
+  const byName = ASME_PIPE_SCHEDULES.find(row => row.nps === npsRaw);
+  const nps = byOd?.nps ?? (explicit === null ? byName?.nps : undefined);
   const sch = strVal(norm.schedule || attrs.SCHEDULE || "40") || "40";
-  const schedRow = lookupPipeSchedule(nps, sch);
+  const schedRow = nps ? lookupPipeSchedule(nps, sch) : null;
 
   const odMm =
     numOrNull(geom.odMm) ??
@@ -69,7 +74,7 @@ export function resolveSectionMm(comp: RawRecord): { odMm: number; wallMm: numbe
     schedRow?.wallMm ??
     Math.max(2.5, odMm * 0.05);
 
-  return { odMm, wallMm, npsLabel: `${nps}"`, schedule: sch };
+  return { odMm, wallMm, npsLabel: nps ? `${nps}"` : "Unresolved", schedule: sch };
 }
 
 export function resolveOperatingProps(comp: RawRecord, pressScaleToPa: number, diags: UxmlDiagnostic[], compId: string) {

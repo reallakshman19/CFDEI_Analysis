@@ -111,6 +111,7 @@ export type PipingComponentClass =
   | "RIGID";
 
 export interface PipingSupportRecordSpec {
+  localGuide?: {up: Vec3; stiffnessNmm:number; restId:string};
   id: string;
   tag?: string;
   family: string;
@@ -150,6 +151,7 @@ export interface PipingComponentGraphicSpec {
 }
 
 export interface PipingNodeSpec {
+  installed?: import("./installedPiping").InstalledPart;
   id: string;
   label: string;
   positionM: Vec3;
@@ -170,6 +172,8 @@ export interface PipingNodeSpec {
 }
 
 export interface PipingSegmentSpec {
+  sectionSource?: string;
+  sectionHistory?: string[];
   id: string;
   label: string;
   startNodeId: string;
@@ -194,6 +198,11 @@ export interface PipingSegmentSpec {
 }
 
 export interface PipingNetworkSpec {
+  /** Draft engineering inputs only. A fresh review is required after reopening or editing. */
+  assemblyInputs?: Record<string,string>;
+  installedFlowInputs?: Record<string,string>;
+  sourceXml?: string;
+  lineClass?: { nps: string; schedule: string; grade?: string; tempC?: number };
   id: string;
   name: string;
   description?: string;

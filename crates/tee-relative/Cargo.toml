@@ -1,0 +1,16 @@
+[package]
+name = "tee-relative"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+[lib]
+crate-type = ["cdylib"]
+[dependencies]
+faer = { version = "0.22", default-features = false, features = ["std", "sparse"] }
+rayon = "1.10"
+serde = { version = "1.0", features = ["derive"] }
+[profile.release]
+opt-level = 3
+lto = "thin"
+panic = "abort"
+strip = true

@@ -139,7 +139,18 @@ export class CadStudioEnvironment {
     this.group.add(this.triadGroup);
   }
 
+  private showGrid=true;
+  private reduced=false;
+  setMotionPreview(enabled:boolean){
+    if(this.reduced===enabled)return false;
+    this.reduced=enabled;
+    this.setGridVisible(this.showGrid);
+    return true;
+  }
+
   setGridVisible(visible: boolean): void {
+    this.showGrid=visible;
+    visible=visible&&!this.reduced;
     this.gridMesh.visible = visible;
     this.shadowPlane.visible = visible;
   }

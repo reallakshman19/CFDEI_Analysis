@@ -49,6 +49,8 @@ export interface DossierMetadata {
 }
 
 export interface EngineeringWorkspaceState {
+  pipingRevision?: number;
+  stressBinding?: ReturnType<typeof import("./pipingRevision").bindStress>;
   unitSystem?: EngineeringUnitSystem;
   asmeMaterialId?: string;
   designTempC?: number;

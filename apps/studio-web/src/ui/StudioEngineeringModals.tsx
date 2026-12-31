@@ -1,3 +1,5 @@
+import { networkLength, stressState } from "@g3d/core-contracts";
+import { HistoricalStress } from "./piping/HistoricalStress";
 import type {EiPrototypeTool} from "./piping/eiPrototypeControlCatalog";
 import type {
   AcousticNetworkPort,
@@ -146,10 +148,14 @@ export function StudioEngineeringModals(p: StudioEngineeringModalsProps) {
       {p.flags.surgeNet && (
         <SurgeNetworkModal open surgePort={p.surgeNetPort} onPushThrustsToPipeStress={p.onPushSurgeToStress} onClose={() => p.onClose("surgeNet")} />
       )}
-      {p.flags.pipeStress && (
+      {p.flags.pipeStress && (["historical","unverified"].includes(stressState(p.doc.engineering)) ?
+        <HistoricalStress state={p.doc.engineering!} close={() => p.onClose("pipeStress")} /> :
         <PipeStressModal
           open
           pipeStressPort={p.pipeStressPort}
+          modelLength={p.doc.engineering?.pipingNetwork && stressState(p.doc.engineering)==="current"
+            ? networkLength(p.doc.engineering.pipingNetwork) : undefined}
+          revision={p.doc.engineering?.stressBinding?.revision}
           savedSpec={p.doc.engineering?.pipeStressSpec}
           unitSystem={p.doc.engineering?.unitSystem ?? "METRIC_BAR"}
           asmeMaterialId={p.doc.engineering?.asmeMaterialId ?? "SA_106_B"}

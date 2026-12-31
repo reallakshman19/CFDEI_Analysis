@@ -1,7 +1,7 @@
 import {PipeStressReferenceReceipt} from "./PipeStressReferenceReceipt";
 import {PipeStressExactContactHistory} from "./PipeStressExactContactHistory";
 import {
-  ASME_MATERIALS_DB,
+  ASME_MATERIALS_DB, beamChordLength,
   inspectCaesarNeutralCii,type CaesarNeutralReview,
   evaluateAsmeMaterialAtTemp,
   evaluateEquipmentNozzleLoad,
@@ -24,6 +24,8 @@ import { B313UtilizationChart, ColdVsHotModesSvg } from "./PipeStressCharts";
 export interface PipeStressModalProps {
   open: boolean;
   pipeStressPort?: PipeStressPort;
+  modelLength?: number;
+  revision?: number;
   savedSpec?: NonlinearPipeStressSpec;
   unitSystem?: EngineeringUnitSystem;
   asmeMaterialId?: string;
@@ -108,7 +110,7 @@ function buildPipeStressPreset(
   };
 }
 
-export function PipeStressModal({ open, pipeStressPort, savedSpec, unitSystem = "METRIC_BAR", asmeMaterialId = "SA_106_B", couplingLinks, onPersistSpec, onDisplayInViewport, onClose }: PipeStressModalProps) {
+export function PipeStressModal({ open, modelLength, revision, pipeStressPort, savedSpec, unitSystem = "METRIC_BAR", asmeMaterialId = "SA_106_B", couplingLinks, onPersistSpec, onDisplayInViewport, onClose }: PipeStressModalProps) {
   const ciiRef = useRef<HTMLInputElement | null>(null);
   const [preset, setPreset] = useState<PipeStressPresetId>("riser_liftoff");
   const [customSpec, setCustomSpec] = useState<NonlinearPipeStressSpec | null>(savedSpec ?? null);
@@ -126,6 +128,7 @@ export function PipeStressModal({ open, pipeStressPort, savedSpec, unitSystem = 
   const evalAsme = useMemo(() => evaluateAsmeMaterialAtTemp(matGradeId, 20 + deltaTempC), [matGradeId, deltaTempC]);
 
   const [wasmRes, setWasmRes] = useState<{ specKey: string; result: NonlinearPipeStressResult } | null>(null);
+  const [runtime,setRuntime]=useState<number>();
   const [busy, setBusy] = useState(false);
   const [errText, setErrText] = useState<string | null>(null);
   const [neutralReview,setNeutralReview]=useState<CaesarNeutralReview|null>(null);
@@ -145,7 +148,14 @@ export function PipeStressModal({ open, pipeStressPort, savedSpec, unitSystem = 
   }, [customSpec, preset, deltaTempC, pressureBar, frictionMu, guideGapMm, occForceKn, evalAsme]);
 
   const specKey = JSON.stringify(activeSpec);
-  useEffect(() => () => { pipeStressPort?.cancelPipeStressWasm?.(); }, [pipeStressPort, specKey]);
+  // Invalidate late callbacks even on A → B → A transitions and canceled imports.
+  const request = useRef(0);
+  useEffect(() => {
+    setBusy(false);
+    setErrText(null);
+    setWasmRes(null);
+    return () => { request.current++; pipeStressPort?.cancelPipeStressWasm?.(); };
+  }, [pipeStressPort, specKey, neutralReview]);
   const live = useMemo(() => {
     if (!pipeStressPort||neutralReview) return { result: null, error: null };
     if(activeSpec.referenceCase?.precisionMethod==="DOUBLE_DOUBLE_SPARSE_REFERENCE")return {result:null,error:null};
@@ -180,9 +190,16 @@ export function PipeStressModal({ open, pipeStressPort, savedSpec, unitSystem = 
   const handleVerifyWasm = async () => {
     if (!pipeStressPort||neutralReview) return;
     setBusy(true); setErrText(null);
-    try { setWasmRes({ specKey, result: await pipeStressPort.solvePipeStressWasm(activeSpec) }); }
-    catch (err) { setErrText(err instanceof Error ? err.message : String(err)); }
-    finally { setBusy(false); }
+    const ticket=++request.current;
+    const started=performance.now();
+    try {
+      const result=await pipeStressPort.solvePipeStressWasm(activeSpec);
+      if(ticket!==request.current)return;
+      setRuntime(performance.now()-started);
+      setWasmRes({specKey,result});
+    }
+    catch (err) { if(ticket===request.current)setErrText(err instanceof Error ? err.message : String(err)); }
+    finally { if(ticket===request.current)setBusy(false); }
   };
 
   return (
@@ -191,7 +208,11 @@ export function PipeStressModal({ open, pipeStressPort, savedSpec, unitSystem = 
       <div className="flex max-h-[92vh] w-full max-w-5xl flex-col overflow-hidden rounded-lg border border-slate-700 bg-slate-900 shadow-2xl">
         <div className="flex items-center justify-between border-b border-slate-800 px-4 py-2.5 text-xs">
           <div>
-            <span className="font-semibold text-white">Vertical 1 (V1.3): Nonlinear 3D Pipe Stress — ASME B31.3 / B31J</span>
+            <span className="font-semibold text-white">Pipe stress · ASME B31.3 / B31J</span>
+            <span className="ml-2 text-teal-200">{activeSpec.reviewedSource?"Reviewed source":"Separate study"} · {activeSpec.elements.length} members
+            {activeSpec===savedSpec && modelLength!==undefined &&
+              <span> · Rev {revision} · Model {modelLength.toFixed(3)} m / beam chords {beamChordLength(activeSpec).toFixed(3)} m</span>}
+            {validWasm&&runtime!==undefined?" · "+runtime.toFixed(1)+" ms":""}</span>
             <span className="ml-2 rounded bg-amber-950 px-1.5 py-0.5 font-mono text-[10px] text-amber-300">
               +Y Lift-Off · Gap Guides · Coulomb Friction · CAESAR II .cii
             </span>

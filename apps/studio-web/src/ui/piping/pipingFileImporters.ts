@@ -23,7 +23,7 @@ export async function parsePipingImportFile(
       throw new Error("UXML parser not initialized.");
     }
     const bytes=await file.arrayBuffer();
-    const result = pipingEngine.parseUxml(new TextDecoder().decode(bytes), file.name);
+    const result = pipingEngine.parseUxml(new TextDecoder("utf-8",{ignoreBOM:true}).decode(bytes), file.name);
     if(result.network.structuralSource && globalThis.crypto?.subtle){
       const digest=await crypto.subtle.digest("SHA-256",bytes);
       result.network.structuralSource.originalSha256=Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,"0")).join("");
@@ -81,5 +81,8 @@ export function exportPipingUxmlDownload(net: PipingNetworkSpec, pipingEngine?: 
   if (!pipingEngine?.exportUxml) return "UXML exporter not initialized.";
   const xml = pipingEngine.exportUxml(net);
   triggerTextDownload(`${net.id}.uxml`, xml, "application/xml;charset=utf-8");
+  if(net.structuralSource) return net.sourceXml
+    ? "Exported original topology + reviewed source gaps. Display-only edits stay in the native project."
+    : "Legacy source records exported. Original XML metadata unavailable. Verify against the original.";
   return `Exported ${net.id}.uxml (${net.segments.length} spans)`;
 }

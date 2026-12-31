@@ -1,0 +1,71 @@
+name: Installed boundary studies
+on:
+  workflow_dispatch:
+    inputs:
+      study:
+        description: Inlet and duration control
+        type: choice
+        options: [long-ramp, long-step, short-ramp, short-step, residence]
+        default: long-ramp
+  pull_request:
+    paths:
+      - 'apps/studio-web/src/app/phaseMonitors.ts'
+      - 'apps/studio-web/src/app/inletRamp.ts'
+      - 'apps/studio-web/tests/installedVerification.test.ts'
+      - 'scripts/read-installed-flow.py'
+      - '.github/workflows/installed-verification.yml'
+permissions:
+  contents: read
+jobs:
+  external:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 100
+    strategy:
+      fail-fast: false
+      matrix:
+        # The four short/long controls remain selectable. Exercise full residence on the PR.
+        study: ${{ fromJSON(inputs.study && format('["{0}"]', inputs.study) || '["residence"]') }}
+        tag: [insert-64, insert-72, insert-80, stratified-80, stratified-96, stratified-120, insert-64-half, insert-72-half, insert-80-half, stratified-80-half, stratified-96-half, stratified-120-half]
+    env:
+      INSTALLED_FLOW_DIR: ${{ github.workspace }}/cases
+      RAMP_STUDY: ${{ matrix.study == 'long-ramp' && '1' || matrix.study }}
+      TAG: ${{ matrix.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npm test -- apps/studio-web/tests/installedVerification.test.ts
+      - name: Run one instrumented case
+        run: |
+          image=opencfd/openfoam-default@sha256:1cf4efd92bfc8d5429bb924e7992e6fe481cdd7ee5974dd49ec36313cdb6cfc1
+          docker run --rm --network none --user "$(id -u):$(id -g)" --entrypoint /bin/bash -v "$INSTALLED_FLOW_DIR/$TAG:/case:rw" -w /case "$image" -c '
+            source /usr/lib/openfoam/openfoam2512/etc/bashrc
+            set -e
+            blockMesh > log.mesh 2>&1
+            checkMesh > log.check 2>&1
+            grep -F "Mesh OK" log.check
+            if test -f system/setFieldsDict; then
+              setFields > log.fields 2>&1
+              interFoam > log.solve 2>&1
+            else
+              interPhaseChangeFoam > log.solve 2>&1
+            fi'
+          python3 scripts/read-installed-flow.py "$INSTALLED_FLOW_DIR/$TAG"
+          READ_INSTALLED="$TAG" npm test -- apps/studio-web/tests/installedVerification.test.ts
+      - if: always()
+        run: tail -n 35 cases/"$TAG"/log.* || true
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: installed-${{ matrix.study }}-${{ matrix.tag }}
+          path: |
+            cases/${{ matrix.tag }}/log.*
+            cases/${{ matrix.tag }}/postProcessing
+            cases/${{ matrix.tag }}/*.json
+            cases/${{ matrix.tag }}/system
+          retention-days: 14

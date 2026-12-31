@@ -1,3 +1,4 @@
+import {emptyNetwork} from "./ui/piping/modelCommands";
 import {blankStudy,parseAndMigrateProjectJson,prepareProjectSave} from "./ui/projectFileActions";
 import {
   APP_NAME,
@@ -10,35 +11,35 @@ import {
   type TeeSubmodelPort, type ThermalResultPayload, type Vec3, type VolumeMeshPayload,
   type VolumetricSlicePayload,
 } from "@g3d/core-contracts";
-import { createPinnedProbeFromHit, type FeaAnimationMode, type PinnedFeaProbe, type PipingPickHit, type ViewportPickHit } from "@g3d/viewport-gpu";
+import { type PipingDrawCommit, createPinnedProbeFromHit, type FeaAnimationMode, type PinnedFeaProbe, type PipingPickHit, type ViewportPickHit } from "@g3d/viewport-gpu";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { historyManager, PersistenceClient, useSceneStore } from "./state";
-import { buildDemoPreset, type DemoPresetId } from "./ui/demoModels";
+import type { DemoPresetId } from "./ui/demoModels";
 import { buildEiDemoNetwork } from "./ui/eiDemoNetworks";
 import type { EmpiricalHandoffSeed } from "./ui/empirical/useEmpiricalPersistence";
 import type { FeaDisplayControls } from "./ui/FeaLegendHud";
 import { connectExistingNodes, createBlankAivFivNetwork, extrudePipeRun } from "./ui/piping/aivFivNetworkOps";
 import { applyCanvasNodeMove, applyCanvasPipingDraw, applyCanvasQuickAction,canvasSourceProtected } from "./ui/piping/pipingCanvasActions";
-import { exportPipingUxmlDownload, importPipingDropFile } from "./ui/piping/pipingFileImporters";
 import type { SimulationActions } from "./ui/SimulateInspector";
 import type {EiPrototypeTool} from "./ui/piping/eiPrototypeControlCatalog";
 import type { StudioModalFlags } from "./ui/StudioEngineeringModals";
 import { buildMeshPreviewOverlay, buildModalOverlay, buildStaticViewportStyle, extractActiveScalarArray } from "./ui/studioHelpers";
-import { StudioRibbon, type StudioWorkspaceMode } from "./ui/StudioRibbon";
-import { StudioLeftSidebar, StudioRightSidebar } from "./ui/StudioSidePanels";
+import type { StudioWorkspaceMode } from "./ui/StudioRibbon";
+const StudioRibbon=lazy(()=>import("./ui/StudioRibbon").then(m=>({default:m.StudioRibbon})));
+const StudioLeftSidebar=lazy(()=>import("./ui/StudioSidePanels").then(m=>({default:m.StudioLeftSidebar})));
+const StudioRightSidebar=lazy(()=>import("./ui/StudioSidePanels").then(m=>({default:m.StudioRightSidebar})));
 import { addModifierCommand, createBooleanCommand, createPrimitiveCommand, createSketchCommand, deleteNodeCommand, importCadFileCommand } from "./ui/useCadActions";
 import { commitEmpiricalState, commitEngineeringPatch, handoffAcousticForcesToPipeStress, handoffEiNetworkToPipeStress, handoffPriorColdMechanicalReference, handoffEiNodeToTeeSubmodel, handoffSurgeThrustsToPipeStress, startPanelResize } from "./ui/useEngineeringCoupling";
 import { useSimulationController } from "./ui/useSimulationController";
 import { useStudioHotkeys } from "./ui/useStudioHotkeys";
 import { resolveSlicePlaneEquation, type SlicePlaneState } from "./ui/VolumetricSlicePanel";
 import { ViewportCanvas, type ViewportCanvasHandle } from "./viewport/ViewportCanvas";
-
+const ModelWorkbench = lazy(()=>import("./ui/piping/ModelWorkbench"));
 const AivFivBottomDock = lazy(() => import("./ui/piping/AivFivBottomDock").then((m) => ({ default: m.AivFivBottomDock })));
 const DiagnosticsDrawer = lazy(() => import("./ui/DiagnosticsDrawer").then((m) => ({ default: m.DiagnosticsDrawer })));
 const EmpiricalWorkspace = lazy(() => import("./ui/empirical/EmpiricalWorkspace"));
 const FeaLegendHud = lazy(() => import("./ui/FeaLegendHud").then((m) => ({ default: m.FeaLegendHud })));
 const StudioEngineeringModals = lazy(() => import("./ui/StudioEngineeringModals").then((m) => ({ default: m.StudioEngineeringModals })));
-
 export interface AppProps {
   kernel?: SolidKernelPort;
   simulationActions?: SimulationActions;
@@ -58,13 +59,11 @@ export interface AppProps {
   openFoamDaemonPort?: OpenFoamDaemonPort;
   onEnsureEngineeringPorts?: () => Promise<{ pipingEngine?: PipingScreeningPort }>;
 }
-
 const INITIAL_MODALS: StudioModalFlags = {
   licences: false, sketch: false, sbc: false, fluid: false,
   shellPsd: false, cfd: false, teeSub: false, plasticity: false, contactMpc: false,
   acousticNet: false, surgeNet: false, pipeStress: false, openFoamDaemon: false, standardsDossier: false,
 };
-
 export function App({
   kernel, simulationActions, pipingEngine, empiricalEngine, dynamicsEngine, fluidEngine,
   shellPsdEngine, cfdExporter, lbmSolver, teeSubmodelPort, plasticityPort, contactPort,
@@ -72,12 +71,10 @@ export function App({
 }: AppProps = {}) {
   const renderCountRef = useRef(0);
   renderCountRef.current += 1;
-
   const doc = useSceneStore((s) => s.document);
   const dirty = useSceneStore((s) => s.dirty);
   const markSaved = useSceneStore((s) => s.markSaved);
   const loadDocument = useSceneStore((s) => s.loadDocument);
-
   const viewportRef = useRef<ViewportCanvasHandle | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const pcfInputRef = useRef<HTMLInputElement | null>(null);
@@ -86,6 +83,9 @@ export function App({
   const jsonNetInputRef = useRef<HTMLInputElement | null>(null);
   const pinCounterRef = useRef(0);
   const [workspace, setWorkspace] = useState<StudioWorkspaceMode>("model");
+  const [modelFirst, setModelFirst] = useState(false);
+  const workbench = modelFirst && workspace === "piping";
+  const drawRoute = useRef<((c:PipingDrawCommit)=>void)|null>(null);
   const [canvasFocused, setCanvasFocused] = useState(false);
   const [leftWidthPx, setLeftWidthPx] = useState(258);
   const [rightWidthPx, setRightWidthPx] = useState(296);
@@ -117,19 +117,21 @@ export function App({
   const [linBusy, setLinBusy] = useState(false);
   const [linError, setLinError] = useState<string | null>(null);
   const [study, setStudy] = useState<FeaStudySpec>(blankStudy);
-
   const defaultPipingNet = useMemo(() => buildEiDemoNetwork("flare_blowdown_aiv"), []);
-  const pipingNet = doc.engineering?.pipingNetwork ?? defaultPipingNet;
+  const blankModel = useMemo(emptyNetwork, [doc.id]);
+  const pipingNet = doc.engineering?.pipingNetwork ?? (workbench?blankModel:defaultPipingNet);
+  const exportXml=()=>import("./ui/piping/pipingFileImporters")
+    .then(m=>setStatus(m.exportPipingUxmlDownload(pipingNet,pipingEngine)))
+    .catch(e=>setStatus("UXML export failed · "+String(e)));
   const setPipingNet = (next: PipingNetworkSpec, label = "Update EI Piping") => commitEngineeringPatch(doc, { pipingNetwork: next }, label);
   const [pipingSel, setPipingSel] = useState<PipingPickHit | null>(null);
+  useEffect(() => { viewportRef.current?.setPipeStressOverlay(null, null); }, [pipingNet, doc.engineering?.pipeStressSpec, doc.engineering?.asmeMaterialId, doc.engineering?.designTempC]);
   const pipingReport = useMemo(() => (pipingEngine ? pipingEngine.evaluateNetwork(pipingNet) : null), [pipingEngine, pipingNet]);
   const aivPaths = useMemo(() => (pipingEngine?.traceAivPaths ? pipingEngine.traceAivPaths(pipingNet) : []), [pipingEngine, pipingNet]);
   const schedules = useMemo(() => (pipingEngine?.listPipeSchedules ? pipingEngine.listPipeSchedules() : []), [pipingEngine]);
-
   const setModal = (key: keyof StudioModalFlags, open: boolean, focus?:EiPrototypeTool) => { if(open)setEiFocus(focus??null); if (open && key !== "licences" && key !== "sketch") void onEnsureEngineeringPorts?.(); setModals((m) => ({ ...m, [key]: open })); };
   const crossOriginIsolated = typeof globalThis.crossOriginIsolated === "boolean" && globalThis.crossOriginIsolated;
   const persistence = useMemo(() => new PersistenceClient({ getBaseDocument: () => useSceneStore.getState().document }), []);
-
   useEffect(() => {
     let mounted = true;
     const unsub = historyManager.subscribeDeltas((docId, ops) => {
@@ -146,11 +148,9 @@ export function App({
     })();
     return () => { mounted = false; unsub(); void persistence.dispose(); };
   }, [persistence]);
-
   useEffect(() => {
     viewportRef.current?.setBoundaryConditionGlyphs(study.constraints, study.loads, workspace === "simulate");
   }, [study.constraints, study.loads, workspace]);
-
   useEffect(() => {
     if (workspace === "piping" && pipingReport) {
       viewportRef.current?.clearFeaResult();
@@ -159,7 +159,6 @@ export function App({
       viewportRef.current?.clearPipingNetwork();
     }
   }, [workspace, pipingNet, pipingReport, pipingSel]);
-
   useEffect(() => {
     if (workspace !== "simulate" || !sliceState.enabled || !activeMesh || !activeResult || !simulationActions?.sliceVolumeMesh) {
       viewportRef.current?.setClipPlane(false, 0);
@@ -178,7 +177,6 @@ export function App({
       .finally(() => { if (!cancelled) setSliceBusy(false); });
     return () => { cancelled = true; };
   }, [workspace, sliceState, activeMesh, activeResult, feaDisplay.field, simulationActions]);
-
   const syncPins = (next: PinnedFeaProbe[]) => { setPinnedProbes(next); viewportRef.current?.setPinnedProbes(next); };
   const showModalMode = (mesh: VolumeMeshPayload, modal: ModalResultPayload, modeIdx: number) => {
     const { result, style } = buildModalOverlay(study.id, modal, modeIdx);
@@ -194,9 +192,8 @@ export function App({
     () => (activeMesh && !activeResult && !activeModal && !activeThermal ? buildMeshPreviewOverlay(study.id, activeMesh) : null),
     [activeMesh, activeResult, activeModal, activeThermal, study.id]
   );
-
-  const handleLoadDemo = (id: DemoPresetId) => {
-    const demo = buildDemoPreset(id);
+  const handleLoadDemo = async (id: DemoPresetId) => {
+    const demo = (await import("./ui/demoModels")).buildDemoPreset(id);
     loadDocument(demo.document, 0); setStudy(demo.study); invalidateMeshCache();
     setActiveMesh(null); setActiveResult(null); setActiveModal(null); setActiveThermal(null);
     setLinearization(null); setActiveSlice(null); setSliceState((s) => ({ ...s, enabled: false }));
@@ -206,7 +203,6 @@ export function App({
     setSelectedNodeIds(p ? [p] : []); setSelectedHit(p ? { nodeId: p, faceId: 0 } : null);
     setStatus(`Loaded demo: ${demo.title}`);
   };
-
   const handleRunLinearization = async (pointA: Vec3, pointB: Vec3, numSamples: number) => {
     if (!activeMesh || !activeResult || !simulationActions?.linearizeStress) return;
     setLinBusy(true); setLinError(null);
@@ -214,7 +210,6 @@ export function App({
     catch (err) { setLinError(err instanceof Error ? err.message : String(err)); }
     finally { setLinBusy(false); }
   };
-
   const handleImportFiles = async (files: FileList | null) => {
     if (!files || files.length === 0) return;
     const file = files[0];
@@ -225,7 +220,7 @@ export function App({
         setActiveMesh(null);setActiveResult(null);setActiveModal(null);setActiveThermal(null);setLinearization(null);setActiveSlice(null);syncPins([]);viewportRef.current?.clearFeaResult();setSelectedHit(null);setSelectedNodeIds([]);setPipingSel(null);setEitProject(null);setWorkspace(loaded.doc.engineering?.pipingNetwork?"piping":"model");if(loaded.doc.activeCamera)viewportRef.current?.setCamera(loaded.doc.activeCamera);
         setStatus("Opened "+loaded.doc.name+(loaded.appliedSteps.length?" · "+loaded.appliedSteps.join("; "):"")+" · results require rerun");return;
       }
-      const pip = await importPipingDropFile(file, pipingEngine, onEnsureEngineeringPorts);
+      const pip = await (await import("./ui/piping/pipingFileImporters")).importPipingDropFile(file, pipingEngine, onEnsureEngineeringPorts);
       if (pip) {
         if (pip.eit) setEitProject(pip.eit);
         setPipingNet(pip.net, pip.commitLabel); setPipingSel(null); setWorkspace("piping");
@@ -236,32 +231,31 @@ export function App({
       setSelectedNodeIds([art.node.id]); setStatus(art.summary);
     } catch (err) { setStatus(err instanceof Error ? err.message : "Import failed"); }
   };
-
-  const persistEmpirical = useCallback(
-    (next: Parameters<typeof commitEmpiricalState>[1]) => commitEmpiricalState(useSceneStore.getState().document, next),
-    []
-  );
+  const persistEmpirical = useCallback((next: Parameters<typeof commitEmpiricalState>[1]) => commitEmpiricalState(useSceneStore.getState().document, next), []);
+  const fitPiping=()=>setTimeout(()=>viewportRef.current?.fitToScene(),60);
   const newBlankPiping = () => {
-    setPipingNet(createBlankAivFivNetwork(), "Blank AIV/FIV Network");
-    setPipingSel({ kind: "node", id: "n_origin" });
-    setTimeout(() => viewportRef.current?.fitToScene(), 50);
+    setPipingNet(createBlankAivFivNetwork(), "Blank AIV/FIV Network");setPipingSel({kind:"node",id:"n_origin"});fitPiping();
+  };
+  const enterWorkbench=()=>{
+    void onEnsureEngineeringPorts?.();
+    if(!doc.engineering?.pipingNetwork)setPipingSel({kind:"node",id:blankModel.nodes[0].id});
+    setWorkspace("piping");setModelFirst(true);setCanvasFocused(false);
+    viewportRef.current?.setPipingToolMode("select");fitPiping();
   };
   const primaryNodeId = study.targetNodeIds[0] ?? selectedNodeIds[0] ?? doc.rootNodeIds[doc.rootNodeIds.length - 1];
-
   useStudioHotkeys(useMemo(() => ({
     onUndo: () => historyManager.undo(), onRedo: () => historyManager.redo(),
     onFitView: () => viewportRef.current?.fitToScene(), onSnapView: (p) => viewportRef.current?.snapToView(p),
     onSetGizmo: (m) => viewportRef.current?.setGizmoMode(m),
-    onDeleteSelected: () => { if (selectedNodeIds[0]) { deleteNodeCommand(doc, selectedNodeIds[0]); setSelectedNodeIds([]); } },
+    onDeleteSelected: () => { if (workspace==="model" && selectedNodeIds[0]) { deleteNodeCommand(doc, selectedNodeIds[0]); setSelectedNodeIds([]); } },
     onEscape: () => { viewportRef.current?.setGizmoMode("off"); viewportRef.current?.setPipingToolMode("select"); setSelectedHit(null); setSelectedNodeIds([]); setPipingSel(null); },
-  }), [selectedNodeIds, doc]));
-
+  }), [selectedNodeIds, doc, workspace]));
   const startResize = (side: "left" | "right", x: number) =>
     startPanelResize(side, x, side === "left" ? leftWidthPx : rightWidthPx, side === "left" ? setLeftWidthPx : setRightWidthPx);
-
+  const saveProject=async()=>{ await persistence.flushPendingDeltas(doc.id, true); const m = await persistence.saveProjectToLocalFile(prepareProjectSave(doc,study)); markSaved(); setStatus(`Saved via ${m}`); };
   return (
     <div className="flex h-screen w-screen flex-col overflow-hidden bg-slate-950 text-slate-100">
-      <StudioRibbon
+      {!workbench && <Suspense fallback={null}><StudioRibbon onStudioPiping={enterWorkbench}
         appName={APP_NAME} workspace={workspace} displayUnit={doc.displayUnit} dirty={dirty}
         canBoolean={selectedNodeIds.length >= 2} hasSelection={Boolean(selectedNodeIds[0] || selectedHit?.nodeId)}
         analysisType={study.analysisType} simRunning={simRunning} hasMesh={Boolean(activeMesh)} meshCached={meshCached} diagnosticsOpen={diagnosticsOpen}
@@ -294,10 +288,9 @@ export function App({
         onExportInp={() => activeMesh && void simulationActions?.exportCalculixInp(doc, study, activeMesh)}
         onExportVtu={() => activeMesh && void simulationActions?.exportParaViewVtu(activeMesh, activeResult ?? undefined)}
         onUndo={() => historyManager.undo()} onRedo={() => historyManager.redo()}
-        onSave={async () => { await persistence.flushPendingDeltas(doc.id, true); const m = await persistence.saveProjectToLocalFile(prepareProjectSave(doc,study)); markSaved(); setStatus(`Saved via ${m}`); }}
+        onSave={saveProject}
         onToggleDiagnostics={() => setDiagnosticsOpen((v) => !v)} onOpenLicences={() => setModal("licences", true)}
-      />
-
+      /></Suspense>}
       {workspace === "empirical" ? (
         <Suspense fallback={<div className="flex flex-1 items-center justify-center bg-slate-950 text-xs text-slate-400">Loading EI Empirical Workbench...</div>}>
           <EmpiricalWorkspace
@@ -310,11 +303,11 @@ export function App({
           />
         </Suspense>
       ) : (
-        <div className="flex min-h-0 flex-1">
-          {!canvasFocused && (
+        <div className={workbench?"relative flex min-h-0 flex-1 pt-[54px]":"flex min-h-0 flex-1"}>
+          {!workbench && !canvasFocused && (
             <>
               <aside style={{ width: leftWidthPx }} className="flex shrink-0 flex-col border-r border-slate-800 bg-slate-900/80">
-                <StudioLeftSidebar
+                <Suspense fallback={null}><StudioLeftSidebar
                   workspace={workspace} doc={doc} selectedNodeIds={selectedNodeIds} study={study}
                   activeMesh={activeMesh} activeResult={activeResult} activeModal={activeModal} activeThermal={activeThermal} activeModeIndex={activeModeIndex}
                   pipingNet={pipingNet} pipingReport={pipingReport} pipingSel={pipingSel}
@@ -329,12 +322,11 @@ export function App({
                   onTriggerPcfImport={() => pcfInputRef.current?.click()} onTriggerEitImport={() => eitInputRef.current?.click()} onTriggerUxmlImport={() => uxmlInputRef.current?.click()} onTriggerJsonNetImport={() => jsonNetInputRef.current?.click()}
                   onPushPipingToStress={(review) => { const receipt = handoffEiNetworkToPipeStress(doc, pipingNet, review); setStatus(receipt.message); if (receipt.ok) setModal("pipeStress", true); }} onPushPriorPipingToStress={(p,s)=>{const receipt=handoffPriorColdMechanicalReference(doc,p,s);setStatus(receipt.message);if(receipt.ok)setModal("pipeStress",true);}}
                   onFitViewport={() => setTimeout(() => viewportRef.current?.fitToScene(), 50)}
-                />
+                /></Suspense>
               </aside>
               <div onMouseDown={(e) => startResize("left", e.clientX)} className="w-1 cursor-col-resize bg-slate-900 hover:bg-sky-600/60" />
             </>
           )}
-
           <main className="relative flex min-w-0 flex-1 flex-col overflow-hidden" onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); void handleImportFiles(e.dataTransfer.files); }}>
             <div className="relative min-h-0 flex-1">
               <ViewportCanvas
@@ -344,7 +336,7 @@ export function App({
                 canvasFocused={canvasFocused} onToggleCanvasFocus={() => { setCanvasFocused((v) => !v); setTimeout(() => viewportRef.current?.fitToScene(), 50); }}
                 onPickSelect={(hit, add) => { setSelectedHit(hit); if (!hit) { if (!add) setSelectedNodeIds([]); return; } setSelectedNodeIds((p) => (add ? (p.includes(hit.nodeId) ? p : [...p, hit.nodeId]) : [hit.nodeId])); }}
                 onPipingPick={setPipingSel}
-                onPipingDrawCommit={(commit) => { if(canvasSourceProtected(pipingNet)){setStatus("Source-bound geometry held; use source review or create an authored project.");return;} const r = applyCanvasPipingDraw(pipingNet, commit, schedules, pipingSel?.kind === "segment" ? pipingNet.segments.find((s) => s.id === pipingSel.id) : undefined); if (r) { setPipingNet(r.nextNet, r.label); setPipingSel(r.nextSel); } }}
+                onPipingDrawCommit={(commit) => { if(workbench){drawRoute.current?.(commit);return;} if(canvasSourceProtected(pipingNet)){setStatus("Source-bound geometry held; use source review or create an authored project.");return;} const r = applyCanvasPipingDraw(pipingNet, commit, schedules, pipingSel?.kind === "segment" ? pipingNet.segments.find((s) => s.id === pipingSel.id) : undefined); if (r) { setPipingNet(r.nextNet, r.label); setPipingSel(r.nextSel); } }}
                 onPipingNodeMoveCommit={(id, pos) => {if(canvasSourceProtected(pipingNet)){setStatus("Source-bound node move held; source unchanged.");return;}setPipingNet(applyCanvasNodeMove(pipingNet, id, pos), "Move Pipe Node");}}
                 onPipingToggleKind={(kind) => { if(canvasSourceProtected(pipingNet)){setStatus("Source-bound restraint edits held; source unchanged.");return;}const r = applyCanvasQuickAction(pipingNet, pipingSel, { type: "toggleKind", kind }); if (r) { setPipingNet(r.nextNet, r.label); setPipingSel(r.nextSel); } }}
                 onPipingDeleteSelected={() => { if(canvasSourceProtected(pipingNet)){setStatus("Source-bound deletion held; source unchanged.");return;}const r = applyCanvasQuickAction(pipingNet, pipingSel, { type: "deleteSelected" }); if (r) { setPipingNet(r.nextNet, r.label); setPipingSel(r.nextSel); } }}
@@ -364,8 +356,7 @@ export function App({
                 onClose={() => setDiagnosticsOpen(false)}
               /></Suspense>)}
             </div>
-
-            {workspace === "piping" && pipingReport && !canvasFocused && (
+            {workspace === "piping" && pipingReport && !workbench && !canvasFocused && (
               <Suspense fallback={null}>
                 <AivFivBottomDock
                   network={pipingNet} report={pipingReport} aivPaths={aivPaths} schedules={schedules} selected={pipingSel}
@@ -388,12 +379,22 @@ export function App({
               </Suspense>
             )}
           </main>
-
-          {!canvasFocused && (
+          {workbench && <Suspense fallback={<div>Loading piping tools…</div>}>
+            <ModelWorkbench engines={{beam:pipeStressPort,tee:teeSubmodelPort,acoustic:acousticNetPort}} viewport={viewportRef} key={pipingNet.id} doc={doc} net={pipingNet} report={pipingReport} rows={schedules} sel={pipingSel}
+              dirty={dirty} commit={setPipingNet} pick={setPipingSel} draw={drawRoute} focused={canvasFocused}
+              status={status} save={saveProject} open={()=>fileInputRef.current?.click()}
+              exit={()=>{setModelFirst(false);setCanvasFocused(false);}} fit={fitPiping}
+              solve={()=>setModal("pipeStress",true)} exportXml={exportXml}
+              transfer={(review,grade,tempC)=>{
+                const q=grade?{...pipingNet,lineClass:{nps:pipingNet.lineClass?.nps??"",schedule:pipingNet.lineClass?.schedule??"",grade,tempC}}:pipingNet;
+                const r=handoffEiNetworkToPipeStress(doc,q,review);setStatus(r.message);if(r.ok)setModal("pipeStress",true);
+              }}/>
+          </Suspense>}
+          {!workbench && !canvasFocused && (
             <>
               <div onMouseDown={(e) => startResize("right", e.clientX)} className="w-1 cursor-col-resize bg-slate-900 hover:bg-sky-600/60" />
               <aside style={{ width: rightWidthPx }} className="flex shrink-0 flex-col border-l border-slate-800 bg-slate-900/80">
-            <StudioRightSidebar
+            <Suspense fallback={null}><StudioRightSidebar
               workspace={workspace} doc={doc} selectedHit={selectedHit} selectedNodeIds={selectedNodeIds}
               study={study} simRunning={simRunning} simProgress={simProgress} simError={simError} meshCached={meshCached}
               activeMesh={activeMesh} activeResult={activeResult} activeModal={activeModal} activeThermal={activeThermal}
@@ -412,11 +413,10 @@ export function App({
                 const spec = buildInternalCfdSpecFromPiping({ network: pipingNet, node, segment: seg });
                 setCfdSeed(spec); setModal("openFoamDaemon", true); setStatus(`Prepared internal CFD "${spec.caseName}" (${spec.solver})`);
               }}
-              onExportUxml={() => setStatus(exportPipingUxmlDownload(pipingNet, pipingEngine))}
-            /></aside></>)}
+              onExportUxml={exportXml}
+            /></Suspense></aside></>)}
         </div>
       )}
-
       <div role="status" aria-label="Studio status" className="shrink-0 truncate bg-slate-950 px-3 py-0.5 font-mono text-[10px] text-slate-300" title={status}>{status}</div>
       <input ref={fileInputRef} type="file" accept=".stl,.step,.stp,.brep,.pcf,.json,.eit,.uxml,.xml,.g3d,.g3d.json" className="hidden" onChange={(e) => { void handleImportFiles(e.target.files); e.target.value = ""; }} />
       <input ref={pcfInputRef} type="file" accept=".pcf" className="hidden" onChange={(e) => { void handleImportFiles(e.target.files); e.target.value = ""; }} />

@@ -8,6 +8,7 @@ export interface ShellSubmodelRenderData {
   nodalDispF32?: Float32Array;
   nodalVonMisesF32?: Float32Array;
   deformScale?: number;
+  band?:{element:number;value:number}[];
 }
 
 function turboRgb01(x: number): [number, number, number] {
@@ -77,6 +78,14 @@ export class ShellSubmodelLayer {
       return REGION_RGB[reg] ?? REGION_RGB[0];
     };
 
+    const field=data.band&&new Map(data.band.map(v=>[v.element,v.value]));
+    const limit=Math.max(1e-12,...(data.band??[]).map(v=>Math.abs(v.value)));
+    function tint(q:number):[number,number,number]{
+      const value=field?.get(q);
+      if(value===undefined)return [.24,.27,.3];
+      const f=1-Math.abs(value)/limit;
+      return value>=0?[1,.9*f,.85*f]:[.84*f,.1+.8*f,1];
+    }
     let pOff = 0;
     let wOff = 0;
     for (let q = 0; q < quadCount; q += 1) {
@@ -89,7 +98,7 @@ export class ShellSubmodelLayer {
 
       // Tri 1: (0,1,2), Tri 2: (0,2,3)
       const triPts = [p0, p1, p2, p0, p2, p3];
-      const triCols = [c0, c1, c2, c0, c2, c3];
+      const triCols = field?Array(6).fill(tint(q)):[c0, c1, c2, c0, c2, c3];
       for (let k = 0; k < 6; k += 1) {
         positions[pOff] = triPts[k][0]; positions[pOff + 1] = triPts[k][1]; positions[pOff + 2] = triPts[k][2];
         colors[pOff] = triCols[k][0]; colors[pOff + 1] = triCols[k][1]; colors[pOff + 2] = triCols[k][2];

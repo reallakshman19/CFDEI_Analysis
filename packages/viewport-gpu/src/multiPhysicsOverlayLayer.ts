@@ -124,6 +124,17 @@ export class MultiPhysicsOverlayLayer {
 
     const ghostMat = new THREE.LineBasicMaterial({ color: 0x64748b, transparent: true, opacity: 0.45 });
 
+    for(const b of spec.rigidBodies??[]){
+      const a=hotPts[b.startNode],z=hotPts[b.endNode],d=z.clone().sub(a);
+      const link=new THREE.Mesh(new THREE.CylinderGeometry(.036,.036,d.length(),12),new THREE.MeshBasicMaterial({color:0xf1ad45}));
+      link.position.lerpVectors(a,z,.5);
+      link.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),d.normalize());
+      this.pipeStressGroup.add(link);
+      if(b.massKg>0){
+        const cg=new THREE.Mesh(new THREE.SphereGeometry(.05,12,8),new THREE.MeshBasicMaterial({color:0xff73be}));
+        cg.position.set(...b.cogM);this.pipeStressGroup.add(cg);
+      }
+    }
     spec.elements.forEach((el, idx) => {
       const cA = coldPts[el.startNode], cB = coldPts[el.endNode];
       const hA = hotPts[el.startNode], hB = hotPts[el.endNode];

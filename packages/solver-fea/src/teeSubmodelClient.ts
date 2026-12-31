@@ -1,3 +1,4 @@
+import {stationSolve} from "./teeStations";
 import {advancedWorkerAvailable,invokeAdvancedWasm,cancelAdvancedWasm} from "./multiPhysicsWorkerHost";
 import {assertWasmHeapSafe,estimateShellSubmodelBytes} from "./wasmMemoryGuard";
 import type {
@@ -242,13 +243,20 @@ export class TeeSubmodelClient implements TeeSubmodelPort {
     if(advancedWorkerAvailable())return invokeAdvancedWasm<TeeSubmodelStaticResult>(this,"teeStatic",req);
     const preview=buildConformalTeePreviewMeshTs(req.mesh);assertWasmHeapSafe(estimateShellSubmodelBytes(preview.nodeCount,preview.quadCount,"static"));
     const wasm = await ensureRustFeaWasm();
+    if(req.borePressure&&!req.stationLayout)throw Error("Bore transfer needs positioned weld stations.");
+    if(req.relativeRotation&&(!req.rightHand||!req.borePressure||req.stationLayout!=="graded"))
+      throw Error("Use graded stations, bore transfer and right-hand moments for relative rotation.");
+    if(req.stationLayout){
+      const solve=req.relativeRotation?await (await import("./teeRelative")).relativeStatic():wasm.run_shell_static_wasm;
+      return stationSolve(wasm.generate_tee_shell_mesh_wasm(toRustMeshCfg(req.mesh)),req,solve);
+    }
     const raw = wasm.run_tee_pressure_submodel_wasm({
       mesh: toRustMeshCfg(req.mesh),
       youngs_modulus_pa: req.youngsModulusPa,
       poissons_ratio: req.poissonsRatio,
       density_kg_m3: req.densityKgM3,
       internal_pressure_pa: req.internalPressurePa,
-      branch_moment_nm: req.branchMomentNm,
+      branch_moment_nm: req.rightHand?req.branchMomentNm.map(x=>-x):req.branchMomentNm,
     });
 
     const polarHotspots: TeeWeldHotspotAngle[] = (raw.polar_hotspots ?? []).map((p: Record<string, number>) => ({
