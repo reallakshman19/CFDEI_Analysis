@@ -9,21 +9,31 @@ def load(p):
  return b
 spec=json.loads(load("installed-boundaries.json"))["spec"]
 mesh=hashlib.sha256(load("system/blockMeshDict")).hexdigest()
-def series(name,optional=False):
+def series(name,fields_by_patch=None):
+ optional=fields_by_patch is not None
  paths=list((root/'postProcessing'/name).glob('*/*.dat'))
  if optional and not paths:return None
  if len(paths)!=1:raise ValueError(f'{name}: expected one uninterrupted history, found {paths}')
- out={};index=None
+ out={};index=None;absent=set()
  for line in load(paths[0].relative_to(root)).decode().splitlines():
   if optional and line.lstrip().startswith('#') and 'sum(rhoPhi)' in line:
    index=line.split().index('sum(rhoPhi)')-1
   if line.strip() and not line.lstrip().startswith('#'):
    fields=list(map(float,line.split()))
-   if optional and index is None:return None
+   # v2512 may list an unavailable rhoPhi in its header but write phi alone.
+   # Accept that fallback only for a complete duplicate of the volume monitor.
+   if optional and len(fields)==2:
+    t,phi=fields
+    if t in absent or fields_by_patch.get(t)!=phi:raise ValueError(f'{name}: incomplete transport')
+    absent.add(t)
+    continue
+   if optional and index not in (1,2):raise ValueError(f'{name}: transport header')
    if len(fields)!=(3 if optional else 2):raise ValueError(f'{name}: field count')
    t,value=fields[0],fields[index if optional else -1]
    if t in out or (out and t<=next(reversed(out))):raise ValueError(f'{name}: unordered or duplicate time')
    out[t]=value
+ if optional and absent and not out and absent==set(fields_by_patch):return None
+ if optional and (absent or not out):raise ValueError(f'{name}: partial transport')
  return out
 inventory=series('inventory')
 inlets=['inletWater','inletAir'] if spec.get('stratifiedSlugControl') else ['inlet']
@@ -31,7 +41,7 @@ fields={k+'_'+p:series(k+'_'+p) for p in inlets+['outlet'] for k in ('water','fl
 if spec.get('pressurePlanesM'):
  for i in range(3):fields['cross_'+str(i)]=series('cross_'+str(i))
  for p in inlets+['outlet']:
-  flow=series('transport_'+p,True)
+  flow=series('transport_'+p,fields['flow_'+p])
   if flow:fields['transport_'+p]=flow
 if not inventory or any(times.keys()!=inventory.keys() for times in fields.values()):raise ValueError('Missing or asynchronous fields')
 # Adjustable output times can move a step above the requested maximum.
