@@ -19,6 +19,7 @@ import {triggerTextDownload} from "../eiReportExporter";
 import "./workbench.css";
 
 import {StudyPanel} from "./StudyPanel";
+import {IsoDrawCanvas} from "./IsoDrawCanvas";
 import {ValidateFixPanel} from "./ValidateFixPanel";
 import type {Engines} from "./meshStudies";
 type Props={
@@ -29,7 +30,7 @@ type Props={
  draw:MutableRefObject<((c:PipingDrawCommit)=>void)|null>;
  transfer:(input:PipeStressReviewInput,grade?:string,temp?:number)=>void;
 };
-const tabs=["Project","3D Model","Validate","Analysis","Results"] as const;
+const tabs=["Project","3D Model","ISO Draw","Validate","Analysis","Results"] as const;
 const xyz=["X","Y","Z"];
 const types=["free","anchor","guide","tee","elbow","reducer","valve","flange","dead_leg"] as const;
 const processFields=[
@@ -123,7 +124,7 @@ export default function ModelWorkbench(p:Props) {
  return <>
   <header className="mf mf-top">
     <strong>CFDEI <span>/ PIPING</span></strong>
-    <nav>{tabs.map(t=><button key={t} aria-pressed={tab===t} onClick={()=>{show(t);setTree(false);warn("");}}>{t}</button>)}</nav>
+    <nav>{tabs.map(t=><button key={t} aria-pressed={tab===t} onClick={()=>{show(t);setTree(false);warn("");if(t==="3D Model")setTimeout(()=>p.fit(),40);}}>{t}</button>)}</nav>
     <div className="mf-actions">
       <button onClick={()=>historyManager.undo()} title={historyManager.undoLabel()}>Undo</button>
       <button onClick={()=>historyManager.redo()} title={historyManager.redoLabel()}>Redo</button>
@@ -132,7 +133,13 @@ export default function ModelWorkbench(p:Props) {
       <button onClick={p.exit}>All tools</button>
     </div>
   </header>
-  {tab!=="Results"&&!p.focused&&p.report&&net.segments.length>0&&<div className="mf-legend">
+  {tab==="ISO Draw"&&<div className="iso-workbench-stage" data-focused={p.focused?"true":"false"}>
+    <IsoDrawCanvas net={net} selection={sel} activeSection={choice??origin??projectPart}
+      canUndo={historyManager.canUndo()} canRedo={historyManager.canRedo()} onSelect={pick}
+      onCommit={(nextNet,label,nextSel)=>{commit(nextNet,label);if(nextSel!==undefined)pick(nextSel);}}
+      onUndo={()=>historyManager.undo()} onRedo={()=>historyManager.redo()} onSwitchTo3dSolid={()=>{show("3D Model");setTimeout(()=>p.fit(),40);}}/>
+  </div>}
+  {tab!=="Results"&&tab!=="ISO Draw"&&!p.focused&&p.report&&net.segments.length>0&&<div className="mf-legend">
     <span>EI screening</span> · {p.report.governingMechanism} {p.report.maxLof.toFixed(2)} · {p.report.governingBand}
     <br/><small>Green low · Amber medium · Red high</small>
   </div>}
@@ -153,7 +160,7 @@ export default function ModelWorkbench(p:Props) {
     </select>}
     {error&&<p role="alert" className="mf-alert">{error}</p>}
     {["historical","unverified"].includes(freshness)&&<p className="mf-alert">Historical stress inputs · Review again</p>}
-    {!tree&&tab==="3D Model"&&net.segments.length>=500&&<DirectFinder key={net.id} net={net} pick={focus}/>}
+    {!tree&&(tab==="3D Model"||tab==="ISO Draw")&&net.segments.length>=500&&<DirectFinder key={net.id} net={net} pick={focus}/>}
     {tree&&<ModelTree net={net} pick={focus}/>}
     {tab==="Project"&&<>
       <h3>Project files</h3>
@@ -174,7 +181,7 @@ export default function ModelWorkbench(p:Props) {
       {bound&&<p className="mf-alert">UXML preserves original source records and reviewed guide gaps. Save other display edits to the native project.</p>}
       <p>{p.status}</p>
     </>}
-    {tab==="3D Model"&&<div hidden={tree}>
+    {(tab==="3D Model"||tab==="ISO Draw")&&<div hidden={tree}>
       <h3>{span?"Span properties":bound?"Source topology":"Route pipe"}</h3>
       <p className="mf-note">{span?.label??start?.label??"Pick a port on the model or in Tree"} {start&&!span&&" · "+start.kind}</p>
       {!bound&&<RouteLibrary net={net} start={start?.id} span={span?.id} commit={commit} apply={apply}

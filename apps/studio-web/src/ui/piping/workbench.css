@@ -57,3 +57,27 @@
 .mf-panel .mf-weld-notice{position:sticky;top:-12px;z-index:3;margin:0 0 8px;line-height:1.4;border-radius:3px}
 .mf-weld-notice strong{display:block;color:#ffe1a8}
 .mf-panel .mf-conflict{color:#ffd69a;text-decoration:underline dotted}
+
+.iso-workbench-stage{position:absolute;left:0;top:54px;bottom:0;right:268px;z-index:20;display:flex;background:#07111c}
+.iso-workbench-stage[data-focused="true"]{right:0}
+@media(max-width:660px){.iso-workbench-stage{right:0}}
+.iso-stage{position:relative;flex:1 1 auto;min-width:0;min-height:0;overflow:hidden;background:radial-gradient(circle at 50% 42%,#0f2234,#07111c 74%);user-select:none}
+.iso-svg-canvas{display:block;width:100%;height:100%;touch-action:none}
+.iso-top-bar{position:absolute;top:8px;left:8px;right:8px;z-index:12;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:5px;pointer-events:none}
+.iso-pill-group{display:flex;flex-wrap:wrap;align-items:center;gap:3px;padding:3px 5px;border-radius:7px;border:1px solid #2b4458;background:#091522eb;pointer-events:auto}
+.iso-pill-group button,.iso-inline-form button,.iso-detents button{font:600 10.5px/1.2 ui-monospace,monospace;padding:4px 7px;border-radius:5px;background:#1a2e42;color:#dcebf5;border:1px solid transparent}
+.iso-pill-group button:hover,.iso-inline-form button:hover{background:#294866}
+.iso-pill-group button[aria-pressed=true]{background:#154b44;color:#63e5cc;border-color:#2dd4bf66}
+.iso-accent-btn{background:#0284c7!important;color:#fff!important}
+.iso-danger-btn{background:#7f1d1d!important;color:#fecaca!important}
+.iso-primary-btn{background:#63e5cc!important;color:#062823!important;font-weight:700!important}
+.iso-bottom-dock{position:absolute;left:10px;right:10px;bottom:28px;z-index:12;display:flex;flex-direction:column;gap:6px;align-items:center;pointer-events:none}
+.iso-notice-pill{padding:4px 10px;border-radius:999px;background:#0d2236f0;border:1px solid #38bdf866;color:#bae6fd;font:11px/1.3 ui-monospace,monospace}
+.iso-console-row{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:8px;padding:7px 10px;border-radius:9px;border:1px solid #2f4b63;background:#091522f2;pointer-events:auto;max-width:100%}
+.iso-origin-tag{color:#63e5cc;font:700 11px ui-monospace,monospace;white-space:nowrap}
+.iso-inline-form{display:flex;flex-wrap:wrap;align-items:center;gap:5px;font:11px ui-monospace,monospace;color:#b8d0e2}
+.iso-inline-form input,.iso-inline-form select,.iso-pill-group select{background:#07101a;color:#e6f2fc;border:1px solid #355066;border-radius:5px;padding:4px 6px;font:11px ui-monospace,monospace;max-width:120px}
+.iso-inline-form input{width:66px}
+.iso-inline-form .iso-xyz-input{width:136px;max-width:160px}
+.iso-detents{display:flex;gap:3px}
+.iso-footer-hint{position:absolute;left:10px;bottom:6px;z-index:10;color:#8aa7be;font:10.5px ui-monospace,monospace;background:#08121cd9;padding:2px 8px;border-radius:4px;pointer-events:none}
