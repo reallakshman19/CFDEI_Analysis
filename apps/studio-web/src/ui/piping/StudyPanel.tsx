@@ -38,6 +38,7 @@ function MeshStudy({state,method,layout,engines,viewport,pick,selected,show,resu
  const [grid,refine]=useState<string>(methods[method].levels);
  const [physical,convention]=useState(false);
  const [patchDepth,changeDepth]=useState<1|2|3>();
+ const [bore,setBore]=useState(false);
  const [aspect,setAspect]=useState("");
  const [spacing,setSpacing]=useState<"graded"|"relocated"|"legacy">("legacy");
  const [fields,edit]=useState(()=>{
@@ -66,7 +67,7 @@ function MeshStudy({state,method,layout,engines,viewport,pick,selected,show,resu
      const completed:Level[]=[];
      for(const n of levels(grid)){
        notify("Solving level "+n+" …");
-       const l=await runLevel(method,state,layout,engines,id,n,values,controller.signal,spacing==="legacy"?undefined:spacing,physical,spacing==="graded"&&aspect.trim()?Number(aspect):undefined,spacing==="graded"?patchDepth:undefined);
+       const l=await runLevel(method,state,layout,engines,id,n,values,controller.signal,spacing==="legacy"?undefined:spacing,physical,spacing==="graded"&&aspect.trim()?Number(aspect):undefined,spacing==="graded"?patchDepth:undefined,spacing==="graded"&&bore);
        if(controller.signal.aborted)return;
        completed.push(l);list([...completed]);choose(completed.length-1);
      }
@@ -105,6 +106,14 @@ function MeshStudy({state,method,layout,engines,viewport,pick,selected,show,resu
          <option value="relocated">Move first two rings only</option>
          <option value="graded">0.4t and 1.0t · graded spacing</option>
        </select></label>
+       {spacing==="graded"&&<label>Pressure transfer
+         <select aria-label="Tee pressure transfer" value={bore?"bore":"mean"}
+           onChange={e=>{reset();setBore(e.target.value==="bore");}}>
+           <option value="mean">Existing shell · mean radius</option>
+           <option value="bore">Joined bore · closed branch cap</option>
+         </select>
+         <small>Applies pressure once. The bore option maps the inner intersection onto the shell. It does not add weld stiffness.</small>
+       </label>}
        {spacing==="graded"&&<label>Branch axial / chord limit
          <input aria-label="Branch axial / chord limit" type="number" step="any" value={aspect}
            placeholder="Blank keeps original grading" onChange={e=>{reset();setAspect(e.target.value);}}/>

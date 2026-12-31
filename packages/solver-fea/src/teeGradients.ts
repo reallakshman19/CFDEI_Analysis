@@ -88,3 +88,30 @@ export function faceGradients(frame:Geometry,id:number,quads:number[][],state:(i
  }
  return {director:field(outer.director,inner.director),patch:field(outer.patch,inner.patch)};
 }
+
+// Differentiate along the actual nonplanar branch ring, then subtract
+// its axial rise. Use the same angular stencil for the metric and motion
+// so an arbitrary rigid displacement differentiates to zero strain.
+export function branchRing(frame:Geometry,around:State[],thickness:number,E:number,nu:number,
+ base:ReturnType<typeof faceGradients>["patch"]){
+ const {axial:A,transverse:T}=frame;
+ if(around.length!==5)throw Error("Five consecutive gauges required.");
+ const weights=[1,-8,0,8,-1];
+ function face(z:number,key:"outerGradient"|"innerGradient"){
+   let dx:V=[0,0,0],du:V=[0,0,0];
+   around.forEach(({p,u,rotation},i)=>{
+     const n=unit3(minus(p,times(A,dot3(A,p))));
+     dx=plus(dx,times(plus(p,times(n,z)),weights[i]));
+     du=plus(du,times(plus(u,times(cross3(rotation,n),z)),weights[i]));
+   });
+   const rise=dot3(A,dx),span=dot3(T,dx);
+   if(!(span>0))throw Error("Check branch ring order.");
+   // Use the same co-rotating frame as the one-sided axial fit.
+   du=minus(du,cross3(around[2].rotation,dx));
+   const [aa,,ta]=base[key];
+   return recover([aa,(dot3(A,du)-aa*rise)/span,ta,(dot3(T,du)-ta*rise)/span],E,nu);
+ }
+ const a=face(thickness/2,"outerGradient"),b=face(-thickness/2,"innerGradient");
+ return {outer:a.stress,inner:b.stress,membrane:times(plus(a.stress,b.stress),.5),
+   bending:times(minus(a.stress,b.stress),.5),outerGradient:a.du,innerGradient:b.du};
+}

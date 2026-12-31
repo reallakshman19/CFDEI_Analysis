@@ -2,7 +2,7 @@ import {auditPhase,type Record3D} from "./phaseBalance";
 import type {bindFlow} from "./installedDomain";
 type Binding=ReturnType<typeof bindFlow>;
 
-export function compareSteps(bound:Binding,a:Record3D,b:Record3D,start:number,relative=false){
+export function compareSteps(bound:Binding,a:Record3D,b:Record3D,start:number,relative=false,stop?:number){
  const {spec}=bound,g=spec.stratifiedSlugControl,config=(g??spec.cavitationVenturi)!;
  const planes=spec.pressurePlanesM;
  if(!planes||planes.length!==3)throw Error("Export three pressure planes first.");
@@ -15,7 +15,9 @@ export function compareSteps(bound:Binding,a:Record3D,b:Record3D,start:number,re
  const smaller=structuredClone(bound);
  (smaller.spec.stratifiedSlugControl??smaller.spec.cavitationVenturi)!.maxDtS=fine.maxDtS;
  const coarse=auditPhase(bound,a),refined=auditPhase(smaller,b);
- const end=config.durationS,mid=(start+end)/2;
+ const end=stop??config.durationS;
+ if(!(start<end&&end<=config.durationS))throw Error("Check the end of the common pressure interval.");
+ const mid=(start+end)/2;
  function mean(data:Record3D,k:number,left:number,right:number){
    let sum=0,weight=0;
    for(let i=1;i<data.rows.length;i++){

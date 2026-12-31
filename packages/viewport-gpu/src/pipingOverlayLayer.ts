@@ -67,11 +67,16 @@ export class PipingOverlayLayer {
   private report:PipingScreeningReport|null=null;
   private markers=new Map<string,{pos:THREE.Vector3;r:number;axis:Vec3Tuple}>();
   private marker?:THREE.Mesh;
+  private markerTube?:number;
   private batch?:ReturnType<typeof spanBatch>;
   private merged?:ReturnType<typeof spanBatch>;
   private combine=false;
   private lightweight=false;
-  centerlines(enable:boolean,combine=false){
+  private fastSolid=false;
+  centerlines(enable:boolean,combine=false,fastSolid=this.fastSolid){
+    this.fastSolid=fastSolid;
+    this.batch?.flat(fastSolid);
+    this.merged?.flat(fastSolid);
     this.lightweight=enable;
     this.combine=combine;
     if(this.batch){
@@ -81,14 +86,21 @@ export class PipingOverlayLayer {
   }
 
   private highlight(id:string|null){
-    if(this.marker){this.root.remove(this.marker);this.marker.geometry.dispose();this.marker=undefined;}
     const item=id?this.markers.get(id):undefined;
-    if(!item)return;
+    if(!item){if(this.marker)this.marker.visible=false;return;}
     const {pos,r,axis}=item;
-    const ring=new THREE.Mesh(new THREE.TorusGeometry(r*1.48,Math.max(.006,r*.11),10,28),this.selectedRingMat);
+    const radius=Math.max(r,1e-9),tube=Math.max(.006/radius,.11);
+    if(!this.marker||this.markerTube!==tube){
+      if(this.marker){this.root.remove(this.marker);this.marker.geometry.dispose();}
+      this.marker=new THREE.Mesh(new THREE.TorusGeometry(1.48,tube,10,28),this.selectedRingMat);
+      this.markerTube=tube;
+      this.root.add(this.marker);
+    }
+    const ring=this.marker;
+    ring.visible=true;ring.scale.setScalar(radius);
     ring.position.copy(pos);
     ring.quaternion.setFromUnitVectors(new THREE.Vector3(0,0,1),new THREE.Vector3(...axis));
-    this.root.add(ring);this.marker=ring;
+
   }
 
   constructor() {
@@ -368,6 +380,7 @@ export class PipingOverlayLayer {
   }
 
   private clearMeshes(): void {
+    this.merged?.flat(false);this.batch?.flat(false);
     this.merged=undefined;this.batch=undefined;this.pickTargets.length = 0;this.marker=undefined;this.markers.clear();
     const keep = new Set<THREE.Material>([
       this.bandMaterials.low,

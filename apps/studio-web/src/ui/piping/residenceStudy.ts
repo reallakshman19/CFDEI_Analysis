@@ -54,7 +54,19 @@ export function residenceStudy(bound:Bound,source:Record3D,fine:Record3D,request
      gasResidualM3:gasIn-gasOut+delta}};
  }
  const coarse=integrate(source),refined=integrate(fine);
+ // Test persistence over the preceding disjoint interval. Avoid declaring a
+ // short favourable interval representative of the entire transient.
+ const priorStart=start-requested*scale.seconds;
+ const available=Math.max(source.rows[0].timeS,fine.rows[0].timeS,spec.inletRampS??0);
+ const prior=!clipped&&priorStart>=available?compareSteps(bound,source,fine,priorStart,relative,start):undefined;
+ const shift=(a:number,b:number)=>b===0?a===0?0:null:100*(a-b)/Math.abs(b);
+ const persistence=prior?.rows.map((last,i)=>{
+   const row=pressure.rows[i];
+   const coarseShiftPct=shift(row.firstPa,last.firstPa),fineShiftPct=shift(row.secondPa,last.secondPa);
+   return {fromInletM:row.fromInletM,previous:last,coarseShiftPct,fineShiftPct,
+     stable:!row.review&&!last.review&&[coarseShiftPct,fineShiftPct].every(x=>x!==null&&Math.abs(x)<=5)};
+ });
  const review=clipped||pressure.review||[coarse,refined].some(x=>x.steps<2||!x.transport||Math.abs(x.transport.massPct)>1);
- return {scale,requested,coverage,clipped,start,end,relative,coarse,refined,pressure,review,
+ return {persistence,priorStart:prior?.start,scale,requested,coverage,clipped,start,end,relative,coarse,refined,pressure,review,
    sources:[source.digest,fine.digest],basis:"Volume divided by design flow. Right-end flux integration, interpolated starting inventory. Phase split from native mass and total volume flux for constant densities only. No structural transfer."};
 }

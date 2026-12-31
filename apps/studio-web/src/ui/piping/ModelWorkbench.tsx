@@ -43,6 +43,8 @@ function settings(s:Process):Process{
 
 export default function ModelWorkbench(p:Props) {
  const {net,rows,sel,commit,pick}=p, bound=canvasSourceProtected(net);
+ const sectionOptions=useMemo(()=>rows.map(r=><optgroup key={r.nps} label={"NPS "+r.nps}>{Object.keys(r.wallsMm).map(k=>
+            <option key={k} value={r.nps+"/"+k}>NPS {r.nps} · Sch {k}</option>)}</optgroup>),[rows]);
  const [tab,show]=useState<typeof tabs[number]>("3D Model");
  const [lines,simplify]=useState(false);
  const [join,setJoin]=useState(false),combine=join&&net.segments.length>=500;
@@ -139,7 +141,7 @@ export default function ModelWorkbench(p:Props) {
       <option value="1">Fast · 100% · no shadows</option>
       <option value="0.75">Fast · 75% · no shadows</option>
       <option value="0.5">Fast · 50% · no shadows</option>
-      <option value="0.25">Orbit · 25% · no shadows</option>
+      <option value="0.25">Orbit · 25% · unlit spans</option>
     </select></label>}
     {active&&<select aria-label="Centerline resolution" value={ratio} onChange={e=>resolution(Number(e.target.value))}>
       <option value="0.25">25%</option><option value="0.5">50%</option><option value="1">100%</option>
@@ -165,7 +167,7 @@ export default function ModelWorkbench(p:Props) {
       {bound&&<p className="mf-alert">UXML preserves original source records and reviewed guide gaps. Save other display edits to the native project.</p>}
       <p>{p.status}</p>
     </>}
-    {!tree&&tab==="3D Model"&&<>
+    {tab==="3D Model"&&<div hidden={tree}>
       <h3>{span?"Span properties":bound?"Source topology":"Route pipe"}</h3>
       <p className="mf-note">{span?.label??start?.label??"Pick a port on the model or in Tree"} {start&&!span&&" · "+start.kind}</p>
       {bound?<><p>Source geometry · {net.segments.length} displayed spans, {anchorCount} restraint laws. Edit source gaps in Validate.</p>
@@ -184,8 +186,7 @@ export default function ModelWorkbench(p:Props) {
       <label>{span?"Override section":"Next section"} · ASME B36
         <select aria-label="Pipe section" value={nps?nps+"/"+sch:""} onChange={e=>selectSection(e.target.value)}>
           <option value="">{origin?"Use host "+origin.npsLabel+" Sch "+origin.schedule:projectPart?"Class "+projectPart.npsLabel+" Sch "+projectPart.schedule:"Choose NPS and schedule"}</option>
-          {rows.map(r=><optgroup key={r.nps} label={"NPS "+r.nps}>{Object.keys(r.wallsMm).map(k=>
-            <option key={k} value={r.nps+"/"+k}>NPS {r.nps} · Sch {k}</option>)}</optgroup>)}
+          {sectionOptions}
         </select></label>
       {!origin&&line?.nps&&!projectPart&&<p className="mf-alert">Unavailable project row {line.nps}/{line.schedule}</p>}
       {origin&&<p>Host · {origin.npsLabel} / {origin.outerDiameterMm} × {origin.wallThicknessMm} mm</p>}
@@ -222,7 +223,7 @@ export default function ModelWorkbench(p:Props) {
         <ProcessEditor data={origin??fluid} change={next=>origin?commit(resection(net,origin.id,next),"Screening properties"):setFluid(next)}/>
       </details>
       </>}
-    </>}
+    </div>}
     {tab==="Validate"&&<>
       <h3>Model review</h3>
       {!bound&&<><p>{layout.bodies.size} installed parts · {layout.issues.length} geometry warnings</p>

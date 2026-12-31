@@ -1,4 +1,5 @@
-import {faceGradients} from "./teeGradients";
+import {cutResultants} from "./teeCuts";
+import {faceGradients,branchRing} from "./teeGradients";
 import {cylinderGauge,type Corner} from "./teeCylinder";
 import {unit3,dot3,cross3,plus,minus,type Vec3 as V,type TeeSubmodelStaticRequest as Request,
  type TeeSignedStation} from "@g3d/core-contracts";
@@ -120,10 +121,24 @@ export function signedStations(mesh:Mesh,req:Request,s:Static){
     a.gradients=faceGradients(a.cylinder,a.node,neighbours.get(a.node)!,i=>({
       p:vec(mesh.node_coords,i),u:vec(s.nodal_disp_f32,i),rotation:vec(x,i)
     }),wall/1000,req.youngsModulusPa/1e6,req.poissonsRatio);
+    if(a.side==="branch"){
+      const ring=a.offset===.4?mesh.branch_04t_ring:mesh.branch_10t_ring;
+      const j=ring.indexOf(a.node);
+      if(j<0)throw Error("Missing gauge on branch ring.");
+      const around=[-2,-1,0,1,2].map(k=>{
+        const i=ring[(j+k+ring.length)%ring.length];
+        return {p:vec(mesh.node_coords,i),u:vec(s.nodal_disp_f32,i),rotation:vec(x,i)};
+      });
+      a.ring=branchRing(a.cylinder,around,wall/1000,req.youngsModulusPa/1e6,req.poissonsRatio,a.gradients.patch);
+    }
   }catch(err){a.gradientIssue=String(err);}
   const native=s.nodal_von_mises_f32[a.node]/1e6;
   peak=Math.max(peak,native);diff=Math.max(diff,Math.abs(sum[a.node]/weights[a.node]-native));
  }
  if(!Number.isFinite(diff))throw Error("Invalid signed stress.");
- return {stations,iterations:it,residual:relative,maxDifferenceMPa:diff,peakMPa:peak};
+ let cuts,cutIssue;
+ if(req.borePressure){
+  try{cuts=cutResultants(mesh,elements,x,req,assemble);}catch(e){cutIssue=String(e);}
+ }
+ return {cuts,cutIssue,stations,iterations:it,residual:relative,maxDifferenceMPa:diff,peakMPa:peak};
 }

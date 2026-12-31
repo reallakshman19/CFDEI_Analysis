@@ -1,3 +1,4 @@
+import {boreTransfer} from "./teeBore";
 import {localWeld} from "./localWeld";
 import {splitBranch} from "./branchBands";
 import {signedStations} from "./teeSigned";
@@ -78,10 +79,11 @@ export function stationSolve(mesh:Mesh,req:Request,solve:(input:object)=>Static)
  const branchBands=req.branchAspectLimit===undefined?undefined:splitBranch(mesh,req.branchAspectLimit);
  const weldPatch=localWeld(mesh,req);
  const n=mesh.branch_top_ring.length,p=req.internalPressurePa,r=mesh.branch_mean_radius_m;
+ const rb=req.borePressure?r-req.mesh.branchWallMm/2000:r;
  const [mx,my,mz]=req.branchMomentNm.map(v=>req.rightHand?-v:v),arm=n*r/2;
  const nodal_loads=mesh.branch_top_ring.map((node_index,i)=>{
    const a=2*Math.PI*i/n,s=Math.sin(a),c=Math.cos(a);
-   return {node_index,load_6dof:[-my*s/(n*r),p*Math.PI*r*r/n+(mx*s-mz*c)/arm,my*c/(n*r),0,0,0]};
+   return {node_index,load_6dof:[-my*s/(n*r),p*Math.PI*rb*rb/n+(mx*s-mz*c)/arm,my*c/(n*r),0,0,0]};
  });
  const originM:Vec3=[0,mesh.node_coords[3*mesh.branch_top_ring[0]+1],0];
  const forcesN=nodal_loads.map(v=>v.load_6dof.slice(0,3) as Vec3);
@@ -91,9 +93,10 @@ export function stationSolve(mesh:Mesh,req:Request,solve:(input:object)=>Static)
    return plus(a,cross3(minus([x[j],x[j+1],x[j+2]],originM),forcesN[i]));
  },[0,0,0] as Vec3);
  const appliedCap={forceN,momentNm,originM,forcesN,nodes:Array.from(mesh.branch_top_ring)};
+ const transfer=req.borePressure?boreTransfer(mesh,mesh.header_mean_radius_m-req.mesh.headerWallMm/2000,rb,p,nodal_loads,originM):undefined;
  const s=solve({node_coords:mesh.node_coords,quad_conn:mesh.quad_conn,elem_thickness_m:mesh.elem_thickness_m,
    thickness_m:req.mesh.headerWallMm/1000,youngs_modulus_pa:req.youngsModulusPa,poissons_ratio:req.poissonsRatio,
-   density_kg_m3:req.densityKgM3,supports:mesh.supports,uniform_pressure_pa:p,nodal_loads});
+   density_kg_m3:req.densityKgM3,supports:mesh.supports,uniform_pressure_pa:transfer?0:p,nodal_loads:transfer?.loads??nodal_loads});
  const value=(index:number)=>s.nodal_von_mises_f32[index]/1e6;
  const hot=(a:number,b:number)=>Math.max(a,1.67*a-.67*b);
  const polarHotspots=Array.from(mesh.weld_toe_ring,(_,i)=>{
@@ -109,7 +112,7 @@ export function stationSolve(mesh:Mesh,req:Request,solve:(input:object)=>Static)
  if(req.rightHand){
    try{signed=signedStations(mesh,req,s);}catch(err){recoveryIssue=String(err);}
  }
- return {weldPatch,branchBands,appliedCap,signed,recoveryIssue,nodeCount:mesh.node_coords.length/3,quadCount:mesh.quad_conn.length/4,dofCount:s.dof_count,
+ return {boreTransfer:transfer?.audit,weldPatch,branchBands,appliedCap,signed,recoveryIssue,nodeCount:mesh.node_coords.length/3,quadCount:mesh.quad_conn.length/4,dofCount:s.dof_count,
    barlowHoopMpa:hoop,maxDispMm:s.max_disp_m*1000,maxVonMisesMpa:s.max_von_mises_pa/1e6,
    maxHeaderHotspotMpa:h,maxBranchHotspotMpa:b,governingScf:hoop>1e-4?Math.max(h,b)/hoop:1,
    saddleHotspotMpa:Math.max(peak(0),peak(polarHotspots.length/2)),crotchHotspotMpa:Math.max(peak(polarHotspots.length/4),peak(3*polarHotspots.length/4)),

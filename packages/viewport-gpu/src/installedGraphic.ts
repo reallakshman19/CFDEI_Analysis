@@ -76,7 +76,19 @@ function extendsRun(last:Run,a:V,b:V,r:number,color:T.Color){
   return u.dot(v)>0&&u.cross(v).lengthSq()===0;
 }
 export function spanBatch(count:number,coalesce=false){
-  const mesh=new T.InstancedMesh(new T.CylinderGeometry(1,1,1,10,1,true),new T.MeshStandardMaterial({roughness:.5}),count);
+  const shaded=new T.MeshStandardMaterial({roughness:.5});
+  const mesh=new T.InstancedMesh<T.CylinderGeometry,T.Material>(new T.CylinderGeometry(1,1,1,10,1,true),shaded,count);
+  // In the quarter-resolution orbit preview retain span colors and geometry
+  // while skipping physically based lighting. Picking uses the original IDs.
+  let preview:T.MeshBasicMaterial|undefined;
+  function flat(on:boolean){
+    if(on){
+      preview??=new T.MeshBasicMaterial();
+      mesh.material=preview;
+    }else{
+      mesh.material=shaded;preview?.dispose();preview=undefined;
+    }
+  }
   const ids:string[]=[];
   mesh.userData.spanIds=ids;mesh.count=0;
   const positions:number[]=[],colors:number[]=[],runs:Run[]=[];
@@ -85,7 +97,7 @@ export function spanBatch(count:number,coalesce=false){
     positions.push(...a,...b);colors.push(...color.toArray(),...color.toArray());
     mesh.setMatrixAt(mesh.count,pose(vec(a),vec(b),r));mesh.setColorAt(mesh.count++,color);
   }
-  return {mesh,lines,finish(){
+  return {mesh,lines,flat,finish(){
     for(const row of runs)put(row.a,row.b,row.r,row.color);
     lines.geometry.setAttribute("position",new T.Float32BufferAttribute(positions,3));
     lines.geometry.setAttribute("color",new T.Float32BufferAttribute(colors,3));

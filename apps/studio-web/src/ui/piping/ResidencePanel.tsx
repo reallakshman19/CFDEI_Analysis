@@ -32,6 +32,13 @@ export function ResidencePanel({bound,source,fine,relative}:Props){
      </div>)}
      <p>{r.pressure.rows.filter(x=>!x.review).length} / 3 within 5% for step and drift · {r.review?"Review window or transport":"Within numerical limits"}</p>
      {r.pressure.rows.map(x=><p key={x.fromInletM}>{x.fromInletM.toFixed(4)} m · step {x.deltaPct?.toFixed(2)??"—"}% · drift {x.coarseDriftPct?.toFixed(2)??"—"} / {x.fineDriftPct?.toFixed(2)??"—"}%</p>)}
+     {r.persistence?<details open>
+       <summary>Previous equal window · {r.persistence.filter(x=>x.stable).length} / 3 sustained</summary>
+       <p>{r.priorStart?.toPrecision(5)} to {r.start.toPrecision(5)} s. Both windows must meet 5% for step, drift and change between means.</p>
+       {r.persistence.map(x=><p key={x.fromInletM} className={x.stable?"":"mf-alert"}>
+         {x.fromInletM.toFixed(4)} m · shift {x.coarseShiftPct?.toFixed(2)??"—"} / {x.fineShiftPct?.toFixed(2)??"—"}% · {x.stable?"Sustained":"Review"}
+       </p>)}
+     </details>:<p>Insufficient history for two complete windows after the inlet ramp.</p>}
      <p>{r.basis}</p>
      <button onClick={()=>triggerTextDownload("residence.json",JSON.stringify({bound,result:r}),"application/json")}>Export residence window</button>
    </>}

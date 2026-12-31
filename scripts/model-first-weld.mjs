@@ -7,6 +7,7 @@ export async function weldStudy(args,out){
  const solve=async(p,m)=>{
    await click("Analysis");await choose("Study type","tee");
    await choose("Weld mesh","graded");await choose("Branch moment convention","physical");
+   if(process.env.BORE)await choose("Tee pressure transfer","bore");
    if(process.env.WELD_DEPTH)await choose("Local weld refinement",process.env.WELD_DEPTH);
    if(process.env.AXIAL_LIMIT)await fill("Branch axial / chord limit",process.env.AXIAL_LIMIT);
    await click("Refined shell · 48 / 56 / 64");await fill("Internal · MPa",p);
@@ -19,6 +20,14 @@ export async function weldStudy(args,out){
    await choose("Weld field","outer");await choose("Local component","0");
    const name=p+"-"+m.join("_");
    const report=JSON.parse(await download("Export signed faces","faces-"+name+".json"));
+   if(process.env.BORE){
+     const a=report.boreTransfer;
+     assert.ok(a&&Math.abs(a.capN-p*1e6*Math.PI*.05113**2)<1e-5);
+     assert.ok(Math.hypot(...a.balanceN)<.01&&Math.hypot(...a.wallNm)<.01);
+     assert.equal(a.reversed,0);
+     assert.equal(report.cuts?.length,2,report.cutIssue); await page.getByText("Recovered section resultants").scrollIntoViewIfNeeded();
+     if(p===1&&m[0]===500)await shot("thrust");
+   }
    assert.ok(report.residual<1e-9&&report.maxDifferenceMPa<.01);
    assert.equal(report.stations.length,process.env.WELD_DEPTH?512:256);
    if(m[0]>0||!m.some(Boolean)){
@@ -60,8 +69,38 @@ export async function weldStudy(args,out){
      }
    }
    if(process.env.FACE_DIR&&m.some(Boolean)){
+     if(process.env.GRID_DIR&&p===1&&m[0]===500){
+       await summary("Solid mesh convergence");
+       await fill("Mesh change limit · %",2);
+       const grids=page.getByLabel("Three solid references");
+       const file=j=>process.env.GRID_DIR+"/"+j+"/refs/solid40/"+name+".json";
+       await grids.setInputFiles([21,32,43].map(file));
+       await page.getByText(/Vary exactly one mesh count/).waitFor();
+       for(const list of [[41,42,43],[23,33,43]]){
+         await grids.setInputFiles(list.map(file).reverse());
+         const a=JSON.parse(await download("Export solid study","grid-"+list[0]+".json"));
+         assert.equal(a.result.exposed,168);
+         assert.equal(a.result.buried,24);
+         await page.getByText(/exposed components stable/).scrollIntoViewIfNeeded();
+         await shot("grid-"+list[0]);
+       }
+     }
      await summary("Compare signed cylinder stresses");
      const src=page.getByLabel("Signed reference JSON");
+     if(process.env.BORE){
+       await src.setInputFiles(process.env.FACE_DIR+"/"+name+".json");
+       await page.getByText(/Check load, geometry, axes/).waitFor();
+       await src.setInputFiles(process.env.SOLID_DIR+"/"+name+".json");
+       await page.getByText(/buried face components excluded/).waitFor();
+       for(const method of ["director","patch","ring"]){
+         await choose("Compare recovery",method);
+         const obj=JSON.parse(await download("Export signed comparison","bore-"+method+"-"+name+".json"));
+         assert.equal(obj.result.exposed,168);
+         assert.equal(obj.result.recovery,method);
+       }
+       checks.push({p,m,pressure:report.boreTransfer});
+       return report;
+     }
      const prefix=process.env.FACE_DIR+"/";
      await src.setInputFiles(prefix+(3-p)+"-500_0_0.json");
      await page.getByText(/Check load, geometry, axes/).waitFor();
@@ -79,7 +118,7 @@ export async function weldStudy(args,out){
      }
      await page.getByText(/zero references without percentages/).scrollIntoViewIfNeeded();
      if(process.env.SOLID_DIR){
-       for(const method of ["director","patch"]){
+       for(const method of ["director","ring","patch"]){
          await choose("Compare recovery",method);
          const r=JSON.parse(await download("Export signed comparison",method+"-"+name+".json"));
          assert.equal(r.result.recovery,method);assert.equal(r.result.samples.length,384);

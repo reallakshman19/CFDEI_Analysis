@@ -48,6 +48,7 @@ export interface TeeSignedStation {
   gradients?: Record<"director"|"patch",Record<"membrane"|"bending"|"outer"|"inner",Vec3> & {
     outerGradient:[number,number,number,number];innerGradient:[number,number,number,number]
   }>;
+  ring?:NonNullable<TeeSignedStation["gradients"]>["patch"];
   gradientIssue?:string;
   cylinder?:{axial:Vec3;transverse:Vec3;normal:Vec3} &
     Record<"membrane"|"bending"|"outer"|"inner",{mean:Vec3;equal:Vec3;curved:Vec3;corner:Vec3;min:Vec3;max:Vec3}>;
@@ -57,6 +58,8 @@ export interface TeeSignedStation {
 export interface TeeSubmodelStaticRequest {
   /** Physical moment about the branch cap. Absent preserves the native port signs. */
   rightHand?:boolean;
+  /** Optional pressure transfer for explicitly positioned tee stations. */
+  borePressure?:true;
   branchAspectLimit?:number;
   weldSubdivisions?:1|2|3;
   stationLayout?: "relocated" | "graded";
@@ -71,8 +74,10 @@ export interface TeeSubmodelStaticRequest {
 export interface TeeSubmodelStaticResult {
   weldPatch?:{divisions:number;depth:number;capDivisions:number;transition:number};
   branchBands?:{bands:number;originalMaxMm:number;maxMm:number;pitchMm:number;maxRatio:number};
+  boreTransfer?:{headerRadiusM:number;branchRadiusM:number;capN:number;meanCapN:number;
+    headerN:Vec3;branchN:Vec3;wallN:Vec3;wallNm:Vec3;stripN:number;balanceN:Vec3;reversed:number};
   appliedCap?:{originM:Vec3;forceN:Vec3;momentNm:Vec3;forcesN:Vec3[];nodes:number[]};
-  signed?:{stations:TeeSignedStation[];iterations:number;residual:number;peakMPa:number;maxDifferenceMPa:number};
+  signed?:{cuts?:{cut:"branch"|"header";nodes:number;forceN:Vec3;momentNm:Vec3;deltaN:Vec3;deltaNm:Vec3;forcePct:number|null;momentPct:number|null}[];cutIssue?:string;stations:TeeSignedStation[];iterations:number;residual:number;peakMPa:number;maxDifferenceMPa:number};
   recoveryIssue?:string;
   nodeCount: number;
   quadCount: number;

@@ -1,3 +1,4 @@
+import {SolidRefinement} from "./SolidRefinement";
 import {SignedComparisonPanel} from "./SignedComparisonPanel";
 import {useRef,useState,type MutableRefObject} from "react";
 import type {ViewportCanvasHandle} from "../../viewport/ViewportCanvas";
@@ -13,9 +14,11 @@ export function SignedTee({level,view}:{level:Tee;view:MutableRefObject<Viewport
  const [basis,setBasis]=useState("facet");
  const detail=useRef<HTMLDetailsElement>(null);
  const point=s?.stations[index],cyl=basis!=="facet"?point?.cylinder:undefined;
- const gradient=basis==="director"||basis==="patch";
+ const gradient=basis==="ring"?(point?.side==="branch"?point.ring:point?.gradients?.patch):
+   basis==="director"||basis==="patch"?point?.gradients?.[basis]:undefined;
  const range=field&&cyl?cyl[field]:undefined;
  function values(x:TeeSignedStation,key:Field,frame=basis):Vec3{
+   if(frame==="ring")return (x.side==="branch"?x.ring!:x.gradients!.patch)[key];
    if(frame==="director"||frame==="patch")return x.gradients![frame][key];
    if(frame==="facet"||!x.cylinder)return x[key];
    return x.cylinder[key][frame==="corner"?"corner":frame==="curved"?"curved":frame==="equal"?"equal":"mean"];
@@ -29,6 +32,28 @@ export function SignedTee({level,view}:{level:Tee;view:MutableRefObject<Viewport
    {r.weldPatch&&<p>{r.weldPatch.divisions} weld sectors · {r.weldPatch.depth}× radial · {r.weldPatch.capDivisions} cap sectors</p>}
    <p>Local cap · {deck.rightHand?"right hand":"legacy port"} · entered {format(deck.branchMomentNm)} N m</p>
    {cap&&<p>Applied M · {format(cap.momentNm)} N m<br/>Applied F · {format(cap.forceN)} N</p>}
+   {r.boreTransfer&&<details open>
+     <summary>Joined bore pressure balance</summary>
+     <p>Branch thrust {r.boreTransfer.capN.toFixed(3)} N · mean-radius control {r.boreTransfer.meanCapN.toFixed(3)} N</p>
+     <p>Header wall · {format(r.boreTransfer.headerN)} N<br/>
+       Branch wall · {format(r.boreTransfer.branchN)} N<br/>
+       Cut correction · −Y {r.boreTransfer.stripN.toFixed(3)} N</p>
+     <p>Net pressure force · {format(r.boreTransfer.balanceN)} N<br/>
+       Wall moment at cap · {format(r.boreTransfer.wallNm)} N m</p>
+     {s?.cutIssue&&<p className="mf-alert">{s.cutIssue}</p>}
+     {s?.cuts&&<>
+       <strong>Recovered section resultants</strong>
+       <p>Forces and couples from shell motion about the cap centre. Largest component difference relative to thrust or applied moment. A dash means zero reference load.</p>
+       {s.cuts.map(c=><p key={c.cut} className={(c.forcePct??0)>1||(c.momentPct??0)>1?"mf-alert":""}>
+         {c.cut==="branch"?"Branch cut":"Paired header cuts"} · {c.nodes} nodes<br/>
+         F {format(c.forceN)} N · {c.forcePct?.toFixed(3)??"—"}%<br/>
+         M {format(c.momentNm)} N m · {c.momentPct?.toFixed(3)??"—"}%
+         {((c.forcePct??0)>1||(c.momentPct??0)>1)&&<strong> · Review above 1%</strong>}
+       </p>)}
+     </>}
+     {!!r.boreTransfer.reversed&&<p className="mf-alert">{r.boreTransfer.reversed} reversed patches. Review the bore mapping.</p>}
+   </details>}
+   {s&&deck.rightHand&&<SolidRefinement level={level}/>}
    {s&&deck.rightHand&&<SignedComparisonPanel level={level} inspect={(v,frame)=>{
      const idx=s.stations.findIndex(a=>a.angle===v.angle&&a.side===v.side&&a.offset===v.offset);
      if(idx<0)return;
@@ -48,6 +73,7 @@ export function SignedTee({level,view}:{level:Tee;view:MutableRefObject<Viewport
        <option value="curved">Cylinder · curved faces</option>
        {s.stations.every(x=>x.gradients)&&<>
         <option value="director">Cylinder · director gradients</option>
+        {s.stations.every(x=>x.side!=="branch"||x.ring)&&<option value="ring">Branch ring · header patch</option>}
         <option value="patch">Cylinder · quadratic patch</option>
        </>}
        <option value="equal">Cylinder · equal corners</option>
@@ -72,9 +98,9 @@ export function SignedTee({level,view}:{level:Tee;view:MutableRefObject<Viewport
          {values(point,key).map((x,i)=><td key={i}>{x.toFixed(3)}</td>)}</tr>)}</tbody>
      </table>
      {point.gradientIssue&&<p className="mf-alert">{point.gradientIssue}</p>}
-     {(basis==="director"||basis==="patch")&&point.gradients&&<p>Displacement gradients · µstrain units<br/>
+     {gradient&&<p>Displacement gradients · µstrain units<br/>
        {(["outerGradient","innerGradient"] as const).map((key,i)=>{
-         const g=point.gradients![basis][key];
+         const g=gradient[key];
          return <span key={key}>{i?"Inner":"Outer"} · ∂T uA {(g[1]*1e6).toFixed(3)} + ∂A uT {(g[2]*1e6).toFixed(3)} = γAT {((g[1]+g[2])*1e6).toFixed(3)}<br/></span>;
        })}
      </p>}
@@ -82,7 +108,7 @@ export function SignedTee({level,view}:{level:Tee;view:MutableRefObject<Viewport
        {range.min[component]<0&&range.max[component]>0&&<strong className="mf-alert"> · Mixed signs at this station</strong>}</p>}
      {cyl?<p>A · {format(cyl.axial)}<br/>T · {format(cyl.transverse)}<br/>Outward · {format(cyl.normal)}</p>:<p>Facet x · {format(point.axes[0])}<br/>Facet y · {format(point.axes[1])}<br/>Outward · {format(point.axes[2])}</p>}
      <p>Rotation residual {s.residual.toExponential(2)} · {s.iterations} iterations. Maximum averaged envelope difference from native VM {s.maxDifferenceMPa.toPrecision(3)} MPa.</p>
-     <button onClick={()=>triggerTextDownload("weld-faces.json",JSON.stringify({deck,cap,...s}),"application/json")}>Export signed faces</button>
+     <button onClick={()=>triggerTextDownload("weld-faces.json",JSON.stringify({deck,cap,boreTransfer:r.boreTransfer,...s}),"application/json")}>Export signed faces</button>
    </details>}
  </>;
 }

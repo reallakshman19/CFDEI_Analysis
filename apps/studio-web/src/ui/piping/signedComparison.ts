@@ -1,5 +1,5 @@
 import {solidLocation,type SolidLocation} from "./solidGauge";
-export type Recovery="reference"|"curved"|"corner"|"director"|"patch";
+export type Recovery="reference"|"curved"|"corner"|"director"|"patch"|"ring";
 import {physicalDeck,verifyCoordinates} from "./independentStations";
 import type {Tee} from "./toeDistance";
 import type {Vec3} from "@g3d/core-contracts";
@@ -40,7 +40,7 @@ export function compareSigned(level:Tee,file:FaceReference,recovery:Recovery="re
    return (Object.keys(values) as (keyof typeof values)[]).flatMap(field=>values[field].map((ref,k)=>{
      const location=field==="outer"?outer:field==="inner"?inner:
        outer==="buried"||inner==="buried"?"buried":"derived";
-     const v=native[field],ui=recovery==="director"||recovery==="patch"?station.gradients?.[recovery][field][k]:v[recovery==="curved"?"curved":recovery==="corner"?"corner":file.weight==="equal"?"equal":"mean"][k];
+     const v=native[field],ui=recovery==="ring"?(side==="branch"?station.ring:station.gradients?.patch)?.[field][k]:recovery==="director"||recovery==="patch"?station.gradients?.[recovery][field][k]:v[recovery==="curved"?"curved":recovery==="corner"?"corner":file.weight==="equal"?"equal":"mean"][k];
      if(ui===undefined||!Number.isFinite(ui))throw Error(station.gradientIssue??"Signed recovery unavailable.");
      const delta=ui-ref,pct=ref===0?null:100*delta/Math.abs(ref);
      return {side,angle,offset,field,component:["AA","TT","AT"][k],ui,ref,delta,pct,

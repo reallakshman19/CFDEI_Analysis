@@ -29,6 +29,7 @@ export function SignedComparisonPanel({level,inspect}:{level:Tee;inspect:(sample
     if(report)try{save({...report,result:compareSigned(level,report.reference,next)});say("");}
     catch(error){say(String(error));save(undefined);}
   }}>
+    <option value="ring">Branch ring · header patch</option>
     <option value="director">Director gradients · four edges</option>
     <option value="patch">Quadratic displacement patch</option>
     <option value="reference">Match reference weighting</option>
