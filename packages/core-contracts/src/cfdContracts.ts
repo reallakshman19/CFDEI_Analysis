@@ -28,6 +28,8 @@ export type OpenFoamDomainMode =
   | "cavitation_venturi";
 
 export interface OpenFoamCaseSpec {
+  /** Three internal pressure planes, ordered in the installed solver frame. */
+  pressurePlanesM?: number[];
   caseName: string;
   solver: OpenFoamSolverKind;
   turbulence: OpenFoamTurbulenceModel;

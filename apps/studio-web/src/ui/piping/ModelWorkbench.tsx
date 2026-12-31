@@ -45,7 +45,9 @@ export default function ModelWorkbench(p:Props) {
  const {net,rows,sel,commit,pick}=p, bound=canvasSourceProtected(net);
  const [tab,show]=useState<typeof tabs[number]>("3D Model");
  const [lines,simplify]=useState(false);
- useEffect(()=>{p.viewport.current?.centerlines(lines);return ()=>p.viewport.current?.centerlines(false);},[lines,p.viewport]);
+ const [ratio,resolution]=useState(.5),active=lines&&net.segments.length>=500;
+ useEffect(()=>{p.viewport.current?.centerlines(active,ratio);},[active,ratio,p.viewport]);
+ useEffect(()=>()=>p.viewport.current?.centerlines(false),[p.viewport]);
  const [connect,setConnect]=useState(false);
  const [axis,setAxis]=useState(0),[length,setLength]=useState(""),[target,setTarget]=useState("");
  const [error,warn]=useState(""),[station,setStation]=useState(""),[tree,setTree]=useState(false);
@@ -117,7 +119,10 @@ export default function ModelWorkbench(p:Props) {
   {!p.focused&&<aside className={"mf mf-panel"+(tab==="Analysis"||tab==="Results"?" mf-wide":"")} aria-label="Piping properties">
     <div className="mf-line"><span>REV {p.doc.engineering?.pipingRevision??0} · {lineLength.toFixed(3)} m</span>
       <button onClick={()=>{setTree(!tree);show("3D Model");}}>{tree?"Properties":"Tree"} ({net.nodes.length})</button></div>
-    {net.segments.length>=500&&<button title="Half-resolution spans, grid pauses during orbit" aria-pressed={lines} onClick={()=>simplify(!lines)}>Centerlines</button>}
+    {net.segments.length>=500&&<button title="Line view, grid pauses during orbit" aria-pressed={lines} onClick={()=>simplify(!lines)}>Centerlines</button>}
+    {active&&<select aria-label="Centerline resolution" value={ratio} onChange={e=>resolution(Number(e.target.value))}>
+      <option value="0.25">25%</option><option value="0.5">50%</option><option value="1">100%</option>
+    </select>}
     {error&&<p role="alert" className="mf-alert">{error}</p>}
     {["historical","unverified"].includes(freshness)&&<p className="mf-alert">Historical stress inputs · Review again</p>}
     {tree&&<ModelTree net={net} pick={focus}/>}

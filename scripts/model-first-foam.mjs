@@ -77,6 +77,7 @@ export async function phaseTrial({page,click,choose,fill,download,shot,summary,c
    await page.getByRole("button",{name:"Tree (2)",exact:true}).waitFor();
    await click("Analysis");await choose("Study type","flow");await summary("3D flow · OpenFOAM");
    await choose("3D flow case",kind);
+   if(process.env.PAIR)await fill("Pressure stations",insert?".125,.205,.32":"1.57,3.93,6.27");
    for(const n of insert?[64,72,80]:[80,96,120]){
      const tag=kind+"-"+n;
      const file=process.env.PHASE_DIR+"/"+tag+"/phase-series.json";
@@ -96,6 +97,19 @@ export async function phaseTrial({page,click,choose,fill,download,shot,summary,c
      assert.equal(result.data.rows.length,data.rows.length);
      checks.push({tag,mass:result.result.massPct,inlet:result.result.inletPct,review:result.result.review});
      await shot(tag+"-mass");
+     if(process.env.PAIR){
+       await summary("Pressure stability · three sections");
+       await fill("Window start · s",insert?.016:.8);
+       const fine=page.getByLabel("Smaller step JSON");
+       await fine.setInputFiles(file);
+       await page.getByText(/Choose a distinct smaller step/).waitFor();
+       await fine.setInputFiles(process.env.PHASE_DIR+"/"+tag+"-half/phase-series.json");
+       const {comparison}=JSON.parse(await download("Export pressure comparison",tag+"-pair.json"));
+       assert.equal(comparison.rows.length,3);
+       assert.ok(comparison.rows.every(x=>[x.firstPa,x.secondPa].every(Number.isFinite)));
+       checks.push({tag,review:comparison.review,changes:comparison.rows.map(x=>x.deltaPct)});
+       await shot(tag+"-pair");
+     }
      await fill("CFD axial",n+1);
      assert.equal(await page.getByRole("button",{name:"Export mass and pressures"}).count(),0);
    }

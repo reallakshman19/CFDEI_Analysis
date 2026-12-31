@@ -291,9 +291,9 @@ export class ViewportEngine {
     this.raycaster.setFromCamera(this.ndcPointer, this.cameraRig.activeCamera);
   }
   private linesOnly=false;
-  centerlines(enabled:boolean){
+  centerlines(enabled:boolean,ratio=.5){
     this.linesOnly=enabled;this.renderer.shadowMap.enabled=!enabled;this.pipingLayer.centerlines(enabled);
-    this.renderer.setPixelRatio(enabled?.5:Math.min(window.devicePixelRatio || 1,2));
+    this.renderer.setPixelRatio(enabled?ratio:Math.min(window.devicePixelRatio || 1,2));
     this.requestRender();
   }
   private arrow?:THREE.ArrowHelper;

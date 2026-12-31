@@ -1,3 +1,4 @@
+import {StepAudit} from "./StepAudit";
 import {useRef,useState} from "react";
 import {auditPhase,type Record3D} from "./phaseBalance";
 import type {bindFlow} from "./installedDomain";
@@ -27,6 +28,8 @@ export function PhaseAudit({binding}:{binding:()=>ReturnType<typeof bindFlow>}){
      <p>Peak step {r.peakStepS.toPrecision(6)} s · requested {r.requestedStepS} s
        {r.peakStepS>r.requestedStepS*(1+1e-9)&&" · ⚠ solver exceeded requested interval"}</p>
      <p>Total residual {r.massPct.toFixed(4)}% · inlet vs circle {r.inletPct.toFixed(4)}% · water {r.liquidPct.toFixed(4)}% {r.gasPct!=null&&" · gas "+r.gasPct.toFixed(4)+"%"}</p>
+     <p>{r.transport?"Native rhoPhi residual "+r.transport.massPct.toFixed(5)+"%, outlet minus estimate "+r.transport.outVsBoundaryKg.toPrecision(5)+" kg":"Native rhoPhi unavailable. Boundary estimate only."}</p>
+     {report.data.spec.pressurePlanesM&&<StepAudit key={report.data.digest} bound={binding()} source={report.data}/>}
      <p>Net after storage · water {r.water.netKg.toPrecision(5)} kg · light phase {r.light.netKg.toPrecision(5)} kg</p>
      <p>{report.data.rows.length} samples · {r.basis} · {r.method}</p>
      <button onClick={()=>triggerTextDownload("phase.json",JSON.stringify({...binding(),...report}),"application/json")}>Export mass and pressures</button>

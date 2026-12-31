@@ -43,6 +43,12 @@ export function bindFlow(d:Domain,k:CFDKind,v:Record<string,string>,revision:num
    superficialLiquidMs:number("jl"),gasDensityKgM3:number("air"),gasNuM2s:number("gasNu"),
    surfaceTensionNm:number("tension"),perturbationMs:number("seed")};
  let s=0;
+ if(v.stations?.trim()){
+   const locations=v.stations.split(",").map(x=>x.trim()?Number(x):NaN);
+   if(locations.length!==3||locations.some((x,i)=>!(x>0&&x<d.lengthM)||(i>0&&locations[i-1]>=x)))
+     throw Error("Specify three increasing interior distances from the inlet in metres.");
+   spec.pressurePlanesM=locations.map(x=>x-(insert?datum:0));
+ }
  const ranges=d.zones.map(z=>({id:z.id,startM:s,endM:s+=z.lengthM}));
  const up:Vec3=[0,1,0];
  const mapping={network:d.network,revision,kind:k,originM:d.origin,xAxis:d.axis,yAxis:up,zAxis:cross3(d.axis,up),

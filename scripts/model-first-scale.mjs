@@ -31,13 +31,18 @@ async function run(n,source,i){
  await page.addInitScript(()=>{
    const gl=WebGL2RenderingContext.prototype,draw=gl.drawElementsInstanced;
    window.frames=[];
+   let last=-1;
+   const record=()=>{
+     const now=document.timeline.currentTime;
+     if(now!==last){last=now;window.frames.push(performance.now());}
+   };
    gl.drawElementsInstanced=function(...args){
-     if(args[4]>=500)window.frames.push(performance.now());
+     if(args[4]>=500)record();
      return draw.apply(this,args);
    };
    const lines=gl.drawArrays;
    gl.drawArrays=function(...args){
-     if(args[0]===this.LINES&&args[2]>=1000)window.frames.push(performance.now());
+     if(args[0]===this.LINES&&args[2]>=1000)record();
      return lines.apply(this,args);
    };
    document.addEventListener("click",e=>{
@@ -61,7 +66,29 @@ async function run(n,source,i){
    await button("Tree ("+net.nodes.length+")").waitFor();
    await button("Fit").click();await page.waitForFunction(()=>window.frames.length>0);
    const loaded=performance.now();
+   async function orbit(mode){
+   const c=page.locator("canvas").first(),b=await c.boundingBox(),x=b.x+b.width*.48,y=b.y+b.height*.44;
+   await page.screenshot({path:key+"-"+mode+".png"});
+   await page.mouse.move(x,y);await page.mouse.down();
+   await page.evaluate(()=>{window.frames=[];});
+   const t=performance.now();
+   for(let i=0;i<60;i++)await page.mouse.move(x+120*Math.sin(i*.1),y+50*Math.sin(i*.2));
+   await page.mouse.up();
+   const totalMs=performance.now()-t;
+   const stats=await page.evaluate(()=>{
+     const gl=document.querySelector("canvas").getContext("webgl2"),ext=gl.getExtension("WEBGL_debug_renderer_info");
+     return {frames:window.frames,heapBytes:performance.memory.usedJSHeapSize,gpu:ext&&gl.getParameter(ext.UNMASKED_RENDERER_WEBGL)};
+   });
+   assert.ok(stats.frames.length>0);
+   return {...stats,totalMs,frameRate:stats.frames.length*1000/totalMs};
+   }
+   const full=await orbit("full");
+   await button("Fit").click();
    await button("Centerlines").click();
+   const ratio=process.env.RATIO||"0.5";
+   await page.getByLabel("Centerline resolution").selectOption(ratio);
+   await page.waitForFunction(r=>{const c=document.querySelector("canvas");return Math.abs(c.width-r*c.clientWidth)<2},Number(ratio));
+   const stats=await orbit("lines");
    await page.evaluate(()=>{window.frames=[];});
    const times=[];
    for(let i=0;i<100;i++){
@@ -75,18 +102,6 @@ async function run(n,source,i){
      assert.equal(await page.locator(".mf-panel .mf-note").first().innerText(),item.label);
      times.push(await page.evaluate(()=>window.selection));
    }
-   const c=page.locator("canvas").first(),b=await c.boundingBox(),x=b.x+b.width*.48,y=b.y+b.height*.44;
-   await page.screenshot({path:key+".png"});
-   await page.mouse.move(x,y);await page.mouse.down();
-   await page.evaluate(()=>{window.frames=[];});
-   const t=performance.now();
-   for(let i=0;i<60;i++)await page.mouse.move(x+120*Math.sin(i*.1),y+50*Math.sin(i*.2));
-   await page.mouse.up();
-   const totalMs=performance.now()-t;
-   const stats=await page.evaluate(()=>{
-     const gl=document.querySelector("canvas").getContext("webgl2"),ext=gl.getExtension("WEBGL_debug_renderer_info");
-     return {frames:window.frames,heapBytes:performance.memory.usedJSHeapSize,gpu:ext&&gl.getParameter(ext.UNMASKED_RENDERER_WEBGL)};
-   });
    const [dl]=await Promise.all([page.waitForEvent("download"),page.getByRole("button",{name:/^Save/}).first().click()]);
    await dl.saveAs(key+"-saved.g3d.json");
    const actual=JSON.parse(await readFile(await dl.path(),"utf8")).engineering.pipingNetwork;
@@ -101,8 +116,7 @@ async function run(n,source,i){
    const reopened=JSON.parse(await readFile(await again.path(),"utf8"));
    assert.deepEqual(reopened,net);assert.deepEqual(errors,[]);
    assert.equal(new Set(chosen).size,100);
-   const row={n,chosen,generated:!source,view:"centerlines",initMs:ready-start,loadFitMs:loaded-ready,times,p95:times.slice().sort((a,b)=>a-b)[94],...stats,totalMs,
-     frameRate:stats.frames.length*1000/totalMs,errors,exact:true,version:browser.version()};
+   const row={n,chosen,generated:!source,view:"centerlines",initMs:ready-start,loadFitMs:loaded-ready,times,p95:times.slice().sort((a,b)=>a-b)[94],...stats,full,ratio,errors,exact:true,version:browser.version()};
    await writeFile(key+".json",JSON.stringify(row));console.log(n,row.p95,row.frameRate,row.gpu);
  }catch(e){await page.screenshot({path:key+"-error.png"});console.log(errors,String(e).slice(0,500));process.exitCode=1;}
  finally{await page.close();}

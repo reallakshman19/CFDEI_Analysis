@@ -1,3 +1,4 @@
+import {stationSolve} from "./teeStations";
 import {advancedWorkerAvailable,invokeAdvancedWasm,cancelAdvancedWasm} from "./multiPhysicsWorkerHost";
 import {assertWasmHeapSafe,estimateShellSubmodelBytes} from "./wasmMemoryGuard";
 import type {
@@ -242,6 +243,7 @@ export class TeeSubmodelClient implements TeeSubmodelPort {
     if(advancedWorkerAvailable())return invokeAdvancedWasm<TeeSubmodelStaticResult>(this,"teeStatic",req);
     const preview=buildConformalTeePreviewMeshTs(req.mesh);assertWasmHeapSafe(estimateShellSubmodelBytes(preview.nodeCount,preview.quadCount,"static"));
     const wasm = await ensureRustFeaWasm();
+    if(req.stationLayout)return stationSolve(wasm.generate_tee_shell_mesh_wasm(toRustMeshCfg(req.mesh)),req,wasm.run_shell_static_wasm);
     const raw = wasm.run_tee_pressure_submodel_wasm({
       mesh: toRustMeshCfg(req.mesh),
       youngs_modulus_pa: req.youngsModulusPa,

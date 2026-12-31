@@ -54,6 +54,7 @@ export async function finer(k,{page,click,choose,fill,download,shot,checks}){
  for(const v of tee?[1,2]:k==="fixed"?[18]:[0,18,1000]){
    await click("Analysis");await choose("Study type",tee?"tee":"beam");
    await click(tee?"Fine shell · 40 / 48 / 56":"Fine beam · 2 / 4 / 8");
+   if(tee&&process.env.WELD_GRID)await choose("Weld mesh",process.env.WELD_GRID);
    if(tee)await fill("Internal · MPa",v);
    else{await fill("Contents · kg/m³",v);await fill("Lagging · kg/m",v===18?4:0);}
    await click("Run three levels");
@@ -69,6 +70,25 @@ export async function finer(k,{page,click,choose,fill,download,shot,checks}){
      await shot(name+"-path");
    }
    if(tee){
+     if(process.env.GRADED_REFERENCES){
+       for(const n of [40,48,56]){
+         await click("Level "+n);
+         await page.getByText("Compare independent shell paths").click();
+         const input=page.getByLabel("Shell reference JSON");
+         const ref=process.env.GRADED_REFERENCES+"/grid-"+n+"-";
+         await input.setInputFiles(ref+(3-v)+".json");
+         await page.getByText(/Check source, shell geometry/).waitFor();
+         await input.setInputFiles(ref+v+".json");
+         const result=JSON.parse(await download("Export path comparison","independent-"+n+"-"+v+".json"));
+         assert.equal(result.rows.length,16);
+         assert.equal(result.reference.deck.stationLayout,"graded");
+         if(n===56){
+           await page.getByText(/Signed reference components/).click();await shot("signed-"+v);
+           await page.getByText(/Signed reference components/).click();
+           await page.getByText(/within 5% · hotspot/).scrollIntoViewIfNeeded();await shot("stress-"+v);
+         }
+       }
+     }
      if(process.env.TEE_RECORDS){
        await page.getByText("Compare independent shell paths").click();
        const input=page.getByLabel("Shell reference JSON");
@@ -90,7 +110,7 @@ export async function finer(k,{page,click,choose,fill,download,shot,checks}){
        await page.getByText("Compare independent shell paths").click();
      }
      const shared=r.comparisons.filter(c=>c.grid===48&&c.quantity.includes("branchHotspotMpa at ")&&c.review);
-     assert.equal(shared.length,2);
+     if(!process.env.WELD_GRID)assert.equal(shared.length,2);
    }
    checks.push({name,flags:r.comparisons.filter(c=>c.review).length});
    await page.getByText(/Convergence · review above/).scrollIntoViewIfNeeded();await shot(name);

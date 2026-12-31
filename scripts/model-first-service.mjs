@@ -62,3 +62,29 @@ export async function reopenService(args,path){
  await file.setFiles(path);await page.getByRole("button",{name:"Tree (9)",exact:true}).waitFor();
  return args.paths?args.paths():service(args);
 }
+
+export async function contactTrial({page,click,choose,fill,download,shot,checks},out){
+ await click("Project");
+ const [file]=await Promise.all([page.waitForEvent("filechooser"),click("Open project or UXML")]);
+ await file.setFiles(out+"/P-1366-1-with-inputs.g3d.json");
+ await page.getByRole("button",{name:"Tree (9)",exact:true}).waitFor();
+ await click("Analysis");await choose("Study type","assembly");
+ await fill("Load & mass reference","Pressure and strain · independent reaction check");
+ await choose("Assembly grade","SA_106_B");await fill("Table temperature · °C",200);
+ await choose("Assembly study","service");await choose("Pressure transfer","cut");await page.getByLabel("External N-7").check();
+ await fill("Gauges · MPa","0,1,2");await fill("Temperature rises · K","0,110");
+ await choose("Service boundaries","both");await choose("Load path","combined");
+ for(const mu of [0,.2]){
+   await fill("Rest friction μ",mu);
+   await page.getByRole("checkbox",{name:/I reviewed the service/}).check();
+   await shot("path-"+mu);await click("Run service combinations");
+   await page.getByRole("button",{name:"Export service matrix"}).waitFor({timeout:120000});
+   const m=JSON.parse(await download("Export service matrix","contact-"+mu+".json"));
+   assert.equal(m.rows.length,12);
+   const ok=m.rows.filter(r=>r.service);
+   checks.push({mu,solved:ok.length,issues:[...new Set(m.rows.map(r=>r.issue).filter(Boolean))]});
+   await choose("Service case","11");await shot("contact-"+mu);
+   if(mu===0)await click("Service inputs");
+ }
+ assert.equal(checks.filter(q=>q.solved===12).length,2,JSON.stringify(checks));
+}

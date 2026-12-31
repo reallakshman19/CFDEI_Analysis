@@ -78,6 +78,11 @@ export function serviceCase(data:Assembly,r:Result){
    return {...x,start,end,forceRelative,momentRelative};
  });
  const fields={caseId:"SERVICE",nodeDofs,supportReactions,memberEndForces,rigidBodyPortLoads};
+ return finishService(data,fields,false);
+}
+export function finishService(data:Assembly,fields:Omit<Case,"equilibrium">,direct:boolean){
+ const {deck,thrust}=data,{memberEndForces}=fields;
+ if(!thrust)throw Error("Missing pressure basis.");
  const check=balance(deck,data.members,fields);
  if(!(check.forcePct<=1&&check.momentPct<=1))throw Error("Combined equilibrium outside 1%.");
  const response:Case={...fields,equilibrium:{forceN:check.residualN,momentNm:check.residualNm,
@@ -89,8 +94,8 @@ export function serviceCase(data:Assembly,r:Result){
    return [{id:e.id,axialStartMPa:-f[0]/A/1e6,axialEndMPa:f[6]/A/1e6,
      idealClosedMPa:thrust.pressurePa*Math.PI*bore*bore/4/A/1e6}];
  });
- return {response,check,sections,formula:"W + T + P = OPE + pressure-only OCC − SUS",
-   scope:"Derived frictionless static response. Linear member strains and explicit face thrust. No Poisson correction, pressure stiffening, blind mass or code utilization."};
+ return {response,check,sections,formula:direct?"W → W + T + P · simultaneous native contact path":"W + T + P = OPE + pressure-only OCC − SUS",
+   scope:direct?"Equivalent axial forces with initial-strain recovery. Free bend expansion shifts only unrestrained subtrees. No pressure stiffening, Poisson strain or code utilization.":"Derived frictionless static response. Linear member strains and explicit face thrust. No Poisson correction, pressure stiffening, blind mass or code utilization."};
 }
 
 export function combinations(v:Record<string,string>){

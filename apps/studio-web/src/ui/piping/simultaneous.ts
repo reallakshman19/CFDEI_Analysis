@@ -1,0 +1,89 @@
+import {unit3,plus,minus,times,type PipeStressCaseResult as Case,type NonlinearPipeStressResult as Native,
+ type Vec3} from "@g3d/core-contracts";
+import {addPoint} from "./thrust";
+import type {assembly} from "./assembly";
+import {finishService,restraintLaw} from "./serviceCases";
+type Input=ReturnType<typeof assembly>;
+type Deck=Input["deck"];
+
+// A curved tube with two restrained paths needs thermal end moments. The point-force
+// port cannot carry them. A completely free side can instead move by the stress-free
+// chord increment, with no rotation change and no work at any restraint.
+function freeSide(deck:Deck,skip:number){
+ const e=deck.elements[skip],graph=deck.nodesM.map(()=>[] as number[]);
+ const link=(a:number,b:number)=>{graph[a].push(b);graph[b].push(a);};
+ deck.elements.forEach((m,i)=>{if(i!==skip)link(m.startNode,m.endNode);});
+ deck.rigidBodies?.forEach(m=>link(m.startNode,m.endNode));
+ for(const [node,other] of [[e.endNode,e.startNode],[e.startNode,e.endNode]]){
+   const component=new Set([node]);
+   for(const i of component)graph[i].forEach(j=>component.add(j));
+   if(component.has(other)||deck.supports.some(s=>component.has(s.nodeIndex)))continue;
+   return {nodes:[...component],chord:minus(deck.nodesM[node],deck.nodesM[other])};
+ }
+ throw Error("Bend "+e.id+" needs a thermal moment on a constrained path. Simultaneous forces alone are insufficient.");
+}
+
+export function simultaneous(data:Input){
+ const {deck,thrust}=data;
+ if(!thrust||deck.elements.some(e=>e.pressurePa!==0)||!deck.thermalAlphaPerK)throw Error("Review service inputs.");
+ const combined:Deck={...deck,occasionalForces:[],elements:deck.elements.map(e=>({...e,deltaTempC:0}))};
+ for(const f of thrust.faces)if(!f.external)addPoint(combined,f.nodeIndex,f.forceN);
+ const shifts=deck.nodesM.map(():Vec3=>[0,0,0]);
+ const axial=deck.elements.map((e,i)=>{
+   const strain=deck.thermalAlphaPerK!*e.deltaTempC;
+   if(!strain)return 0;
+   if(e.physicalArc){
+     const {nodes,chord}=freeSide(deck,i);
+     nodes.forEach(j=>shifts[j]=plus(shifts[j],times(chord,strain)));
+     return 0;
+   }
+   if(e.fittingKind!=="straight")throw Error("Review thermal strain basis for "+e.id);
+   const axis=unit3(minus(deck.nodesM[e.endNode],deck.nodesM[e.startNode]));
+   const force=deck.youngsModulusPa*data.members[i].areaM2*strain;
+   addPoint(combined,e.startNode,times(axis,-force));
+   addPoint(combined,e.endNode,times(axis,force));
+   return force;
+ });
+ return {combined,axial,shifts};
+}
+
+export function recoverSimultaneous(data:Input,result:Native,loads:ReturnType<typeof simultaneous>){
+ const {deck}=data,c=result.caseResults?.find(v=>v.caseId==="OCC");
+ if(!result.susConverged||!result.occConverged||!c)throw Error("Simultaneous load path did not converge.");
+ if(c.nodeDofs.length!==deck.nodesM.length||c.supportReactions.length!==deck.supports.length||
+    c.memberEndForces.length!==deck.elements.length||(c.rigidBodyPortLoads?.length??0)!==(deck.rigidBodies?.length??0))
+   throw Error("Missing simultaneous response.");
+ const nodeDofs=c.nodeDofs.map((r,i)=>{
+   if(r.length!==6||!r.every(Number.isFinite))throw Error("Missing motion.");
+   return r.map((u,k)=>k<3?u+loads.shifts[i][k]:u);
+ });
+ const memberEndForces=c.memberEndForces.map((m,i)=>{
+   if(m.elementId!==deck.elements[i].id||m.localEndForces.length!==12||!m.localEndForces.every(Number.isFinite))
+     throw Error("Member order or force mismatch.");
+   const localEndForces=m.localEndForces.slice();
+   // Remove the initial-strain equivalent pair from the native resisting forces.
+   localEndForces[0]+=loads.axial[i];localEndForces[6]-=loads.axial[i];
+   return {...m,localEndForces};
+ });
+ const supportReactions=c.supportReactions.map((r,i)=>{
+   const s=deck.supports[i],dofs=nodeDofs[s.nodeIndex],f=r.forceN;
+   if(r.nodeIndex!==s.nodeIndex||r.supportIndex!==i||!f.every(Number.isFinite)||!r.momentNm.every(Number.isFinite))
+     throw Error("Support order or wrench mismatch.");
+   if(s.kind==="rest_y"&&s.frictionMu>0){
+     const normal=Math.max(0,-dofs[1]-s.gapM)*s.stiffnessNm!;
+     const tangent=Math.hypot(f[0],f[2]),limit=s.frictionMu*normal;
+     const tol=1e-4+1e-6*normal;
+     if(Math.abs(normal-f[1])>tol||tangent>limit+tol||Math.hypot(...r.momentNm)>tol||
+        (r.status==="SLIDING"&&Math.abs(tangent-limit)>tol))throw Error("Friction cone or clearance mismatch.");
+     return {...r,law:{normal,tangent,limit},sourceId:deck.reviewedSource!.supportRecordIds[i]};
+   }
+   return {...r,law:restraintLaw(s,dofs,f,r.momentNm),sourceId:deck.reviewedSource!.supportRecordIds[i]};
+ });
+ for(const [i,w] of (c.rigidBodyPortLoads??[]).entries()){
+   const b=deck.rigidBodies![i];
+   if(w.bodyId!==b.id||b.startNode!==w.startNode||b.endNode!==w.endNode||
+      !(w.forceRelative<=1e-5&&w.momentRelative<=1e-5))throw Error("Rigid port equilibrium mismatch.");
+ }
+ const fields:Case={...c,caseId:"SERVICE",nodeDofs,memberEndForces,supportReactions};
+ return finishService(data,fields,true);
+}

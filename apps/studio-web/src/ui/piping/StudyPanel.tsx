@@ -5,6 +5,7 @@ import {triggerTextDownload} from "../eiReportExporter";
 import {cancelStudy,methods,params,runLevel,settings,type Level,type Method,type Param} from "./meshStudies";
 import {comparisons,memberSections} from "./convergence";
 import {levels} from "./studyProjection";
+import {toeDistance} from "./toeDistance";
 import {LevelResult,measure} from "./LevelResult";
 
 import {AssemblyPanel} from "./AssemblyPanel";
@@ -35,6 +36,7 @@ function MeshStudy({state,method,layout,engines,viewport,pick,selected,show,resu
  const targeted=["tee","branch","acoustic"].includes(method);
  const [id,target]=useState(targeted?(targets.find(t=>t.node===selected)??(targets.length===1?targets[0]:null))?.node??"":"");
  const [grid,refine]=useState<string>(methods[method].levels);
+ const [spacing,setSpacing]=useState<"graded"|"relocated"|"legacy">("legacy");
  const [fields,edit]=useState(()=>{
    const input=Object.fromEntries(params[method].map(k=>[k,String(settings[k][1])]));
    if(method==="beam"&&state.pipeStressSpec){
@@ -61,7 +63,7 @@ function MeshStudy({state,method,layout,engines,viewport,pick,selected,show,resu
      const completed:Level[]=[];
      for(const n of levels(grid)){
        notify("Solving level "+n+" …");
-       const l=await runLevel(method,state,layout,engines,id,n,values,controller.signal);
+       const l=await runLevel(method,state,layout,engines,id,n,values,controller.signal,spacing==="legacy"?undefined:spacing);
        if(controller.signal.aborted)return;
        completed.push(l);list([...completed]);choose(completed.length-1);
      }
@@ -71,7 +73,11 @@ function MeshStudy({state,method,layout,engines,viewport,pick,selected,show,resu
  };
  const revision=state.pipingRevision??0;
  const save=()=>{
-   const report={comparisons:comparisons(rows),sections:memberSections(rows[0]),status:"Study only · verify model scope and convergence",network:state.pipingNetwork?.id,revision,method,target:id,scope:methods[method].scope,inputs:values,
+   const distanceChecks=rows.map(r=>{
+     if(r.kind!=="tee")return;
+     try{return {grid:r.n,paths:toeDistance(r)};}catch(e){return {grid:r.n,issue:String(e)};}
+   });
+   const report={...method==="tee"?{distanceChecks}:{},comparisons:comparisons(rows),sections:memberSections(rows[0]),status:"Study only · verify model scope and convergence",network:state.pipingNetwork?.id,revision,method,target:id,scope:methods[method].scope,inputs:values,
      backend:method==="channel"?rows[0]?.kind==="channel"&&rows[0].result[0].backend:"WASM",levels:rows};
    triggerTextDownload(method+"-r"+revision+".json",JSON.stringify(report,(_,v)=>ArrayBuffer.isView(v)?Array.from(v as unknown as number[]):v),"application/json");
  };
@@ -83,6 +89,14 @@ function MeshStudy({state,method,layout,engines,viewport,pick,selected,show,resu
        <option value="">Select dimensioned {method==="tee"?"tee":"elbow"}</option>
        {targets.map(t=><option value={t.node} key={t.node}>{state.pipingNetwork?.nodes.find(n=>n.id===t.node)?.label} · {t.node}</option>)}
      </select></label>}
+     {method==="tee"&&<>
+       <label>Weld mesh<select aria-label="Weld mesh" value={spacing} onChange={e=>{reset();setSpacing(e.target.value as typeof spacing);}}>
+         <option value="legacy">Original rings · spacing unverified</option>
+         <option value="relocated">Move first two rings only</option>
+         <option value="graded">0.4t and 1.0t · graded spacing</option>
+       </select></label>
+       <p>{spacing==="legacy"?"Original rings can miss the specified distances. Choose graded spacing for physical samples.":"Cylindrical distances from the shared seam. Compare each side over three refinements."}</p>
+     </>}
      {method==="tee"&&<button onClick={()=>{reset();refine("40,48,56");}}>Fine shell · 40 / 48 / 56</button>}
      {method==="beam"&&<button onClick={()=>{reset();refine("2,4,8");}}>Fine beam · 2 / 4 / 8</button>}
      <label>Mesh levels<input aria-label="Mesh levels" value={grid} onChange={e=>{reset();refine(e.target.value);}}/></label>
@@ -103,7 +117,7 @@ function MeshStudy({state,method,layout,engines,viewport,pick,selected,show,resu
        {comparisons(rows).map(r=><p key={r.grid+r.quantity} style={r.review?{color:"#ffbc6b"}:{}}>
          {r.review?"Review · ":""}{r.grid} · {r.quantity} · {r.value?.toPrecision(6)??"unavailable"} vs {r.reference?.toPrecision(6)??"unavailable"} · {r.errorPct===null?"unavailable":r.errorPct.toFixed(3)+"%"}
        </p>)}
-       {method==="tee"&&<p>Hoop checks the mean section only. Paths compare exact shared angles and show all changes above 2% or the largest change. Hotspot changes are mesh differences, with no independent local stress reference.</p>}
+       {method==="tee"&&<p>Hoop checks the mean section only. Paths compare exact shared angles and show all changes above 2% or the largest change. Mesh differences alone do not verify local stresses. Import independent paths below.</p>}
      </details>}
      <LevelResult key={rows[index].n} level={rows[index]} viewport={viewport} revision={revision} selected={selected} pick={pick}/>
    </>}

@@ -4,7 +4,8 @@ import {triggerTextDownload} from "../eiReportExporter";
 
 
 type Sample={angle:number;side:"header"|"branch";s04:number;s10:number;mpa:number};
-type Reference={basis?:"mesh-edges";deck:Tee["deck"];method:string;digest:string;rows:Sample[]};
+type Signed={point:number;element:number;facetAxes:number[][];membraneMPa:number[];outerBendingMPa:number[]};
+type Reference={signed?:Signed[];basis?:"mesh-edges";deck:Tee["deck"];method:string;digest:string;rows:Sample[]};
 export const normalized=(value:unknown)=>JSON.stringify(value,(_,o)=>o&&typeof o==="object"&&!Array.isArray(o)?
  Object.fromEntries(Object.keys(o).sort().map(k=>[k,o[k]])):o);
 
@@ -13,6 +14,14 @@ export function compareTee(l:Tee,file:Reference){
    throw Error("Check source, shell geometry, material and pressure.");
  if(file.basis!==undefined&&file.basis!=="mesh-edges")throw Error("Unknown sampling basis.");
  const distances=toeDistance(l);
+ if(file.signed){
+   const vector=(v:number[])=>Array.isArray(v)&&v.length===3&&v.every(Number.isFinite);
+   if(file.signed.length!==16||new Set(file.signed.map(s=>s.point)).size!==16||
+      file.signed.some(s=>!Number.isInteger(s.element)||s.element<0||s.element>=l.result.quadCount||
+      !Array.from(l.result.quadConnU32.slice(4*s.element,4*s.element+4)).includes(s.point)||
+      !vector(s.membraneMPa)||!vector(s.outerBendingMPa)||s.facetAxes.length!==3||!s.facetAxes.every(vector)))
+     throw Error("Reference facet or signed stress is missing.");
+ }
  const seen=new Set<string>();
  if(file.rows.length!==16)throw Error("Supply eight angles per side.");
  return file.rows.map(({side,angle,s04,s10,mpa})=>{
@@ -34,6 +43,7 @@ export function TeeReference({level}:{level:Tee}){
  const [report,set]=useState<{file:Reference;rows:ReturnType<typeof compareTee>;level:Tee}>(),[issue,say]=useState("");
  let paths:ReturnType<typeof toeDistance>=[],warning="";
  try{paths=toeDistance(level);}catch(e){warning=String(e);}
+ const deviation=100*Math.max(...paths.flatMap(p=>[Math.abs(p.ring04/.4-1),Math.abs(p.ring10-1)]));
  const ticket=useRef(0);
  const read=async(f:File)=>{
    const id=++ticket.current;set(undefined);say("");
@@ -44,7 +54,11 @@ export function TeeReference({level}:{level:Tee}){
  };
  const rows=report?.level===level?report.rows:undefined;
  return <>
-   <p className="mf-alert">Raw hotspot values use mesh rings. Their distances can differ from 0.4t and 1.0t. Review spacing before using stresses.</p>
+   {paths.length>0&&<p className={deviation>1?"mf-alert":"mf-note"}>
+     {level.deck.stationLayout??"Original"} · maximum station error {deviation.toPrecision(4)}% over {paths.length*2} positions.
+     {deviation>1&&" Review mesh spacing before using stresses."}
+     {level.deck.stationLayout==="graded"&&" Header diagonals are sensitive to drilling stiffness. Compare independent results before use."}
+   </p>}
    {warning?<p>{warning}</p>:<details>
      <summary>Measured weld paths · {paths.length} samples</summary>
      <p>Ring positions in wall thicknesses. MPa interpolated along facet edges at 0.4t and 1.0t. Coarse intervals and the shared toe node can bias interpolation. No fatigue qualification.</p>
@@ -64,6 +78,13 @@ export function TeeReference({level}:{level:Tee}){
    {rows&&report&&<>
     <p>{report.file.basis?"Interpolated":"Raw rings"} · {report.file.method} · {rows.filter(r=>Math.abs(r.errorPct)<=5).length}/16 within 5% · hotspot MPa</p>
     <button onClick={()=>triggerTextDownload("paths.json",JSON.stringify({reference:report.file,rows}),"application/json")}>Export path comparison</button>
+    {report.file.signed&&<details>
+      <summary>Signed reference components · MPa</summary>
+      <p>Local xx / yy / xy, per reference facet. Plus-face bending adds to membrane. The solver returns equivalent stress only.</p>
+      {report.file.signed.map(s=><p key={s.point}>Element {s.element} · node {s.point} (zero-based)<br/>
+        Membrane {s.membraneMPa.map(x=>x.toFixed(2)).join(" / ")}<br/>
+        Bending {s.outerBendingMPa.map(x=>x.toFixed(2)).join(" / ")}</p>)}
+    </details>}
     <table><thead><tr><th>Path</th><th>UI</th><th>Ref</th><th>Δ %</th></tr></thead>
     <tbody>{rows.map(r=><tr key={r.side+r.angle}><td>{r.side[0].toUpperCase()} {r.angle}°</td>
       <td>{r.ui.toFixed(2)}</td><td>{r.mpa.toFixed(2)}</td><td>{r.errorPct.toFixed(2)}{Math.abs(r.errorPct)>5?" ⚠":""}</td></tr>)}</tbody></table>

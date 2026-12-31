@@ -1,0 +1,50 @@
+import {readFileSync} from "node:fs";
+import {beforeAll,expect,it} from "vitest";
+import * as wasm from "../../../packages/solver-fea/src/wasm-pkg-seq/fea_kernel_rs.js";
+import {stationSolve} from "../../../packages/solver-fea/src/teeStations";
+import type {TeeSubmodelStaticRequest} from "@g3d/core-contracts";
+
+beforeAll(async()=>{
+ const url=new URL("../../../packages/solver-fea/src/wasm-pkg-seq/fea_kernel_rs_bg.wasm",import.meta.url);
+ await wasm.default({module_or_path:readFileSync(url)});
+});
+function run(change:Partial<TeeSubmodelStaticRequest>={}){
+ const mesh=wasm.generate_tee_shell_mesh_wasm({
+   header_od_mm:273.1,header_wall_mm:9.27,header_length_m:1,
+   branch_od_mm:114.3,branch_wall_mm:6.02,branch_length_m:.5,
+   n_circ:24,n_rings:6,n_back:8,n_end:4,n_branch:6,pad_thickness_mm:0
+ });
+ const deck:TeeSubmodelStaticRequest={mesh:{headerOdMm:273.1,headerWallMm:9.27,headerLengthM:1,
+   branchOdMm:114.3,branchWallMm:6.02,branchLengthM:.5,nCirc:24,nRings:6,nBack:8,nEnd:4,nBranch:6},
+   stationLayout:"graded",youngsModulusPa:192.4e9,poissonsRatio:.3,densityKgM3:7850,
+   internalPressurePa:1e6,branchMomentNm:[0,0,0],...change};
+ const initial=mesh.node_coords.slice();
+ const result=stationSolve(mesh,deck,wasm.run_shell_static_wasm);
+ return {mesh,result,initial};
+}
+for(const stationLayout of ["relocated","graded"] as const)it(stationLayout+" keeps seam, cap and physical stations",()=>{
+ const {mesh:m,result,initial}=run({stationLayout});
+ const pos=(i:number)=>m.node_coords.slice(i*3,i*3+3);
+ for(const i of [...m.weld_toe_ring,...m.branch_top_ring])expect(pos(i)).toEqual(initial.slice(i*3,i*3+3));
+ for(let j=0;j<24;j++){
+   const [x,y,z]=pos(m.weld_toe_ring[j]);
+   for(const [ring,offset] of [["04t",.4],["10t",1]] as const){
+     const [a,b,c]=pos(m["header_"+ring+"_ring"][j]);
+     const arc=.131915*Math.atan2(y*c-z*b,y*b+z*c);
+     expect(Math.hypot(a-x,arc)).toBeCloseTo(.00927*offset,9);
+     const [u,v,w]=pos(m["branch_"+ring+"_ring"][j]);
+     expect(Math.hypot(u-x,w-z)).toBeCloseTo(0,9);
+     expect(v-y).toBeCloseTo(.00602*offset,9);
+   }
+ }
+ expect(result.barlowHoopMpa).toBeCloseTo(131.915/9.27,8);
+});
+it("preserves linear pressure scaling and reverses motion under moment reversal",()=>{
+ const a=run().result,b=run({internalPressurePa:2e6}).result;
+ expect(b.maxBranchHotspotMpa).toBeCloseTo(2*a.maxBranchHotspotMpa,4);
+ const moment=(m:number)=>run({internalPressurePa:0,branchMomentNm:[m,0,0]}).result;
+ const c=moment(100),d=moment(-100);
+ expect(c.maxDispMm).toBeGreaterThan(0);
+ expect(c.nodalDispF32.every((u,i)=>Math.abs(u+d.nodalDispF32[i])<1e-10)).toBe(true);
+ expect(moment(0).maxDispMm).toBe(0);
+});

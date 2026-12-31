@@ -45,6 +45,7 @@ export interface TeeWeldHotspotAngle {
 }
 
 export interface TeeSubmodelStaticRequest {
+  stationLayout?: "relocated" | "graded";
   mesh: TeeSubmodelMeshSpec;
   youngsModulusPa: number;
   poissonsRatio: number;

@@ -65,7 +65,7 @@ export interface ViewportCanvasHandle {
   setPickFilter: (mode: PickFilterMode) => void;
   setPipingToolMode: (mode: PipingToolMode) => void;
   upsertImportedMesh: (nodeId: string, mesh: MeshBufferPayload) => void;
-  centerlines:(enabled:boolean)=>void;
+  centerlines:(enabled:boolean,ratio?:number)=>void;
   studyArrow:(pos:Vec3|null,dir:Vec3,moment:boolean)=>void;
   pipeAt:(x:number,y:number)=>PipingPickHit|null;
   setPipingNetwork: (spec: PipingNetworkSpec | null, report: PipingScreeningReport | null, selectedId?: string | null) => void;
@@ -343,7 +343,7 @@ export const ViewportCanvas = forwardRef<ViewportCanvasHandle, ViewportCanvasPro
         setPickFilter(mode) { setPickFilterState(mode); engineRef.current?.setPickFilter(mode); },
         setPipingToolMode(mode) { setPipingToolModeState(mode); engineRef.current?.setPipingToolMode(mode); },
         upsertImportedMesh(nodeId, mesh) { engineRef.current?.upsertMesh(nodeId, mesh, { transform: IDENTITY_TRANSFORM, visible: true }); },
-        centerlines(enabled){engineRef.current?.centerlines(enabled);},
+        centerlines(enabled,ratio){engineRef.current?.centerlines(enabled,ratio);},
         studyArrow(pos,d,m){engineRef.current?.studyArrow(pos,d,m);},
         pipeAt(x,y){return engineRef.current?.pipeAt(x,y)??null;},
         setPipingNetwork(spec, report, selectedId = null) { engineRef.current?.setPipingNetwork(spec, report, selectedId); },
