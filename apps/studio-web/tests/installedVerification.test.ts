@@ -14,7 +14,7 @@ describe("installed phase monitoring",()=>{
      it(tag,()=>{
        const bound=bindFlow({network:tag,origin:[0,0,0],axis:[1,0,0],inlet:"start",outlet:"end",walls:["run"],
          lengthM,zones:[{id:"run",lengthM,d1,d2:d1}]},kind,
-         {...settingsFor(kind),regime:"bubbly",axial:String(axial),section:"8",radial:"2",duration:insert?".02":"1"},1);
+         {...settingsFor(kind),regime:"bubbly",axial:String(axial),section:"8",radial:"2",step:insert?".00001":".002",duration:insert?".02":"1"},1);
        const bundle=monitored(bound.spec);
        const ctl=bundle.files.find(f=>f.path==="system/controlDict")!.content;
        for(const p of insert?["inlet","outlet"]:["inletWater","inletAir","outlet"]){

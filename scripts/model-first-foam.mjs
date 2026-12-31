@@ -66,3 +66,39 @@ export async function foamTrial({page,click,choose,fill,summary,shot,download,sa
    const saved=await save(kind);assert.equal(saved.pipingNetwork.installedFlowInputs.kind,kind);
  }
 }
+
+// Reopen both authored hosts from H and bind every series to its installed mesh.
+export async function phaseTrial({page,click,choose,fill,download,shot,summary,checks},out){
+ for(const kind of ["insert","stratified"]){
+   const insert=kind==="insert";
+   await click("Project");
+   const [chooser]=await Promise.all([page.waitForEvent("filechooser"),click("Open project or UXML")]);
+   await chooser.setFiles(out+"/H-1366-1-"+kind+".g3d.json");
+   await page.getByRole("button",{name:"Tree (2)",exact:true}).waitFor();
+   await click("Analysis");await choose("Study type","flow");await summary("3D flow · OpenFOAM");
+   await choose("3D flow case",kind);
+   for(const n of insert?[64,72,80]:[80,96,120]){
+     const tag=kind+"-"+n;
+     const file=process.env.PHASE_DIR+"/"+tag+"/phase-series.json";
+     const data=JSON.parse(await readFile(file,"utf8"));
+     const opts=insert?data.spec.cavitationVenturi:data.spec.stratifiedSlugControl;
+     for(const [key,value] of Object.entries({axial:n,section:8,radial:2,duration:insert?.02:1,step:opts.maxDtS}))
+       await fill("CFD "+key,value);
+     await summary("Phase mass and boundary pressure");
+     const input=page.getByLabel("Boundary series JSON");
+     if(n===64){
+       const lost=structuredClone(data);lost.rows.splice(5,1);
+       await input.setInputFiles({name:"lost.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify(lost))});
+       await page.getByText(/Check time order or skipped steps/).waitFor();
+     }
+     await input.setInputFiles(file);
+     const result=JSON.parse(await download("Export mass and pressures",tag+"-audit.json"));
+     assert.equal(result.data.rows.length,data.rows.length);
+     checks.push({tag,mass:result.result.massPct,inlet:result.result.inletPct,review:result.result.review});
+     await shot(tag+"-mass");
+     await fill("CFD axial",n+1);
+     assert.equal(await page.getByRole("button",{name:"Export mass and pressures"}).count(),0);
+   }
+   if(process.env.INSERT_ONLY)return;
+ }
+}

@@ -23,10 +23,17 @@ inventory=series('inventory')
 inlets=['inletWater','inletAir'] if spec.get('stratifiedSlugControl') else ['inlet']
 fields={k+'_'+p:series(k+'_'+p) for p in inlets+['outlet'] for k in ('water','flow','pressure')}
 if not inventory or any(times.keys()!=inventory.keys() for times in fields.values()):raise ValueError('Missing or asynchronous fields')
+# Adjustable output times can move a step above the requested maximum.
+# Compare to the full solver clock instead of inferring gaps from the nominal limit.
+log=load("log.solve").decode().splitlines()
+times=[float(line.split()[2]) for line in log if line.startswith("Time = ")]
+steps=[float(line.split()[2]) for line in log if line.startswith("deltaT = ")]
+if "End" not in log or times!=list(inventory) or len(times)!=len(steps):
+ raise ValueError("Incomplete solve or missing solver time")
 rows=[]
-for t,v in inventory.items():
+for dt,(t,v) in zip(steps,inventory.items()):
  def inward(k):return -sum(fields[k+'_'+p][t] for p in inlets)
- rows.append(dict(timeS=t,waterM3=v,inM3s=inward('flow'),outM3s=fields['flow_outlet'][t],
+ rows.append(dict(timeS=t,deltaS=dt,waterM3=v,inM3s=inward('flow'),outM3s=fields['flow_outlet'][t],
     waterInM3s=inward('water'),waterOutM3s=fields['water_outlet'][t],
     inPa=fields['pressure_'+inlets[0]][t],outPa=fields['pressure_outlet'][t]))
 data=dict(spec=spec,source=spec['caseName'],digest=digest.hexdigest(),meshDigest=mesh,rows=rows)

@@ -17,13 +17,15 @@ export function PhaseAudit({binding}:{binding:()=>ReturnType<typeof bindFlow>}){
  const r=report?.result;
  return <details>
    <summary>Phase mass and boundary pressure</summary>
-   <p>Run the exported case and use scripts/read-installed-flow.py in its directory. Supply every step including liquid inventory. Check source digests separately.</p>
+   <p>Run the exported case and use scripts/read-installed-flow.py in its directory with log.solve. Supply every step including liquid inventory. Check source digests separately.</p>
    <label>Boundary series JSON<input type="file" accept=".json" onChange={e=>{
      const f=e.target.files?.[0];if(f)void read(f);e.target.value="";
    }}/></label>
    <p role="status">{msg}</p>
    {r&&report&&<>
      <strong>{r.review?"Review deviations":"Within 1% on reported boundary estimates"}</strong>
+     <p>Peak step {r.peakStepS.toPrecision(6)} s · requested {r.requestedStepS} s
+       {r.peakStepS>r.requestedStepS*(1+1e-9)&&" · ⚠ solver exceeded requested interval"}</p>
      <p>Total residual {r.massPct.toFixed(4)}% · inlet vs circle {r.inletPct.toFixed(4)}% · water {r.liquidPct.toFixed(4)}% {r.gasPct!=null&&" · gas "+r.gasPct.toFixed(4)+"%"}</p>
      <p>Net after storage · water {r.water.netKg.toPrecision(5)} kg · light phase {r.light.netKg.toPrecision(5)} kg</p>
      <p>{report.data.rows.length} samples · {r.basis} · {r.method}</p>

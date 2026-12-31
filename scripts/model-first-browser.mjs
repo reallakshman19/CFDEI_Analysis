@@ -1,5 +1,5 @@
 import {service,reopenService} from "./model-first-service.mjs";
-import {foamTrial} from "./model-first-foam.mjs";
+import {foamTrial,phaseTrial} from "./model-first-foam.mjs";
 import {pressureStudy,finer} from "./model-first-pressure.mjs";
 import {flowTrial} from "./model-first-flow.mjs";
 import {solveAssembly,refine,guideSweep} from "./model-first-assembly.mjs";
@@ -316,7 +316,7 @@ async function trial(type,width,rep){
  }
  try{
   await session();
-  await ({K:()=>reopenService({page,click,paths:()=>finer("tee",{page,click,choose,fill,download,shot,checks})},out+"/P-1366-1-with-inputs.g3d.json"),J:()=>reopenService({page,click,choose,fill,download,shot,save,checks,summary,selectNode},out+"/P-1366-1-with-inputs.g3d.json"),H:()=>foamTrial({page,click,choose,fill,summary,shot,download,save,checks,span},out,id),G:()=>guideSweep({page,click,choose,fill,download,shot,checks},out+"/P-1366-1-with-inputs.g3d.json"),Q:()=>flowTrial({page,click,choose,fill,summary,shot,download,save,checks,span,selectNode}),A:beam,C:connections,B:branch,P:branch,W:interchange,F:historical,D:delayed,T:classAndPorts}[type])();
+  await ({I:()=>phaseTrial({page,click,choose,fill,download,shot,summary,checks},out),K:()=>reopenService({page,click,paths:()=>finer("tee",{page,click,choose,fill,download,shot,checks})},out+"/P-1366-1-with-inputs.g3d.json"),J:()=>reopenService({page,click,choose,fill,download,shot,save,checks,summary,selectNode},out+"/P-1366-1-with-inputs.g3d.json"),H:()=>foamTrial({page,click,choose,fill,summary,shot,download,save,checks,span},out,id),G:()=>guideSweep({page,click,choose,fill,download,shot,checks},out+"/P-1366-1-with-inputs.g3d.json"),Q:()=>flowTrial({page,click,choose,fill,summary,shot,download,save,checks,span,selectNode}),A:beam,C:connections,B:branch,P:branch,W:interchange,F:historical,D:delayed,T:classAndPorts}[type])();
   assert.deepEqual(errors,[]);console.log("PASS",id,JSON.stringify(checks).slice(0,330));
  }catch(e){
   console.log(e.stack?.slice(-850));errors.push(String(e).slice(0,700));await shot("error");console.log("FAIL",id,errors);process.exitCode=1;
