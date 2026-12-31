@@ -7,6 +7,8 @@ export interface PipeSourceOperatingEvidence {
   corrosionAllowanceMm?:number; fluidDensityKgM3?:number; metalDensityKgM3?:number;
   insulationThicknessMm?:number; insulationDensityKgM3?:number; insulationMassKgM?:number;
   bendRadiusMm?:number; geometryStatus?:string;
+  componentDryMassKg?:number; dryMassBasis?:"EXPLICIT_KG"|"DECLARED_WEIGHT_UNIT"; dryMassConflict?:boolean;
+  pressureBasis?:"ABSOLUTE_DECLARED"|"GAUGE_DECLARED"|"REFERENCE_UNSPECIFIED";
 }
 /** Preserved, non-interpreted UXML engineering records; distinct from mutable display graph. */
 export interface PipingStructuralSource {

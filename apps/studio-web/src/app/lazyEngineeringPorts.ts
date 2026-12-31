@@ -56,7 +56,7 @@ export function loadEngineeringPortsOnDemand(): Promise<EngineeringPortBundle> {
       contactPort: new fea.ContactMpcClient(),
       acousticNetPort: new fea.AcousticNetworkClient(),
       surgeNetPort: new fea.SurgeNetworkClient(),
-      pipeStressPort: new fea.PipeStressClient(),
+      pipeStressPort: new fea.CoherentPipeStressClient(),
     }));
   }
   return cachedPromise;

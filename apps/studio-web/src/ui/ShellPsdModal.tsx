@@ -1,3 +1,6 @@
+import {DirectCylinderHarmonicPanel} from "./DirectCylinderHarmonicPanel";
+import type {ShellSubmodelRenderData} from "@g3d/viewport-gpu";
+import { UniformCylinderPsdPanel } from "./UniformCylinderPsdPanel";
 import type {
   AivJunctionPsdInput,
   Bs7608WeldClass,
@@ -11,10 +14,11 @@ export interface ShellPsdModalProps {
   open: boolean;
   shellPsdEngine?: ShellPsdPort;
   onClose: () => void;
+  onDisplayDirectShell?:(data:ShellSubmodelRenderData|null,fit?:boolean)=>void;
 }
 
-export function ShellPsdModal({ open, shellPsdEngine, onClose }: ShellPsdModalProps) {
-  const [tab, setTab] = useState<"psd" | "modes" | "hotspot">("psd");
+export function ShellPsdModal({ open, shellPsdEngine, onClose, onDisplayDirectShell }: ShellPsdModalProps) {
+  const [tab, setTab] = useState<"psd" | "modes" | "hotspot" | "direct">("psd");
 
   const [aivIn, setAivIn] = useState<AivJunctionPsdInput>({
     outerDiameterMm: 508.0, // 20" Sch 20 flare header (D/t ~ 53)
@@ -54,7 +58,7 @@ export function ShellPsdModal({ open, shellPsdEngine, onClose }: ShellPsdModalPr
       <div className="flex max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden rounded-lg border border-slate-700 bg-slate-900 shadow-2xl">
         <div className="flex items-center justify-between border-b border-slate-800 px-4 py-2.5 text-xs">
           <div className="flex items-center gap-3">
-            <span className="font-semibold text-white">M4: AIV Thin-Shell MITC4 &amp; Modal PSD Fatigue</span>
+            <span className="font-semibold text-white">M4: Reduced-order AIV screening &amp; PSD controls</span>
             <div className="flex rounded border border-slate-700 bg-slate-950 p-0.5 text-[11px]">
               <button type="button" onClick={() => setTab("psd")} className={`rounded px-2.5 py-0.5 ${tab === "psd" ? "bg-rose-600 text-white" : "text-slate-400"}`}>
                 Modal PSD &amp; Dirlik
@@ -65,13 +69,16 @@ export function ShellPsdModal({ open, shellPsdEngine, onClose }: ShellPsdModalPr
               <button type="button" onClick={() => setTab("hotspot")} className={`rounded px-2.5 py-0.5 ${tab === "hotspot" ? "bg-amber-600 text-white" : "text-slate-400"}`}>
                 Weld Hot-Spot (IIW)
               </button>
+              <button type="button" onClick={()=>setTab("direct")} className="rounded px-2.5 py-0.5">Direct 3D harmonic</button>
             </div>
           </div>
           <button type="button" onClick={onClose} className="rounded bg-slate-800 px-2.5 py-1 text-slate-300 hover:bg-slate-700">Close</button>
         </div>
 
         <div className="grid grid-cols-1 gap-4 overflow-y-auto p-4 text-xs md:grid-cols-12">
-          {tab !== "hotspot" ? (
+          {tab === "direct" && <DirectCylinderHarmonicPanel engine={shellPsdEngine} onDisplay={onDisplayDirectShell} onClose={onClose}/>}
+          {tab === "psd" && <UniformCylinderPsdPanel engine={shellPsdEngine} od={aivIn.outerDiameterMm} t={aivIn.wallThicknessMm}/>}
+          {tab === "direct" ? null : tab !== "hotspot" ? (
             <>
               <div className="space-y-2 md:col-span-5">
                 <div className="text-[11px] font-semibold uppercase tracking-wider text-rose-400">
@@ -79,9 +86,9 @@ export function ShellPsdModal({ open, shellPsdEngine, onClose }: ShellPsdModalPr
                 </div>
                 <div className="grid grid-cols-2 gap-2">
                   <label className="space-y-0.5"><span className="text-slate-400">Header OD (mm)</span>
-                    <input type="number" step={10} value={aivIn.outerDiameterMm} onChange={(e) => setAivIn({ ...aivIn, outerDiameterMm: Number(e.target.value) })} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono" /></label>
+                    <input aria-label="Header OD (mm)" type="number" step={10} value={aivIn.outerDiameterMm} onChange={(e) => setAivIn({ ...aivIn, outerDiameterMm: Number(e.target.value) })} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono" /></label>
                   <label className="space-y-0.5"><span className="text-slate-400">Wall t (mm)</span>
-                    <input type="number" step={0.5} value={aivIn.wallThicknessMm} onChange={(e) => setAivIn({ ...aivIn, wallThicknessMm: Number(e.target.value) })} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono" /></label>
+                    <input aria-label="Wall t (mm)" type="number" step={0.5} value={aivIn.wallThicknessMm} onChange={(e) => setAivIn({ ...aivIn, wallThicknessMm: Number(e.target.value) })} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono" /></label>
                   <label className="space-y-0.5"><span className="text-slate-400">Span L (m)</span>
                     <input type="number" step={0.2} value={aivIn.unsupportedLengthM} onChange={(e) => setAivIn({ ...aivIn, unsupportedLengthM: Number(e.target.value) })} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono" /></label>
                   <label className="space-y-0.5"><span className="text-slate-400">Sound P_WL (dB)</span>
@@ -112,10 +119,11 @@ export function ShellPsdModal({ open, shellPsdEngine, onClose }: ShellPsdModalPr
                   <>
                     <div className="flex items-center justify-between">
                       <span className="font-semibold text-slate-200">Broadband Stress PSD &amp; Dirlik Rainflow Fatigue</span>
-                      <span className={`rounded px-2 py-0.5 font-mono text-[11px] font-bold ${aivOut.psdFatigue.passesDirlik ? "bg-emerald-950 text-emerald-300" : "bg-rose-950 text-rose-300"}`}>
-                        {aivOut.psdFatigue.passesDirlik ? "PASS DIRLIK" : "FAIL AIV FATIGUE"}
+                      <span className={`rounded px-2 py-0.5 font-mono text-[11px] font-bold ${aivOut.psdFatigue.passesDirlik ? "bg-amber-950 text-amber-300" : "bg-rose-950 text-rose-300"}`}>
+                        {aivOut.psdFatigue.passesDirlik ? "SCREEN DAMAGE ≤ 1 · NOT QUALIFIED" : "SCREEN DAMAGE > 1 · REVIEW"}
                       </span>
                     </div>
+                    <p className="text-amber-300">Illustrative pressure shape and modal coupling; not an independently qualified local shell stress or fatigue result.</p>
                     <StressPsdChart spectrum={aivOut.psdFatigue.spectrum} />
                     <div className="grid grid-cols-2 gap-2 rounded border border-slate-800 bg-slate-950/80 p-3 font-mono text-[11px]">
                       <div>1σ RMS Stress: <span className="text-sky-300">{aivOut.psdFatigue.rmsStressMpa.toFixed(2)} MPa</span></div>

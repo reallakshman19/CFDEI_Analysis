@@ -15,14 +15,22 @@ jobs:
       - run: npm run typecheck:src && npm run typecheck:test
       - run: npm test -- --reporter=basic
       - run: npm run build && npm run check:dist
+      - run: npm run check:daemon
       - run: npm install --no-save --package-lock=false playwright@1.51.1
       - run: npx playwright install --with-deps chromium
       - name: Actual packaged browser review and candidate worker
+        id: packaged_review
         run: |
           mkdir -p browser-evidence
           npm --workspace=@g3d/studio-web run preview -- --host 127.0.0.1 --port 4188 > preview.log 2>&1 &
           for i in $(seq 1 60); do curl -sf http://127.0.0.1:4188/ >/dev/null && break; sleep 1; done
           PIPE_STRESS_BROWSER_URL=http://127.0.0.1:4188/ SCREENSHOT_DIR="$PWD/browser-evidence" node scripts/pipe-stress-review-browser.mjs
+      - name: Actual adoption browser journeys
+        if: success()
+        run: PIPE_STRESS_BROWSER_URL=http://127.0.0.1:4188/ SCREENSHOT_DIR="$PWD/browser-evidence" node scripts/ca-adoption-browser.mjs
+      - name: From-blank UI beam benchmark qualification
+        if: steps.packaged_review.outcome == 'success'
+        run: PIPE_STRESS_BROWSER_URL=http://127.0.0.1:4188/ SCREENSHOT_DIR="$PWD/browser-evidence" node scripts/ca-beam-ui-benchmarks.mjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -36,3 +44,246 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - run: cargo +stable test --locked --manifest-path crates/fea-kernel-rs/Cargo.toml
+  fvm-native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - name: Generate exact candidate laminar cases and conformal surfaces
+        run: |
+          mkdir -p fvm-evidence
+          CA_FVM_OUTPUT="$PWD/fvm-evidence" npm test -- apps/studio-web/tests/caFvmHostedCases.test.ts
+      - name: Independent OpenFOAM v2512 solver and surfaceCheck
+        run: |
+          image=opencfd/openfoam-default@sha256:1cf4efd92bfc8d5429bb924e7992e6fe481cdd7ee5974dd49ec36313cdb6cfc1
+          docker pull "$image"
+          docker image inspect "$image" --format '{{json .RepoDigests}}' > fvm-evidence/solver-image.json
+          docker run --rm --network none --user "$(id -u):$(id -g)" --entrypoint /bin/bash -v "$PWD/fvm-evidence:/cases:rw" -w /cases "$image" -c '
+            # The upstream setup uses benign nonzero shell probes; enable errexit only after sourcing.
+            set +e
+            source /usr/lib/openfoam/openfoam2512/etc/bashrc
+            set -e
+            command -v simpleFoam
+            command -v surfaceCheck
+            echo "$WM_PROJECT_VERSION" > solver-version.txt
+            [[ "$WM_PROJECT_VERSION" == *2512* ]]
+            for surf in surfaces/*.stl; do
+              surfaceCheck -checkSelfIntersection "$surf" > "${surf}.surfaceCheck.log" 2>&1
+              grep -F "Surface is closed" "${surf}.surfaceCheck.log"
+              # Retain individual intersection diagnostics; a closed surface is not proof of no self-intersection.
+              if test -s selfInterPoints.obj; then mv selfInterPoints.obj "${surf}.selfInterPoints.obj"; else rm -f selfInterPoints.obj; fi
+            done
+            for case in plane_* round_pipe_*; do
+              cd "/cases/$case"
+              blockMesh > log.blockMesh 2>&1
+              checkMesh > log.checkMesh 2>&1
+              grep -F "Mesh OK" log.checkMesh
+              simpleFoam > log.simpleFoam 2>&1
+              postProcess -func writeCellCentres -latestTime > log.cellCentres 2>&1
+              cd /cases
+            done
+            for case in startup_couette_*; do
+              cd "/cases/$case"
+              blockMesh > log.blockMesh 2>&1
+              checkMesh -allGeometry -allTopology > log.checkMesh 2>&1
+              grep -F "Mesh OK" log.checkMesh
+              pimpleFoam > log.pimpleFoam 2>&1
+              cd /cases
+            done
+          '
+          python3 scripts/verify_ca_startup_force.py fvm-evidence
+          node --experimental-strip-types scripts/replay_ca_startup_spectrum.mjs fvm-evidence
+          python3 scripts/verify_ca_fvm_channel.py fvm-evidence
+          python3 scripts/verify_ca_round_pipe.py fvm-evidence
+          python3 scripts/prepare_ca_pressure_field.py fvm-evidence
+          python3 -m venv "$RUNNER_TEMP/ca-geometry-env"
+          "$RUNNER_TEMP/ca-geometry-env/bin/pip" install numpy==2.2.6
+          OPENBLAS_NUM_THREADS=1 "$RUNNER_TEMP/ca-geometry-env/bin/python" scripts/verify_ca_surface_intersections.py fvm-evidence
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: actual-v2512-fvm-controls
+          path: fvm-evidence
+  vof-native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - name: Generate actual app 3D VOF transport cases
+        run: |
+          mkdir -p vof-evidence
+          CA_VOF_OUTPUT="$PWD/vof-evidence" npm test -- apps/studio-web/tests/caFvmVofHostedCase.test.ts
+      - name: Actual v2512 interFoam transport and interface controls
+        run: |
+          image=opencfd/openfoam-default@sha256:1cf4efd92bfc8d5429bb924e7992e6fe481cdd7ee5974dd49ec36313cdb6cfc1
+          docker pull "$image"
+          docker image inspect "$image" --format '{{json .RepoDigests}}' > vof-evidence/solver-image.json
+          docker run --rm --network none --user "$(id -u):$(id -g)" --entrypoint /bin/bash -v "$PWD/vof-evidence:/cases:rw" -w /cases "$image" -c '
+            set +e
+            source /usr/lib/openfoam/openfoam2512/etc/bashrc
+            set -e
+            echo "$WM_PROJECT_VERSION" > solver-version.txt
+            failed=0
+            for case in vof_plug_*; do
+              cd "/cases/$case"
+              if blockMesh > log.blockMesh 2>&1 && checkMesh -allTopology -allGeometry > log.checkMesh 2>&1 && grep -F "Mesh OK" log.checkMesh && setFields > log.setFields 2>&1 && interFoam > log.interFoam 2>&1 && postProcess -func writeCellCentres -latestTime > log.cellCentres 2>&1; then
+                echo FLOW_EXECUTED > qualification-status.txt
+              else
+                echo HOLD_EXECUTION > qualification-status.txt; failed=1
+              fi
+              cd /cases
+            done
+            exit "$failed"
+          '
+      - name: Independent mass and interface comparison (including held runs)
+        if: always()
+        run: python3 scripts/verify_ca_vof_plug.py vof-evidence
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: actual-v2512-3d-vof-transport
+          path: vof-evidence
+  shell-candidate-wasm:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: cargo install wasm-pack --version 0.13.1 --locked
+      - name: Build independent opt-in shell runtime from exact source (sequential)
+        env:
+          RUSTFLAGS: "-C target-feature=+simd128 -C link-arg=--max-memory=1073741824"
+        run: wasm-pack build crates/fea-kernel-rs --release --target web --out-dir "$PWD/shell-candidate-runtime" -- --features wasm
+      - name: Actual WASM coherent cylinder pressure controls
+        run: node scripts/ca-cylinder-harmonic-wasm.mjs shell-candidate-runtime
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: shell-harmonic-candidate-wasm
+          path: shell-candidate-runtime
+  source-browser:
+    needs: [frontend, fvm-native, cad-fvm-native]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: actions/download-artifact@v4
+        with:
+          name: actual-v2512-fvm-controls
+          path: fvm-evidence
+      - uses: actions/download-artifact@v4
+        with:
+          name: actual-v2512-full-3d-cad-elbow
+          path: cad-fvm-evidence
+      - run: npm ci && npm run build
+      - run: node --experimental-strip-types scripts/replay_ca_3d_force_spectrum.mjs cad-fvm-evidence
+      - run: npm install --no-save --package-lock=false playwright@1.51.1
+      - run: npx playwright install --with-deps chromium
+      - name: Actual v2512 signed force source from CSV into browser
+        run: |
+          npm --workspace=@g3d/studio-web run preview -- --host 127.0.0.1 --port 4188 > preview.log 2>&1 &
+          for i in $(seq 1 60); do curl -sf http://127.0.0.1:4188/ >/dev/null && break; sleep 1; done
+          PIPE_STRESS_BROWSER_URL=http://127.0.0.1:4188/ node scripts/ca-force-source-browser.mjs fvm-evidence cad-fvm-evidence
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: actual-v2512-force-source-browser
+          path: |
+            force-source-browser-evidence
+            cad-fvm-evidence/transient_bodyfit_rans/independent-force-spectrum-reference.json
+            preview.log
+  tee-ccx:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Install independent CalculiX
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y calculix-ccx
+          mkdir -p tee-ccx-evidence
+          dpkg-query -W calculix-ccx > tee-ccx-evidence/solver-version.txt
+      - name: Actual native same-mesh control and independent S4 solve
+        run: |
+          CA_TEE_CCX_OUTPUT="$PWD/tee-ccx-evidence" cargo +stable test --release --locked --manifest-path crates/fea-kernel-rs/Cargo.toml export_tee_flexibility_same_mesh_reference -- --ignored --nocapture
+          python3 scripts/verify_ca_tee_ccx.py tee-ccx-evidence
+          CA_TEE_CCX_OUTPUT="$PWD/tee-ccx-evidence" cargo +stable test --release --locked --manifest-path crates/fea-kernel-rs/Cargo.toml export_cylinder_pressure_same_mesh_reference -- --ignored --nocapture
+          python3 scripts/verify_ca_cylinder_pressure.py tee-ccx-evidence
+          CA_TEE_CCX_OUTPUT="$PWD/tee-ccx-evidence" cargo +stable test --release --locked --manifest-path crates/fea-kernel-rs/Cargo.toml native_cylinder_harmonic_pressure_controls -- --ignored --nocapture
+          CA_TEE_CCX_OUTPUT="$PWD/tee-ccx-evidence" cargo +stable test --release --locked --manifest-path crates/fea-kernel-rs/Cargo.toml native_cylinder_ovalling_pressure_controls -- --ignored --nocapture
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: actual-tee-shell-ccx-comparison
+          path: tee-ccx-evidence
+  cad-fvm-native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - name: Generate exact application 3D internal bend decks
+        run: |
+          mkdir -p cad-fvm-evidence
+          CA_CAD_FVM_OUTPUT="$PWD/cad-fvm-evidence" npm test -- apps/studio-web/tests/caFvmCadHostedCase.test.ts
+      - name: Actual v2512 boundary and mesh acceptance before flow
+        run: |
+          image=opencfd/openfoam-default@sha256:1cf4efd92bfc8d5429bb924e7992e6fe481cdd7ee5974dd49ec36313cdb6cfc1
+          docker pull "$image"
+          docker image inspect "$image" --format '{{json .RepoDigests}}' > cad-fvm-evidence/solver-image.json
+          docker run --rm --network none --user "$(id -u):$(id -g)" --entrypoint /bin/bash -v "$PWD/cad-fvm-evidence:/cases:rw" -w /cases "$image" -c '
+            set +e
+            source /usr/lib/openfoam/openfoam2512/etc/bashrc
+            set -e
+            echo "$WM_PROJECT_VERSION" > solver-version.txt
+            failed=0
+            for c in bodyfit_elbow_*; do
+              cd "/cases/$c"
+              if surfaceCheck -checkSelfIntersection constant/triSurface/pipeInterior.stl > log.surfaceCheck 2>&1 && grep -F "Surface is closed" log.surfaceCheck && grep -F "Surface is not self-intersecting" log.surfaceCheck && blockMesh > log.blockMesh 2>&1 && { test ! -f system/snappyHexMeshDict || snappyHexMesh -overwrite > log.snappyHexMesh 2>&1; } && checkMesh -allTopology -allGeometry > log.checkMesh 2>&1 && grep -F "Mesh OK" log.checkMesh; then
+                if simpleFoam > log.simpleFoam 2>&1 && postProcess -func writeCellCentres -latestTime > log.cellCentres 2>&1; then echo FLOW_EXECUTED > qualification-status.txt; else echo HOLD_FLOW > qualification-status.txt; failed=1; fi
+              else echo HOLD_MESH > qualification-status.txt; failed=1; fi
+              cd /cases
+            done
+            for c in transient_bodyfit_*; do
+              cd "/cases/$c"
+              if blockMesh > log.blockMesh 2>&1 && checkMesh -allTopology -allGeometry > log.checkMesh 2>&1 && grep -F "Mesh OK" log.checkMesh; then
+                if pimpleFoam > log.pimpleFoam 2>&1; then echo FLOW_EXECUTED > qualification-status.txt; else echo HOLD_FLOW > qualification-status.txt; failed=1; fi
+              else echo HOLD_MESH > qualification-status.txt; failed=1; fi
+              cd /cases
+            done
+            exit "$failed"
+          '
+      - name: Independent 3D mesh volume and signed mass balance
+        if: always()
+        run: |
+          python3 scripts/verify_ca_bodyfit_elbow.py cad-fvm-evidence
+          python3 scripts/verify_ca_3d_boundary_force.py cad-fvm-evidence
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: actual-v2512-full-3d-cad-elbow
+          path: cad-fvm-evidence

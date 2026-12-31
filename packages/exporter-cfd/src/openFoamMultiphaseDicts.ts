@@ -1,3 +1,4 @@
+import {openFoamPatchNames} from "./openFoamPatchNames";
 import type { OpenFoamCaseFile, OpenFoamCaseSpec, OpenFoamSolverKind, OpenFoamTurbulenceModel } from "@g3d/core-contracts";
 
 export function isLesOrDesModel(turb: OpenFoamTurbulenceModel): boolean {
@@ -56,6 +57,7 @@ export function buildMultiphaseOrCompressibleFiles(
   const files: OpenFoamCaseFile[] = [];
   const pAbsPa = Math.max(1e4, ((spec.operatingPressureBarg ?? 0) + 1.01325) * 1e5);
   const tAmb = spec.ambientTempK ?? 300;
+  const {inlet:inletPatch,outlet:outletPatch}=openFoamPatchNames(isInternal);
   const sideBc = (bc: string) => (isInternal ? "" : `\n    sides       ${bc}`);
 
   if (spec.solver === "rhoPimpleFoam") {
@@ -69,8 +71,8 @@ export function buildMultiphaseOrCompressibleFiles(
 internalField   uniform ${pAbsPa.toFixed(1)};
 boundaryField
 {
-    inlet       { type zeroGradient; }
-    outlet
+    ${inletPatch}       { type zeroGradient; }
+    ${outletPatch}
     {
         type        waveTransmissive;
         field       p;
@@ -92,8 +94,8 @@ boundaryField
 internalField   uniform ${tAmb};
 boundaryField
 {
-    inlet       { type fixedValue; value uniform ${tAmb}; }
-    outlet      { type inletOutlet; inletValue uniform ${tAmb}; value uniform ${tAmb}; }${sideBc("{ type zeroGradient; }")}
+    ${inletPatch}       { type fixedValue; value uniform ${tAmb}; }
+    ${outletPatch}      { type inletOutlet; inletValue uniform ${tAmb}; value uniform ${tAmb}; }${sideBc("{ type zeroGradient; }")}
     ${wallPatch}  { type zeroGradient; }
 }
 `,
@@ -104,8 +106,8 @@ boundaryField
 internalField   uniform 0;
 boundaryField
 {
-    inlet       { type calculated; value uniform 0; }
-    outlet      { type calculated; value uniform 0; }${sideBc("{ type calculated; value uniform 0; }")}
+    ${inletPatch}       { type calculated; value uniform 0; }
+    ${outletPatch}      { type calculated; value uniform 0; }${sideBc("{ type calculated; value uniform 0; }")}
     ${wallPatch}  { type compressible::alphatWallFunction; Prt 0.85; value uniform 0; }
 }
 `,
@@ -145,8 +147,8 @@ mixture
 internalField   uniform 0;
 boundaryField
 {
-    inlet       { type fixedValue; value uniform 0.5; }
-    outlet      { type zeroGradient; }${sideBc("{ type zeroGradient; }")}
+    ${inletPatch}       { type fixedValue; value uniform 0.5; }
+    ${outletPatch}      { type zeroGradient; }${sideBc("{ type zeroGradient; }")}
     ${wallPatch}  { type zeroGradient; }
 }
 `,
@@ -157,8 +159,8 @@ boundaryField
 internalField   uniform 0;
 boundaryField
 {
-    inlet       { type fixedFluxPressure; value uniform 0; }
-    outlet      { type fixedValue; value uniform 0; }${sideBc("{ type zeroGradient; }")}
+    ${inletPatch}       { type fixedFluxPressure; value uniform 0; }
+    ${outletPatch}      { type fixedValue; value uniform 0; }${sideBc("{ type zeroGradient; }")}
     ${wallPatch}  { type fixedFluxPressure; value uniform 0; }
 }
 `,

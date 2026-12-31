@@ -140,7 +140,8 @@ export function PlasticityLimitModal({
               </button>
             </div>
           </div>
-          <button type="button" onClick={onClose} className="rounded bg-slate-800 px-2.5 py-1 text-slate-200 hover:bg-slate-700">Close</button>
+          {busy&&plasticityPort?.cancelAdvancedWasm&&<button type="button" onClick={()=>plasticityPort.cancelAdvancedWasm?.()} className="rounded bg-rose-700 px-2 py-1 text-white">Cancel solve</button>}
+          <button type="button" onClick={()=>{plasticityPort?.cancelAdvancedWasm?.();onClose();}} className="rounded bg-slate-800 px-2.5 py-1 text-slate-200 hover:bg-slate-700">Close</button>
         </div>
 
         <div className="grid grid-cols-1 gap-4 overflow-y-auto p-4 text-xs md:grid-cols-12">

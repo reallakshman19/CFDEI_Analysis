@@ -1,3 +1,5 @@
+import {ReviewableFatiguePanel} from "./ReviewableFatiguePanel";
+import {LocalAppendageFePanel} from "./LocalAppendageFePanel";
 import type {
   Bs7608WeldClass,
   DynamicsCheckPort,
@@ -11,6 +13,7 @@ import { buildParametricSbcDocument, buildParametricThermowellDocument } from ".
 
 export interface SbcThermowellModalProps {
   open: boolean;
+  initialTab?: "sbc"|"thermowell"|"fatigue";
   dynamicsEngine?: DynamicsCheckPort;
   onClose: () => void;
   onBuild3dModel: (doc: Generic3dDocument, study: FeaStudySpec, label: string) => void;
@@ -69,8 +72,8 @@ function FrfSvgPlot({
   );
 }
 
-export function SbcThermowellModal({ open, dynamicsEngine, onClose, onBuild3dModel }: SbcThermowellModalProps) {
-  const [tab, setTab] = useState<"sbc" | "thermowell">("sbc");
+export function SbcThermowellModal({ open, initialTab="sbc", dynamicsEngine, onClose, onBuild3dModel }: SbcThermowellModalProps) {
+  const [tab, setTab] = useState<"sbc" | "thermowell" | "fatigue">(initialTab);
 
   const [sbcIn, setSbcIn] = useState<SbcHarmonicInput>({
     branchOdMm: 60.3,
@@ -119,12 +122,15 @@ export function SbcThermowellModal({ open, dynamicsEngine, onClose, onBuild3dMod
               <button type="button" onClick={() => setTab("thermowell")} className={`rounded px-2.5 py-0.5 ${tab === "thermowell" ? "bg-emerald-600 text-white" : "text-slate-400"}`}>
                 Thermowell (ASME PTC 19.3 TW)
               </button>
+              <button type="button" onClick={()=>setTab("fatigue")} className={`rounded px-2.5 py-0.5 ${tab==="fatigue"?"bg-sky-600 text-white":"text-slate-400"}`}>Signed fatigue history</button>
             </div>
           </div>
           <button type="button" onClick={onClose} className="rounded bg-slate-800 px-2.5 py-1 text-slate-300 hover:bg-slate-700">Close</button>
         </div>
 
         <div className="grid grid-cols-1 gap-4 overflow-y-auto p-4 text-xs md:grid-cols-12">
+          {tab!=="fatigue"&&<LocalAppendageFePanel engine={dynamicsEngine}/>}
+          {tab==="fatigue"&&<ReviewableFatiguePanel engine={dynamicsEngine}/>}
           {tab === "sbc" ? (
             <>
               <div className="space-y-2 md:col-span-5">
@@ -163,7 +169,7 @@ export function SbcThermowellModal({ open, dynamicsEngine, onClose, onBuild3dMod
                   }}
                   className="mt-2 w-full rounded bg-emerald-600 py-2 font-semibold text-white hover:bg-emerald-500"
                 >
-                  Generate 3D OCCT SBC Solid → Simulate
+                  Generate conceptual 3D SBC (review bore / mass / BC)
                 </button>
               </div>
 
@@ -173,7 +179,7 @@ export function SbcThermowellModal({ open, dynamicsEngine, onClose, onBuild3dMod
                     <div className="flex items-center justify-between">
                       <span className="font-semibold text-slate-200">Harmonic Base-Excitation FRF &amp; BS 7608 Fatigue</span>
                       <span className={`rounded px-2 py-0.5 font-mono text-[11px] font-bold ${sbcOut.fatigue.passes ? "bg-emerald-950 text-emerald-300" : "bg-rose-950 text-rose-300"}`}>
-                        {sbcOut.fatigue.passes ? "PASS (20-YR LIFE)" : "FAIL FATIGUE"}
+                        {sbcOut.fatigue.passes ? "SCREEN LIFE · NOT QUALIFIED" : "SCREEN FATIGUE REVIEW"}
                       </span>
                     </div>
 
@@ -185,7 +191,7 @@ export function SbcThermowellModal({ open, dynamicsEngine, onClose, onBuild3dMod
                       <div>Stress Range Δσ: <span className="text-amber-300">{sbcOut.fatigue.effectiveStressRangeMpa.toFixed(2)} MPa</span></div>
                       <div>Endurance S0: <span className="text-slate-300">{sbcOut.fatigue.enduranceLimitMpa} MPa</span></div>
                       <div>Fatigue Life: <span className={sbcOut.fatigue.passes ? "text-emerald-300" : "text-rose-300"}>
-                        {sbcOut.fatigue.infiniteLife ? "Infinite (>1e13 cyc)" : `${sbcOut.fatigue.fatigueLifeHours < 8760 ? `${sbcOut.fatigue.fatigueLifeHours.toFixed(1)} hrs` : `${sbcOut.fatigue.fatigueLifeYears.toFixed(2)} yrs`}`}
+                        {sbcOut.fatigue.infiniteLife ? "Legacy endurance assumption (unqualified)" : `${sbcOut.fatigue.fatigueLifeHours < 8760 ? `${sbcOut.fatigue.fatigueLifeHours.toFixed(1)} hrs` : `${sbcOut.fatigue.fatigueLifeYears.toFixed(2)} yrs`}`}
                       </span></div>
                       <div>20-Yr Damage D: <span className="text-slate-200">{sbcOut.fatigue.damageRatioAtDesignLife.toExponential(2)}</span></div>
                     </div>
@@ -193,7 +199,7 @@ export function SbcThermowellModal({ open, dynamicsEngine, onClose, onBuild3dMod
                 )}
               </div>
             </>
-          ) : (
+          ) : tab==="thermowell" ? (
             <>
               <div className="space-y-2 md:col-span-5">
                 <div className="text-[11px] font-semibold uppercase tracking-wider text-emerald-400">ASME PTC 19.3 TW Geometry &amp; Flow</div>
@@ -220,7 +226,7 @@ export function SbcThermowellModal({ open, dynamicsEngine, onClose, onBuild3dMod
                   }}
                   className="mt-2 w-full rounded bg-emerald-600 py-2 font-semibold text-white hover:bg-emerald-500"
                 >
-                  Generate 3D OCCT Thermowell → Simulate
+                  Generate conceptual 3D thermowell (review bore / BC / material)
                 </button>
               </div>
 
@@ -230,7 +236,7 @@ export function SbcThermowellModal({ open, dynamicsEngine, onClose, onBuild3dMod
                     <div className="flex items-center justify-between">
                       <span className="font-semibold text-slate-200">Vortex-Shedding &amp; Frequency Separation</span>
                       <span className={`rounded px-2 py-0.5 font-mono text-[11px] font-bold ${twOut.passesFrequencyLimit ? "bg-emerald-950 text-emerald-300" : "bg-rose-950 text-rose-300"}`}>
-                        {twOut.passesFrequencyLimit ? "PASS PTC 19.3 TW" : "FAIL RESONANCE"}
+                        {twOut.passesFrequencyLimit ? "FREQUENCY SCREEN ONLY" : "RESONANCE SCREEN REVIEW"}
                       </span>
                     </div>
 
@@ -244,13 +250,13 @@ export function SbcThermowellModal({ open, dynamicsEngine, onClose, onBuild3dMod
                     </div>
 
                     <div className={`rounded border p-2.5 font-mono text-[11px] ${twOut.passesFrequencyLimit ? "border-emerald-800 bg-emerald-950/40 text-emerald-200" : "border-rose-800 bg-rose-950/50 text-rose-200"}`}>
-                      {twOut.summary}
+                      {twOut.summary.replace("PASS ASME PTC 19.3 TW", "UNQUALIFIED FREQUENCY SCREEN")}
                     </div>
                   </>
                 )}
               </div>
             </>
-          )}
+          ) : null}
         </div>
       </div>
     </div>

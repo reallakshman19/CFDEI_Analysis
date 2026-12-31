@@ -135,7 +135,7 @@ export function ProbePressurePsdSvg({
         return <line key={i} x1={x} y1={padT + ph} x2={x} y2={y} stroke="#38bdf8" strokeWidth="2.2" />;
       })}
       <text x={padL} y={11} fill="#cbd5e1" fontSize="8" fontFamily="monospace">
-        Probe0 FFT: f_peak={spec.dominantFreqHz.toFixed(1)} Hz · p'_rms={spec.acRmsValue.toFixed(1)} Pa{targetFreqHz ? ` · Target f1=${targetFreqHz.toFixed(1)} Hz` : ""}
+        Resampled diagnostic FFT (not force PSD): f_peak={spec.dominantFreqHz.toFixed(1)} Hz · p'_rms={spec.acRmsValue.toFixed(1)} Pa{targetFreqHz ? ` · Target f1=${targetFreqHz.toFixed(1)} Hz` : ""}
       </text>
       <text x={padL} y={h - 5} fill="#94a3b8" fontSize="8" fontFamily="monospace">0 Hz</text>
       <text x={w - padR} y={h - 5} textAnchor="end" fill="#94a3b8" fontSize="8" fontFamily="monospace">{fMax.toFixed(0)} Hz</text>

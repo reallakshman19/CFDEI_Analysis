@@ -1,3 +1,4 @@
+import {ReviewedBranchedAcousticPanel} from "./ReviewedBranchedAcousticPanel";
 import type {
   AcousticNetworkPort,
   AcousticNetworkResult,
@@ -5,6 +6,7 @@ import type {
   CompressorCylinderSpec,
 } from "@g3d/core-contracts";
 import { useMemo, useState } from "react";
+import { downloadDynamicEnvelope } from "./dynamicEnvelopeReceipt";
 import {
   BranchedPulsationSpectrumSvg,
   CompressorHarmonicsBarSvg,
@@ -13,6 +15,7 @@ import {
 
 export interface AcousticNetworkModalProps {
   open: boolean;
+  initialReviewedSource?:boolean;
   acousticPort?: AcousticNetworkPort;
   onPushForcesToPipeStress?: (spec: AcousticNetworkSpec, res: AcousticNetworkResult) => void;
   onClose: () => void;
@@ -108,7 +111,7 @@ function buildPresetNetwork(
   };
 }
 
-export function AcousticNetworkModal({ open, acousticPort, onPushForcesToPipeStress, onClose }: AcousticNetworkModalProps) {
+export function AcousticNetworkModal({ open, initialReviewedSource=false, acousticPort, onPushForcesToPipeStress, onClose }: AcousticNetworkModalProps) {
   const [preset, setPreset] = useState<NetworkPresetId>("looped_cooler_manifold");
   const [lineBar, setLineBar] = useState(40);
   const [soundMs, setSoundMs] = useState(410);
@@ -123,7 +126,7 @@ export function AcousticNetworkModal({ open, acousticPort, onPushForcesToPipeStr
   const [throwCfg, setThrowCfg] = useState<"single" | "opposed_180" | "triplex_120">("opposed_180");
   const [doubleActing, setDoubleActing] = useState(true);
 
-  const [wasmRes, setWasmRes] = useState<AcousticNetworkResult | null>(null);
+  const [completed, setWasmRes] = useState<{ inputKey: string; result: AcousticNetworkResult } | null>(null);
   const [runSpeedSweep, setRunSpeedSweep] = useState(false);
   const [busy, setBusy] = useState(false);
   const [errText, setErrText] = useState<string | null>(null);
@@ -164,13 +167,15 @@ export function AcousticNetworkModal({ open, acousticPort, onPushForcesToPipeStr
     });
   }, [runSpeedSweep, acousticPort, netSpec, compSpec, rpm]);
 
+  const inputKey = JSON.stringify(netSpec);
+  const wasmRes = completed?.inputKey === inputKey ? completed.result : null;
   const shownRes = wasmRes ?? liveRes;
   if (!open) return null;
 
   const handleVerifyWasm = async () => {
     if (!acousticPort) return;
     setBusy(true); setErrText(null);
-    try { setWasmRes(await acousticPort.solveNetworkWasm(netSpec)); }
+    try { setWasmRes({ inputKey, result: await acousticPort.solveNetworkWasm(netSpec) }); }
     catch (err) { setErrText(err instanceof Error ? err.message : String(err)); }
     finally { setBusy(false); }
   };
@@ -183,13 +188,15 @@ export function AcousticNetworkModal({ open, acousticPort, onPushForcesToPipeStr
           <div>
             <span className="font-semibold text-white">Vertical 1 (V1.1): Branched &amp; Looped 3D Acoustic Network — Y(ω)P = Q</span>
             <span className="ml-2 rounded bg-indigo-950 px-1.5 py-0.5 font-mono text-[10px] text-indigo-300">
-              API 618 · Multi-Throw Harmonics · 3D Shaking Forces
+              Reduced-order acoustic screening · Multi-Throw Harmonics · Peak reach amplitudes
             </span>
           </div>
-          <button type="button" onClick={onClose} className="rounded bg-slate-800 px-2.5 py-1 text-slate-200 hover:bg-slate-700">Close</button>
+          {busy&&acousticPort?.cancelAdvancedWasm&&<button type="button" onClick={()=>acousticPort.cancelAdvancedWasm?.()} className="rounded bg-rose-700 px-2 py-1 text-white">Cancel solve</button>}
+          <button type="button" onClick={()=>{acousticPort?.cancelAdvancedWasm?.();onClose();}} className="rounded bg-slate-800 px-2.5 py-1 text-slate-200 hover:bg-slate-700">Close</button>
         </div>
 
         <div className="grid grid-cols-1 gap-4 overflow-y-auto p-4 text-xs md:grid-cols-12">
+          <ReviewedBranchedAcousticPanel port={acousticPort} initiallyOpen={initialReviewedSource}/>
           <div className="space-y-2.5 md:col-span-5">
             <div className="text-[11px] font-semibold uppercase tracking-wider text-indigo-400">Branched Network Topology &amp; Snubbers</div>
             <select value={preset} onChange={(e) => { setPreset(e.target.value as NetworkPresetId); setWasmRes(null); }}
@@ -230,7 +237,7 @@ export function AcousticNetworkModal({ open, acousticPort, onPushForcesToPipeStr
               </div>
               <label className="flex items-center gap-2 text-amber-300">
                 <input type="checkbox" checked={runSpeedSweep} onChange={(e) => setRunSpeedSweep(e.target.checked)} />
-                API 618 Approach 3 Variable-Speed Sweep (80–115% RPM)
+                Variable-Speed Screening Sweep (80–115% RPM)
               </label>
               <label className="flex items-center gap-2 text-slate-300">
                 <input type="checkbox" checked={doubleActing} onChange={(e) => { setDoubleActing(e.target.checked); setWasmRes(null); }} />
@@ -238,11 +245,12 @@ export function AcousticNetworkModal({ open, acousticPort, onPushForcesToPipeStr
               </label>
             </div>
 
-            {shownRes && onPushForcesToPipeStress && (
-              <button type="button" onClick={() => onPushForcesToPipeStress(netSpec, shownRes)}
-                className="w-full rounded bg-orange-600 py-1.5 font-semibold text-white hover:bg-orange-500">
-                Push 3D Shaking Forces → B31.3 Stress (V1.3)
-              </button>
+            {shownRes && (
+              <div className="space-y-1 rounded border border-amber-800 bg-amber-950/20 p-2 text-[11px] text-amber-200">
+                <div role="note">Structural transfer HOLD. Independent peak frequencies and missing phase are not simultaneous structural loads. A reviewed 3D match is required.</div>
+                {onPushForcesToPipeStress && <button type="button" onClick={() => onPushForcesToPipeStress(netSpec, shownRes)} className="w-full rounded border border-amber-700 py-1.5">Stage source inputs (no structural loads)</button>}
+                <button type="button" onClick={() => downloadDynamicEnvelope("acoustic", netSpec, shownRes, wasmRes ? "Rust WASM" : "TypeScript")} className="w-full rounded border border-slate-600 py-1.5">Export screening envelope receipt</button>
+              </div>
             )}
             <button type="button" disabled={busy} onClick={() => void handleVerifyWasm()}
               className="w-full rounded bg-indigo-600 py-2 font-semibold text-white hover:bg-indigo-500 disabled:opacity-40">
@@ -259,22 +267,23 @@ export function AcousticNetworkModal({ open, acousticPort, onPushForcesToPipeStr
                     Global Admittance Solution ({shownRes.nodeCount} nodes · {shownRes.pipeCount} reaches {wasmRes ? "· Rust WASM" : "· Live"})
                   </span>
                   <span className={`rounded px-2 py-0.5 font-mono text-[11px] font-bold ${shownRes.passesApi618 ? "bg-emerald-950 text-emerald-300" : "bg-rose-950 text-rose-300"}`}>
-                    {shownRes.passesApi618 ? "PASS API 618" : "EXCEEDS API 618"}
+                    {shownRes.passesApi618 ? "BELOW SCREENING THRESHOLD" : "EXCEEDS SCREENING THRESHOLD"}
                   </span>
                 </div>
 
+                <div className="text-[10px] text-amber-200">Historical API 618-style threshold is a screening heuristic; edition/clause qualification is not established.</div>
                 <BranchedPulsationSpectrumSvg spectrum={shownRes.spectrum} compressorHarmonics={compOut?.harmonics} />
                 {compOut && <CompressorHarmonicsBarSvg harmonics={compOut.harmonics} />}
 
                 <div className="grid grid-cols-3 gap-2 rounded border border-slate-800 bg-slate-950/80 p-2.5 font-mono text-[10px]">
                   <div>Max Pulsation: <span className="text-sky-300">{shownRes.peakPulsationPct.toFixed(2)}% ({(shownRes.peakPulsationPpPa / 1e5).toFixed(2)} bar)</span></div>
                   <div>Peak Freq: <span className="text-amber-300">{shownRes.peakFrequencyHz.toFixed(1)} Hz</span></div>
-                  <div>Max 3D Force: <span className="text-rose-300">{shownRes.peakShakingForceN.toFixed(0)} N</span></div>
+                  <div>Max reach amplitude: <span className="text-rose-300">{shownRes.peakShakingForceN.toFixed(0)} N</span></div>
                 </div>
 
                 {speedSweepRes && (
                   <div className={`rounded border p-2 font-mono text-[10px] ${speedSweepRes.passesAllSpeeds ? "border-emerald-800 bg-emerald-950/30 text-emerald-200" : "border-rose-800 bg-rose-950/40 text-rose-200"}`}>
-                    <strong>API 618 Variable-Speed Sweep ({speedSweepRes.sweep[0]?.rpm}–{speedSweepRes.sweep[speedSweepRes.sweep.length - 1]?.rpm} RPM):</strong> Worst {speedSweepRes.worstPulsationPct.toFixed(2)}% @ <strong>{speedSweepRes.worstRpm} RPM ({speedSweepRes.worstOrder}x)</strong> · Peak Force {speedSweepRes.worstShakingForceN.toFixed(0)} N · {speedSweepRes.passesAllSpeeds ? "PASS ALL SPEEDS" : `${speedSweepRes.criticalRpms.length} CRITICAL SPEED(S)`}
+                    <strong>Variable-Speed Screening Sweep ({speedSweepRes.sweep[0]?.rpm}–{speedSweepRes.sweep[speedSweepRes.sweep.length - 1]?.rpm} RPM):</strong> Worst {speedSweepRes.worstPulsationPct.toFixed(2)}% @ <strong>{speedSweepRes.worstRpm} RPM ({speedSweepRes.worstOrder}x)</strong> · Peak reach amplitude {speedSweepRes.worstShakingForceN.toFixed(0)} N · {speedSweepRes.passesAllSpeeds ? "BELOW SCREENING THRESHOLD AT ALL SAMPLED SPEEDS" : `${speedSweepRes.criticalRpms.length} CRITICAL SPEED(S)`}
                   </div>
                 )}
                 <ReachShakingForcesBarSvg reaches={shownRes.reachPeakForces} />

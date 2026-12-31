@@ -114,7 +114,66 @@ export interface SbcHarmonicOutput {
 }
 
 export interface DynamicsCheckPort {
+  evaluateReviewableFatigue?(spec:ReviewableFatigueSpec):ReviewableFatigueResult;
+  solveLocalAppendageFe?(spec:LocalAppendageFeSpec):LocalAppendageFeResult;
   evaluateSbcHarmonic(input: SbcHarmonicInput): SbcHarmonicOutput;
   evaluateWeldFatigue(spec: WeldFatigueSpec): WeldFatigueResult;
   evaluateThermowell(spec: ThermowellSpec): ThermowellEvalResult;
+}
+
+export interface LocalAppendageFeSpec {
+  sourceId:string;
+  lengthM:number;
+  odMm:number;
+  boreMm:number;
+  modulusPa:number;
+  metalDensityKgM3:number;
+  containedDensityKgM3:number;
+  externalDensityKgM3:number;
+  externalAddedMassCoefficient:number;
+  tipMassKg:number;
+  /** Signed transverse uniform force per length, from reviewed source. */
+  lineForceNPerM:number;
+  elements:number;
+}
+export interface LocalAppendageFeResult {
+  method:"STRAIGHT_UNIFORM_CANTILEVER_BEAM_FE";
+  source:LocalAppendageFeSpec;
+  status:"COMPUTED_NOT_QUALIFIED";
+  metalKgM:number;
+  containedKgM:number;
+  externalAddedKgM:number;
+  dryFrequencyHz:number;
+  wetFrequencyHz:number;
+  wetEigenResidual:number;
+  staticTipM:number;
+  signedRootMomentNm:number;
+  signedRootStressPa:number;
+  stations:{stationM:number;staticDeflectionM:number;wetModeShape:number}[];
+}
+
+export interface FatigueStressBlock {
+  sourceId:string;
+  repetitions:number;
+  /** Reviewed combined, signed scalar structural stress history at the same hotspot and direction. */
+  samples:{timeS:number;stressMpa:number}[];
+}
+export interface ReviewableFatigueSpec {
+  hotspotId:string;
+  signedStressDefinition:string;
+  curveSourceId:string;
+  /** Explicit S-N curve: N=Nref*(Sref / stress range)^slope. No assumed endurance/mean correction. */
+  referenceRangeMpa:number;
+  referenceCycles:number;
+  slope:number;
+  /** Reviewed mutually exclusive event exposures. Simultaneous sources must already be coherently combined. */
+  nonOverlappingEventsConfirmed:boolean;
+  blocks:FatigueStressBlock[];
+}
+export interface ReviewableFatigueResult {
+  method:"SIGNED_HISTORY_OPEN_RECORD_RAINFLOW_MINER";
+  source:ReviewableFatigueSpec;
+  status:"COMPUTED_NOT_QUALIFIED";
+  totalDamage:number;
+  blockResults:{sourceId:string;cycles:number;damage:number;counted:{rangeMpa:number;meanMpa:number;cycles:number;damage:number}[]}[];
 }

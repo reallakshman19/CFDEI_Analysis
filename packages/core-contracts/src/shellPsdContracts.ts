@@ -111,8 +111,73 @@ export interface HotspotExtrapOutput {
 }
 
 export interface ShellPsdPort {
+  solveDirectCylinderHarmonic?(spec:DirectCylinderHarmonicSpec):Promise<DirectCylinderHarmonicResult>;
+  solveUniformCylinderPsd?(spec: UniformCylinderPsdSpec): UniformCylinderPsdResult;
   evaluateCylinderShellModes(spec: CylinderShellSpec): CylinderShellModalResult;
   solveModalPsdFatigue(spec: ModalPsdFatigueSpec): ModalPsdFatigueResult;
   evaluateAivJunctionPsd(input: AivJunctionPsdInput): AivJunctionPsdOutput;
   extrapolateHotspotStress(input: HotspotExtrapInput): HotspotExtrapOutput;
+}
+
+/** Explicit one-sided, spatially uniform acoustic pressure PSD on a smooth thin cylinder.
+ * Plane-strain axisymmetric breathing control; no local junction or weld prediction. */
+export interface UniformCylinderPsdSpec {
+  outerDiameterMm: number;
+  wallThicknessMm: number;
+  youngsModulusPa: number;
+  poissonsRatio: number;
+  densityKgM3: number;
+  dampingRatio: number;
+  freqMinHz: number;
+  freqMaxHz: number;
+  pressurePsdPa2Hz: number;
+  sourceId: string;
+}
+export interface UniformCylinderPsdResult {
+  method: "REDUCED_ORDER_UNIFORM_CYLINDER_BREATHING";
+  source: UniformCylinderPsdSpec;
+  breathingFrequencyHz: number;
+  staticHoopGainPaPerPa: number;
+  pressureRmsPa: number;
+  hoopStressRmsMpa: number;
+  axialStressRmsMpa: number;
+  equivalentStressRmsMpa: number;
+  gridChangePct: number;
+  integrationIntervals: number;
+  status: "COMPUTED_NOT_QUALIFIED" | "HOLD_INTEGRATION";
+}
+
+export interface DirectCylinderHarmonicSpec {
+  sourceId:string;
+  outerDiameterMm:number;
+  wallThicknessMm:number;
+  lengthM:number;
+  youngsModulusPa:number;
+  poissonsRatio:number;
+  densityKgM3:number;
+  frequencyHz:number;
+  lossFactor:number;
+  pressureRealPa:number;
+  pressureImagPa:number;
+  circumferentialOrder:0|2|4|6;
+  circumferenceCells:number;
+  axialCells:number;
+  reviewConfirmed:boolean;
+}
+export interface DirectCylinderHarmonicResult {
+  method:"DIRECT_COMPLEX_MITC4_FACE_PRESSURE";
+  status:"HOLD_JUNCTION_FATIGUE_QUALIFICATION";
+  runtime:"ISOLATED_RUST_WASM";
+  source:DirectCylinderHarmonicSpec;
+  nodeCoordsM:number[];
+  quads:number[];
+  realU:number[];
+  imagU:number[];
+  realTop:[number,number,number][];
+  realBottom:[number,number,number][];
+  imagTop:[number,number,number][];
+  imagBottom:[number,number,number][];
+  radialRealM:number;
+  radialImagM:number;
+  relativeEquationResidual:number;
 }

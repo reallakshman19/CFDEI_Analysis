@@ -92,6 +92,8 @@ export interface OpenFoamJobHandle {
   jobId: string;
   caseName: string;
   stage: OpenFoamJobStage;
+  mode?:"mock"|"real";
+  caseSha256?:string;
 }
 
 export type OpenFoamStreamEvent =
@@ -107,6 +109,8 @@ export type OpenFoamStreamEvent =
 export interface OpenFoamDaemonPort {
   getBaseUrl(): string;
   setBaseUrl(url: string): void;
+  setToken(token:string):void;
+  fetchSolvedArchive(jobId:string):Promise<Blob>;
   checkHealth(): Promise<OpenFoamDaemonHealth>;
   submitCaseTar(tarBytes: Uint8Array, options: OpenFoamJobSubmitOptions): Promise<OpenFoamJobHandle>;
   streamJob(

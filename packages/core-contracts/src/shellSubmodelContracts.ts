@@ -201,6 +201,7 @@ export interface TeeAiv3dPsdResult {
 }
 
 export interface TeeSubmodelPort {
+  cancelAdvancedWasm?():boolean;
   buildPreviewMesh(spec: TeeSubmodelMeshSpec): TeeSubmodelMeshPayload;
   computeIec60534Spectrum(spec: Iec60534AcousticSpec): Iec60534SpectrumResult;
   solveStaticSubmodel(req: TeeSubmodelStaticRequest): Promise<TeeSubmodelStaticResult>;

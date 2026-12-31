@@ -149,9 +149,28 @@ export interface Api618SpeedSweepResult {
 }
 
 export interface AcousticNetworkPort {
+  solveReviewedBranchedAcoustic?(input:ReviewedBranchedAcousticInput):ReviewedBranchedAcousticResult;
+  cancelAdvancedWasm?():boolean;
   synthesizeCompressorHarmonics(spec: CompressorCylinderSpec): CompressorHarmonicResult;
   solveNetworkFastTs(spec: AcousticNetworkSpec): AcousticNetworkResult;
   solveNetworkWasm(spec: AcousticNetworkSpec): Promise<AcousticNetworkResult>;
   solveApi618SpeedSweepFastTs(spec: Api618SpeedSweepSpec): Api618SpeedSweepResult;
   solveApi618SpeedSweepWasm(spec: Api618SpeedSweepSpec): Promise<Api618SpeedSweepResult>;
+}
+
+export interface ReviewedBranchedAcousticInput {
+  sourceId:string;
+  network:AcousticNetworkSpec;
+  frequencyHz:number;
+  reviewedPhysicalCapNodeIds:string[];
+  sourceReviewed:boolean;
+}
+export interface ReviewedBranchedAcousticResult {
+  method:"PIPE_ONLY_COHERENT_ACOUSTIC_ADMITTANCE";
+  status:"HOLD_TOTAL_STRUCTURAL_TRANSFER";
+  input:ReviewedBranchedAcousticInput;
+  sourceKey:string;
+  nodePressures:{nodeId:string;realPa:number;imagPa:number}[];
+  capSources:{nodeId:string;pipeId:string;positionM:Vec3;forceRealN:Vec3;forceImagN:Vec3}[];
+  maxRelativeFlowResidual:number;
 }

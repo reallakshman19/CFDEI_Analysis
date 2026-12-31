@@ -65,6 +65,15 @@ pub struct TeeShellMesh {
 /// of a 90-degree header-to-branch pipe tee with exact IIW 0.4t/1.0t weld-toe sampling rings
 /// and optional per-element reinforcing pad thickness.
 pub fn generate_conformal_pipe_tee_mesh(cfg: &TeeShellMeshConfig) -> Result<TeeShellMesh, String> {
+    generate_tee_mesh(cfg, false)
+}
+
+/// Explicit geometry candidate. Not used by the existing pressure/modal/PSD solvers.
+pub fn generate_extended_pipe_tee_mesh(cfg: &TeeShellMeshConfig) -> Result<TeeShellMesh, String> {
+    generate_tee_mesh(cfg, true)
+}
+
+fn generate_tee_mesh(cfg: &TeeShellMeshConfig, extended: bool) -> Result<TeeShellMesh, String> {
     let t_h = cfg.header_wall_mm * 0.001;
     let t_b = cfg.branch_wall_mm * 0.001;
     let r_h = 0.5 * (cfg.header_od_mm * 0.001 - t_h);
@@ -73,7 +82,11 @@ pub fn generate_conformal_pipe_tee_mesh(cfg: &TeeShellMeshConfig) -> Result<TeeS
     if t_h <= 1e-4 || t_b <= 1e-4 || r_h <= t_h || r_b <= t_b {
         return Err("Invalid header or branch OD/wall thickness.".into());
     }
-    if r_b >= 0.88 * r_h {
+    let use_extended = extended && r_b >= 0.88 * r_h;
+    if use_extended && (!r_b.is_finite() || !r_h.is_finite() || r_b > r_h*(1.0+1e-12)) {
+        return Err("Extended tee requires branch mean radius <= header mean radius.".into());
+    }
+    if !extended && r_b >= 0.88 * r_h {
         return Err(format!(
             "Conformal O-grid tee requires branch mean radius ({:.1} mm) < 0.88 * header mean radius ({:.1} mm).",
             r_b * 1000.0,
@@ -83,7 +96,9 @@ pub fn generate_conformal_pipe_tee_mesh(cfg: &TeeShellMeshConfig) -> Result<TeeS
     let l_h = cfg.header_length_m.max(r_b * 5.0);
     let l_b = cfg.branch_length_m.max(r_b * 2.0);
 
-    let n_circ_raw = cfg.n_circ.unwrap_or(24).clamp(16, 64);
+    // Extended native geometry candidate only: extra circumferential resolution for
+    // warped equal-tee junction controls. Legacy geometry retains its original cap.
+    let n_circ_raw = cfg.n_circ.unwrap_or(24).clamp(16, if use_extended { 128 } else { 64 });
     let n_circ = ((n_circ_raw + 7) / 8) * 8; // Enforce multiple of 8 so O-grid corners sit at 45/135/225/315 deg
     let q = n_circ / 4;
     let m = n_circ / 8;
@@ -96,10 +111,16 @@ pub fn generate_conformal_pipe_tee_mesh(cfg: &TeeShellMeshConfig) -> Result<TeeS
     let t_pad = cfg.pad_thickness_mm.unwrap_or(0.0).max(0.0) * 0.001;
     let pad_outer_r = cfg.pad_outer_radius_mm.unwrap_or(0.0).max(0.0) * 0.001;
 
-    let phi_int_max = (r_b / r_h).clamp(-0.999, 0.999).asin();
+    let limit = if use_extended { 1.0 } else { 0.999 };
+    let phi_int_max = (r_b / r_h).clamp(-limit, limit).asin();
     let s_int_max = r_h * phi_int_max;
-    let s_patch = (r_h * PI * 0.62).min((s_int_max + 2.5 * t_h).max(s_int_max * 1.65));
-    let x_patch = (l_h * 0.40).min((r_b + 2.5 * t_h).max(r_b * 1.75));
+    let (s_patch, x_patch) = if use_extended {
+        ((r_h * PI * 0.84).min((s_int_max + 2.5 * t_h).max(s_int_max * 1.38)),
+         (l_h * 0.42).min((r_b + 2.5 * t_h).max(r_b * 1.65)))
+    } else {
+        ((r_h * PI * 0.62).min((s_int_max + 2.5 * t_h).max(s_int_max * 1.65)),
+         (l_h * 0.40).min((r_b + 2.5 * t_h).max(r_b * 1.75)))
+    };
 
     let dr_ref = (x_patch - r_b).min(s_patch - s_int_max).max(1e-4);
     let u_04 = (0.4 * t_h / dr_ref).min(0.22);
@@ -153,7 +174,7 @@ pub fn generate_conformal_pipe_tee_mesh(cfg: &TeeShellMeshConfig) -> Result<TeeS
         for ic in 0..n_circ {
             let a = 2.0 * PI * (ic as f64) / (n_circ as f64);
             let x_in = r_b * a.cos();
-            let s_in = r_h * ((r_b * a.sin()) / r_h).clamp(-0.999, 0.999).asin();
+            let s_in = r_h * ((r_b * a.sin()) / r_h).clamp(-limit, limit).asin();
             let (x_out, s_out) = outer_rect_xs(ic);
             let x = (1.0 - u) * x_in + u * x_out;
             let s = (1.0 - u) * s_in + u * s_out;
@@ -333,3 +354,7 @@ pub fn generate_conformal_pipe_tee_mesh(cfg: &TeeShellMeshConfig) -> Result<TeeS
         branch_mean_radius_m: r_b,
     })
 }
+
+#[cfg(test)]
+#[path = "tee_extended_tests.rs"]
+mod tee_extended_tests;

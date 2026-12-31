@@ -1,3 +1,5 @@
+import {beamBenchmarkReview,matchBeamBenchmark} from "./pipeStressBenchmarkCatalog";
+import { SourceProcessLedger } from "./SourceProcessLedger";
 import { useState, useEffect, useMemo } from "react";
 import { PipeStressPriorEvidencePanel } from "./PipeStressPriorEvidencePanel";
 import { PipeStressMaterialPackReview } from "./PipeStressMaterialPackReview";
@@ -85,9 +87,11 @@ export function PipeStressReviewPanel({ network, onTransfer, onPriorTransfer, on
   const outletByProjection=Object.fromEntries(outletWorking.applied.map(p=>[p.id,{evidenceRef:fields[p.id+":evidence"]??"",stiffness:Array.from({length:6},(_,i)=>Array.from({length:6},(_,j)=>val(p.id+":K"+Math.min(i,j)+":"+Math.max(i,j)))),masslessOffsetReviewed:offsetReviewed.includes(p.id),neckAnnulusReviewed:neckReviewed.includes(p.id)}])) as PipeStressReviewInput["outletByProjection"];
   const review = { referenceCase,supportStabilityProfile:exactNormalProfile?"EXACT_NORMAL_REFERENCE" as const:rankProfile?"ACTIVE_RIGID_MODE_RANK" as const:undefined, material, materialBySegment,reviewedMaterialBySegment:materialReceipts,rigidBySegment,taperBySegment, operatingBySegment, supportsByRecord, excludedVisualMarkerProposalIds:applied,selectedCiiIdentityProjectionIds:identityApplied,selectedArcProjectionIds:arcApplied,arcFactorsByComponent,selectedTeeProjectionIds:teeApplied,teeByProjection,selectedOutletProjectionIds:outletApplied,outletByProjection };
   const result = reviewNetworkForPipeStress(network, review);
+  const benchmark=matchBeamBenchmark(network);
   return <section aria-label="Pipe stress source review" className="space-y-2 rounded border border-amber-700 p-2">
     <h3 className="font-semibold text-amber-200">B31.3 candidate · Review source model</h3>
     <PipeStressPriorEvidencePanel onTransfer={onPriorTransfer}/>
+    {benchmark&&<section aria-label="Benchmark validation record" className="rounded border border-sky-700 p-2"><strong>{benchmark.id} · {benchmark.title}</strong><p>Beam FEA vs hand calculation: {benchmark.formula} = {benchmark.referenceMpa.toFixed(6)} MPa. {benchmark.referenceHz!==null?`Fundamental bending analytical reference ${benchmark.referenceHz.toFixed(6)} Hz (two transverse modes). `:""}Prior actual blank UI Rust control verified. Recalculate after review; this loaded model has not solved yet.</p><p>Material E=200 GPa, ν=.3, ρ=7850 kg/m³; explicit fluid density {benchmark.fluidDensity} kg/m³; zero pressure, thermal, corrosion and insulation. Test allowable {(benchmark.allowablePa/1e6).toFixed(0)} MPa.</p><button type="button" onClick={()=>{const b=beamBenchmarkReview(network);if(!b)return;setFields(f=>({...f,...Object.fromEntries(Object.entries(b.material).filter(([,v])=>typeof v==="number").map(([k,v])=>["m:"+k,String(v)])),...Object.fromEntries(Object.entries(b.operatingBySegment["beam-control"]).map(([k,v])=>["beam-control:"+k,String(v)]))}));setLiberal("no");setAccepted(false);}}>Stage exact benchmark review inputs</button></section>}
     <label className="block"><input type="checkbox" checked={rankProfile} onChange={e=>{setRankProfile(e.target.checked);setExactNormalProfile(false);setAccepted(false);}}/> Explicit active-restraint stability review (permit components without anchors only if all six rigid modes are constrained; no artificial anchor; equilibrated stiffness solve)</label>
     <label className="block"><input type="checkbox" checked={exactNormalProfile} onChange={e=>{setExactNormalProfile(e.target.checked);setRankProfile(false);setAccepted(false);}}/> Exact normal cold reference profile (explicit ideal/finite normal, ideal friction and zero-DOF laws)</label>
     <details><summary>Named mechanical reference case (optional)</summary>
@@ -107,6 +111,7 @@ export function PipeStressReviewPanel({ network, onTransfer, onPriorTransfer, on
       <p>Source SHA256: {network.structuralSource.originalSha256??"not captured"}; source records retained separately from graphical topology.</p>
       <ul className="max-h-40 overflow-auto">{Object.values(network.structuralSource.operatingEvidence).filter(q=>q.componentKind!=="PIPE"&&q.componentKind!=="SUPPORT").map(q=><li key={q.componentId}>{q.componentKind} · {q.componentId} · {q.geometryStatus??"geometry review"} {q.bendRadiusMm!==undefined?`R=${q.bendRadiusMm}mm`:""}</li>)}</ul>
     </details>}
+    {network.structuralSource&&<SourceProcessLedger source={network.structuralSource}/>}
     {!!(identityOptions.proposals.length||identityOptions.sectionProposals.length||identityOptions.held.length)&&<details><summary>TopoFix · CII source station identity ({identityOptions.proposals.length} nodes / {identityOptions.sectionProposals.length} sections / {identityOptions.held.length} held)</summary>
       <p>Exact original CII station IDs and reciprocal ports only. Restore exact raw coordinates from display rounding without moving original drawing. Distinct coordinates, reused station numbers or unproven joins remain HOLD.</p>
       <button type="button" onClick={()=>{setIdentitySelected([...identityOptions.proposals,...identityOptions.sectionProposals].map(p=>p.id));setIdentityPreview(null);}}>Select eligible CII identities</button>
@@ -214,11 +219,11 @@ export function PipeStressReviewPanel({ network, onTransfer, onPriorTransfer, on
     </details>
     <details><summary>Reviewed operating conditions ({outletWorking.network.segments.length})</summary>{outletWorking.network.segments.map(seg => {
       const e=network.structuralSource?.operatingEvidence[seg.sourceBinding?.componentId??""];
-      const sourceValues=e?{pressurePa:e.pressure1Pa,deltaTempC:e.temperature1C!==undefined&&e.installationTempC!==undefined?e.temperature1C-e.installationTempC:undefined,fluidDensityKgM3:e.fluidDensityKgM3,insulationMassKgM:e.insulationMassKgM,corrosionAllowanceMm:e.corrosionAllowanceMm}:undefined;
+      const sourceValues=e?{pressurePa:e.pressureBasis==="ABSOLUTE_DECLARED"?undefined:e.pressure1Pa,deltaTempC:e.temperature1C!==undefined&&e.installationTempC!==undefined?e.temperature1C-e.installationTempC:undefined,fluidDensityKgM3:e.fluidDensityKgM3,insulationMassKgM:e.insulationMassKgM,corrosionAllowanceMm:e.corrosionAllowanceMm}:undefined;
       return <details key={seg.id}><summary>{seg.label}</summary>
-        {e&&<div className="text-sky-200">Source {e.materialId??e.materialNumber??"material unknown"} · OD {e.outerDiameterMm??"?"} mm · wall {e.wallThicknessMm??"?"} mm · installation {e.installationTempC??"?"} °C · OPE1 {e.temperature1C??"?"} °C
+        {e&&<div className="text-sky-200">Source {e.materialId??e.materialNumber??"material unknown"} · OD {e.outerDiameterMm??"?"} mm · wall {e.wallThicknessMm??"?"} mm · installation {e.installationTempC??"?"} °C · OPE1 {e.temperature1C??"?"} °C · pressure basis {e.pressureBasis??"unknown"}{e.pressureBasis==="ABSOLUTE_DECLARED"&&" — enter reviewed differential pressure explicitly"}
           <button type="button" onClick={()=>{setAccepted(false);setFields(f=>({...f,...Object.fromEntries(Object.entries(sourceValues??{}).filter(([,v])=>v!==undefined).map(([k,v])=>[seg.id+":"+k,String(v)]))}));}}>Use explicit source values for review</button></div>}
-        {operatingFields.filter(([k])=>!rigidIds.has(seg.id)||k==="pressurePa"||k==="deltaTempC").map(([k,label])=>input(seg.id+":"+k,label,sourceValues?.[k]!==undefined?String(sourceValues[k]):k==="pressurePa"?String(seg.operatingPressurePa):k==="fluidDensityKgM3"?String(seg.fluidDensityKgM3):undefined))}
+        {operatingFields.filter(([k])=>!rigidIds.has(seg.id)||k==="pressurePa"||k==="deltaTempC").map(([k,label])=>input(seg.id+":"+k,label,sourceValues?.[k]!==undefined?String(sourceValues[k]):k==="pressurePa"?(e?.pressureBasis==="ABSOLUTE_DECLARED"?undefined:String(seg.operatingPressurePa)):k==="fluidDensityKgM3"?String(seg.fluidDensityKgM3):undefined))}
       </details>;
     })}</details>
     {ciiProposals.length>0&&<details><summary>CII restraint source review ({ciiProposals.length} exact source rows)</summary>

@@ -90,6 +90,7 @@ export interface AsmeLocalStrainCheck {
 }
 
 export interface PlasticityPort {
+  cancelAdvancedWasm?():boolean;
   sampleHardeningCurve(
     youngsModulusPa: number,
     yieldStrengthPa: number,

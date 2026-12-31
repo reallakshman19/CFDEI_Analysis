@@ -37,7 +37,7 @@ export class LbmWebGpuClient implements LbmSolverPort {
         compute: { module, entryPoint: "csLbmStep" },
       });
       this.gpuDevice = device;
-      this._backendKind = "webgpu";
+      this._backendKind = "cpu-f32"; // GPU pipeline compiled; no GPU dispatch performed.
     } catch {
       this._backendKind = "cpu-f32";
     }

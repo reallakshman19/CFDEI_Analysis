@@ -26,6 +26,7 @@ import { buildEiDemoNetwork, type EiDemoNetworkId } from "./eiDemoNetworks";
 import { FeatureBrowser } from "./FeatureBrowser";
 import { deleteSelectedEntity } from "./piping/aivFivNetworkOps";
 import { PropertiesInspector } from "./PropertiesInspector";
+import type {EiPrototypeTool} from "./piping/eiPrototypeControlCatalog";
 import type { StudioWorkspaceMode } from "./StudioRibbon";
 import { deleteNodeCommand, updateNodeCommand } from "./useCadActions";
 import { assignMaterialCommand } from "./useEngineeringCoupling";
@@ -56,6 +57,7 @@ export interface StudioLeftSidebarProps {
   onSetPipingSel: (hit: PipingPickHit | null) => void;
   onSetPipingNet: (next: PipingNetworkSpec, label?: string) => void;
   onNewBlankPiping: () => void;
+  onOpenEiTool?: (tool:EiPrototypeTool)=>void;
   onTriggerPcfImport: () => void;
   onTriggerEitImport?: () => void;
   onTriggerUxmlImport?: () => void;
@@ -75,7 +77,8 @@ export function StudioLeftSidebar(p: StudioLeftSidebarProps) {
           report={p.pipingReport}
           selectedId={p.pipingSel?.id ?? null}
           onSelect={(kind, id) => p.onSetPipingSel({ kind, id })}
-          onNewBlank={p.onNewBlankPiping}
+          onNewBlank={p.onNewBlankPiping} onOpenEiTool={p.onOpenEiTool}
+          onLoadBenchmark={net=>{p.onSetPipingNet(net,"Load engineering benchmark");p.onSetPipingSel(null);p.onFitViewport();}}
           onLoadDemo={(id: EiDemoNetworkId) => {
             p.onSetPipingNet(buildEiDemoNetwork(id), `Load EI Demo ${id}`);
             p.onSetPipingSel(null);

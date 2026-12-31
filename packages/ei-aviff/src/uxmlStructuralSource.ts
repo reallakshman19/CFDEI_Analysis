@@ -10,12 +10,23 @@ function evidence(c:RawRecord,units:RawRecord):PipeSourceOperatingEvidence {
   const temp=(v:unknown)=>{const n=get(v);if(n===undefined)return undefined;return ["C","DEGC","CELSIUS"].includes(temperatureUnit)?n:["F","DEGF","FAHRENHEIT"].includes(temperatureUnit)?(n-32)*5/9:temperatureUnit==="K"?n-273.15:undefined;};
   const factors:Record<string,number>={PA:1,KPA:1000,MPA:1e6,BAR:1e5,BARG:1e5,BARA:1e5,PSI:6894.757293168,PSIG:6894.757293168,PSIA:6894.757293168};
   const press=(v:unknown)=>{const n=get(v),scale=factors[pressureUnit];return n!==undefined&&scale!==undefined?n*scale:undefined;};
-  const insulationThicknessMm=get(a["INSULATION-THICKNESS"]),insulationDensityKgM3=get(a["INSULATION-DENSITY-KG-M3"]);
+  const lengthFactor:Record<string,number>={MM:1,CM:10,M:1000,IN:25.4,FT:304.8};
+  const weightFactor:Record<string,number>={KG:1,G:.001,LB:.45359237,LBS:.45359237};
+  const lf=lengthFactor[strVal(units.length).toUpperCase()],wf=weightFactor[strVal(units.weight).toUpperCase()];
+  const nonnegative=(v:unknown)=>{const n=get(v);return finite(n)&&n>=0?n:undefined;};
+  const lengthMm=(v:unknown)=>{const n=nonnegative(v);return n!==undefined&&lf!==undefined?n*lf:undefined;};
+  const rawExplicitMass=a["DRY-MASS-KG"]??a.dryMassKg??m.weightKg,explicitMass=nonnegative(rawExplicitMass),declaredWeight=nonnegative(a.WEIGHT);
+  const declaredKg=declaredWeight!==undefined&&wf!==undefined?declaredWeight*wf:undefined;
+  const dryMassConflict=rawExplicitMass!==undefined&&(explicitMass===undefined||(declaredKg!==undefined&&Math.abs(explicitMass-declaredKg)>1e-8*Math.max(1,explicitMass)));
+  const componentDryMassKg=dryMassConflict?undefined:explicitMass??declaredKg;
+  const dryMassBasis=componentDryMassKg===undefined?undefined:explicitMass!==undefined?"EXPLICIT_KG" as const:componentDryMassKg!==undefined?"DECLARED_WEIGHT_UNIT" as const:undefined;
+  const pressureBasis=/^(BARA|PSIA)$/.test(pressureUnit)?"ABSOLUTE_DECLARED" as const:/^(BARG|PSIG)$/.test(pressureUnit)?"GAUGE_DECLARED" as const:"REFERENCE_UNSPECIFIED" as const;
+  const insulationThicknessMm=lengthMm(a["INSULATION-THICKNESS"]),insulationDensityKgM3=get(a["INSULATION-DENSITY-KG-M3"]);
   const insulationMassKgM=insulationThicknessMm===0?0:finite(outerDiameterMm)&&finite(insulationThicknessMm)&&finite(insulationDensityKgM3)&&outerDiameterMm>0&&insulationThicknessMm>=0&&insulationDensityKgM3>=0
     ?Math.PI*((outerDiameterMm/2000+insulationThicknessMm/1000)**2-(outerDiameterMm/2000)**2)*insulationDensityKgM3:undefined;
   return {componentId:strVal(c.id),componentKind:strVal(c.normalizedType||c.type),materialId,materialNumber,outerDiameterMm,wallThicknessMm,
     installationTempC:temp(a["INSTALLATION-TEMPERATURE"]),temperature1C:temp(a["TEMPERATURE-1"]),temperature2C:temp(a["TEMPERATURE-2"]),
-    pressure1Pa:press(a["PRESSURE-1"]),pressure2Pa:press(a["PRESSURE-2"]),corrosionAllowanceMm:get(a["CORROSION-ALLOWANCE"]),
+    pressure1Pa:press(a["PRESSURE-1"]),pressure2Pa:press(a["PRESSURE-2"]),corrosionAllowanceMm:lengthMm(a["CORROSION-ALLOWANCE"]),pressureBasis,componentDryMassKg,dryMassBasis,dryMassConflict:dryMassConflict||undefined,
     fluidDensityKgM3:get(a["FLUID-DENSITY-KG-M3"]??m.fluidDensityKgM3),metalDensityKgM3:get(a["MATERIAL-DENSITY-KG-M3"]??m.materialDensityKgM3),
     insulationThicknessMm,insulationDensityKgM3,insulationMassKgM,bendRadiusMm:get(g.bendRadiusMm??a["BEND-RADIUS-MM"]),geometryStatus:strVal(d.engineeringGeometryStatus)||undefined};
 }

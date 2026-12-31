@@ -54,10 +54,10 @@ export function ColdVsHotModesSvg({
   const barW = Math.min(28, grpW * 0.34);
 
   return (
-    <svg viewBox={`0 0 ${w} ${h}`} className="w-full rounded border border-slate-800 bg-slate-950">
+    <svg role="img" aria-label="Cold and hot pipe modal frequencies" viewBox={`0 0 ${w} ${h}`} className="w-full rounded border border-slate-800 bg-slate-950">
       <line x1={padL} y1={padT + ph} x2={w - padR} y2={padT + ph} stroke="#1e293b" strokeWidth="1" />
       <text x={padL} y={11} fill="#94a3b8" fontSize="8" fontFamily="monospace">
-        Active-Support Modal Shift: Cold SUS (sky) vs Hot Operating OPE (amber) [Hz]
+        Active-Support Modal Shift: SUS / OPE — both use the entered fluid density [Hz]
       </text>
       {Array.from({ length: count }, (_, i) => {
         const cx = padL + (i + 0.5) * grpW;
@@ -67,8 +67,8 @@ export function ColdVsHotModesSvg({
           <g key={i}>
             <rect x={cx - barW - 2} y={padT + ph - hCold} width={barW} height={Math.max(1, hCold)} fill="#38bdf8" rx="1.5" />
             <rect x={cx + 2} y={padT + ph - hHot} width={barW} height={Math.max(1, hHot)} fill="#f59e0b" rx="1.5" />
-            <text x={cx - barW * 0.5 - 2} y={padT + ph - hCold - 2} textAnchor="middle" fill="#7dd3fc" fontSize="7.5" fontFamily="monospace">{coldHz[i].toFixed(1)}</text>
-            <text x={cx + barW * 0.5 + 2} y={padT + ph - hHot - 2} textAnchor="middle" fill="#fcd34d" fontSize="7.5" fontFamily="monospace">{hotHz[i].toFixed(1)}</text>
+            <text data-testid={`cold-mode-${i+1}-hz`} x={cx - barW * 0.5 - 2} y={padT + ph - hCold - 2} textAnchor="middle" fill="#7dd3fc" fontSize="7.5" fontFamily="monospace">{coldHz[i].toFixed(3)}</text>
+            <text data-testid={`hot-mode-${i+1}-hz`} x={cx + barW * 0.5 + 2} y={padT + ph - hHot - 2} textAnchor="middle" fill="#fcd34d" fontSize="7.5" fontFamily="monospace">{hotHz[i].toFixed(3)}</text>
             <text x={cx} y={h - 6} textAnchor="middle" fill="#94a3b8" fontSize="8" fontFamily="monospace">Mode {i + 1}</text>
           </g>
         );

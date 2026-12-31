@@ -74,6 +74,7 @@ export function TeeSubmodelModal({ open, teePort, savedSeed, onDisplayInViewport
   }, [savedSeed]);
 
   const [busy, setBusy] = useState(false);
+  const [previewInfo,setPreviewInfo]=useState<string|null>(null);
   const [errorText, setErrorText] = useState<string | null>(null);
   const [staticRes, setStaticRes] = useState<TeeSubmodelStaticResult | null>(null);
   const [modalRes, setModalRes] = useState<TeeModalBandResult | null>(null);
@@ -101,13 +102,16 @@ export function TeeSubmodelModal({ open, teePort, savedSeed, onDisplayInViewport
     catch { return null; }
   }, [teePort, acousticSpec]);
 
+  const extended=(spec.branchOdMm-spec.branchWallMm)>=0.88*(spec.headerOdMm-spec.headerWallMm);
+  useEffect(()=>{setStaticRes(null);setModalRes(null);setAivRes(null);setErrorText(null);setPreviewInfo(null);onDisplayInViewport(null);},[spec]);
   if (!open) return null;
 
   const handlePreviewMesh = () => {
     if (!teePort) return;
-    setErrorText(null);
+    setPreviewInfo(null);setErrorText(null);
     try {
       const m = teePort.buildPreviewMesh(spec);
+      setPreviewInfo(`${m.nodeCount} nodes · ${m.quadCount} quads · geometry only`);
       onDisplayInViewport({
         nodeCoordsF32: m.nodeCoordsF32, quadConnU32: m.quadConnU32,
         elemRegion: m.elemRegion, weldToeRing: m.weldToeRing,
@@ -118,7 +122,7 @@ export function TeeSubmodelModal({ open, teePort, savedSeed, onDisplayInViewport
   };
 
   const handleSolveStatic = async () => {
-    if (!teePort) return;
+    if (!teePort||extended) return;
     setBusy(true); setErrorText(null);
     try {
       const res = await teePort.solveStaticSubmodel({
@@ -136,7 +140,7 @@ export function TeeSubmodelModal({ open, teePort, savedSeed, onDisplayInViewport
   };
 
   const handleSolveModalBand = async () => {
-    if (!teePort) return;
+    if (!teePort||extended) return;
     setBusy(true); setErrorText(null);
     try {
       setModalRes(await teePort.solveModalBand({
@@ -148,7 +152,7 @@ export function TeeSubmodelModal({ open, teePort, savedSeed, onDisplayInViewport
   };
 
   const handleSolveAiv3dPsd = async () => {
-    if (!teePort) return;
+    if (!teePort||extended) return;
     setBusy(true); setErrorText(null);
     try {
       const res = await teePort.solveTeeAiv3dPsd({
@@ -186,7 +190,8 @@ export function TeeSubmodelModal({ open, teePort, savedSeed, onDisplayInViewport
           <div className="flex gap-1.5">
             <button type="button" onClick={handlePreviewMesh} className="rounded bg-sky-700 px-2 py-1 text-white hover:bg-sky-600">Preview 3D Mesh</button>
             <button type="button" onClick={() => onDisplayInViewport(null)} className="rounded bg-slate-800 px-2 py-1 text-slate-300 hover:bg-slate-700">Clear 3D</button>
-            <button type="button" onClick={onClose} className="rounded bg-slate-800 px-2.5 py-1 text-slate-200 hover:bg-slate-700">Close</button>
+            {busy&&teePort?.cancelAdvancedWasm&&<button type="button" onClick={()=>teePort.cancelAdvancedWasm?.()} className="rounded bg-rose-700 px-2 py-1 text-white">Cancel solve</button>}
+          <button type="button" onClick={()=>{teePort?.cancelAdvancedWasm?.();onClose();}} className="rounded bg-slate-800 px-2.5 py-1 text-slate-200 hover:bg-slate-700">Close</button>
           </div>
         </div>
 
@@ -199,19 +204,21 @@ export function TeeSubmodelModal({ open, teePort, savedSeed, onDisplayInViewport
               </div>
             )}
             <div className="text-[11px] font-semibold uppercase tracking-wider text-sky-400">3D Conformal Tee &amp; Pad Geometry</div>
+            {previewInfo&&<p role="status" className="text-sky-300">{previewInfo}</p>}
+            {extended&&<p role="status" className="text-amber-300">Extended tee: geometry-only preview. Pressure, modal and PSD solves HOLD pending independent qualification.</p>}
             <div className="grid grid-cols-2 gap-1.5">
               <label className="space-y-0.5"><span className="text-slate-400">Header OD (mm)</span>
-                <input type="number" step={10} value={spec.headerOdMm} onChange={(e) => setSpec({ ...spec, headerOdMm: Number(e.target.value) })} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono" /></label>
+                <input type="number" step={10} disabled={busy} value={spec.headerOdMm} onChange={(e) => setSpec({ ...spec, headerOdMm: Number(e.target.value) })} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono" /></label>
               <label className="space-y-0.5"><span className="text-slate-400">Header t (mm)</span>
-                <input type="number" step={0.5} value={spec.headerWallMm} onChange={(e) => setSpec({ ...spec, headerWallMm: Number(e.target.value) })} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono" /></label>
+                <input type="number" step={0.5} disabled={busy} value={spec.headerWallMm} onChange={(e) => setSpec({ ...spec, headerWallMm: Number(e.target.value) })} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono" /></label>
               <label className="space-y-0.5"><span className="text-slate-400">Branch OD (mm)</span>
-                <input type="number" step={5} value={spec.branchOdMm} onChange={(e) => setSpec({ ...spec, branchOdMm: Number(e.target.value) })} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono" /></label>
+                <input type="number" step={5} disabled={busy} value={spec.branchOdMm} onChange={(e) => setSpec({ ...spec, branchOdMm: Number(e.target.value) })} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono" /></label>
               <label className="space-y-0.5"><span className="text-slate-400">Branch t (mm)</span>
-                <input type="number" step={0.5} value={spec.branchWallMm} onChange={(e) => setSpec({ ...spec, branchWallMm: Number(e.target.value) })} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono" /></label>
+                <input type="number" step={0.5} disabled={busy} value={spec.branchWallMm} onChange={(e) => setSpec({ ...spec, branchWallMm: Number(e.target.value) })} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono" /></label>
               <label className="space-y-0.5"><span className="text-slate-400">Pad Thick (mm)</span>
-                <input type="number" step={1} value={spec.padThicknessMm ?? 0} onChange={(e) => setSpec({ ...spec, padThicknessMm: Math.max(0, Number(e.target.value)) })} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono" /></label>
+                <input type="number" step={1} disabled={busy} value={spec.padThicknessMm ?? 0} onChange={(e) => setSpec({ ...spec, padThicknessMm: Math.max(0, Number(e.target.value)) })} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono" /></label>
               <label className="space-y-0.5"><span className="text-slate-400">Pad Radius (mm)</span>
-                <input type="number" step={5} value={spec.padOuterRadiusMm ?? 165} onChange={(e) => setSpec({ ...spec, padOuterRadiusMm: Number(e.target.value) })} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono" /></label>
+                <input type="number" step={5} disabled={busy} value={spec.padOuterRadiusMm ?? 165} onChange={(e) => setSpec({ ...spec, padOuterRadiusMm: Number(e.target.value) })} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono" /></label>
             </div>
 
             {tab === "aiv3d" ? (
@@ -237,7 +244,7 @@ export function TeeSubmodelModal({ open, teePort, savedSeed, onDisplayInViewport
                   <label className="space-y-0.5"><span className="text-slate-400">Exposure (hrs)</span>
                     <input type="number" step={1} value={exposureHours} onChange={(e) => setExposureHours(Number(e.target.value))} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono" /></label>
                 </div>
-                <button type="button" disabled={busy} onClick={() => void handleSolveAiv3dPsd()}
+                <button type="button" disabled={busy||extended} onClick={() => void handleSolveAiv3dPsd()}
                   className="w-full rounded bg-rose-600 py-2 font-semibold text-white hover:bg-rose-500 disabled:opacity-40">
                   {busy ? "Solving 3D MITC4 Tensor-PSD in Rust WASM..." : "Run 3D AIV Tensor-PSD + Dirlik Fatigue (Rust WASM)"}
                 </button>
@@ -254,10 +261,10 @@ export function TeeSubmodelModal({ open, teePort, savedSeed, onDisplayInViewport
                   <label className="space-y-0.5"><span className="text-slate-400">Band Max (Hz)</span>
                     <input type="number" step={50} value={bandMaxHz} onChange={(e) => setBandMaxHz(Number(e.target.value))} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono" /></label>
                 </div>
-                <button type="button" disabled={busy} onClick={() => void handleSolveStatic()} className="w-full rounded bg-emerald-600 py-1.5 font-semibold text-white hover:bg-emerald-500 disabled:opacity-40">
+                <button type="button" disabled={busy||extended} onClick={() => void handleSolveStatic()} className="w-full rounded bg-emerald-600 py-1.5 font-semibold text-white hover:bg-emerald-500 disabled:opacity-40">
                   {busy ? "Solving Static MITC4..." : "Solve 3D MITC4 Pressure + IIW Hot-Spots"}
                 </button>
-                <button type="button" disabled={busy} onClick={() => void handleSolveModalBand()} className="w-full rounded bg-indigo-600 py-1.5 font-semibold text-white hover:bg-indigo-500 disabled:opacity-40">
+                <button type="button" disabled={busy||extended} onClick={() => void handleSolveModalBand()} className="w-full rounded bg-indigo-600 py-1.5 font-semibold text-white hover:bg-indigo-500 disabled:opacity-40">
                   {busy ? "Running sp_lu Shift-Invert..." : "Extract Shifted AIV Shell Modes (sp_lu)"}
                 </button>
               </div>
@@ -278,9 +285,10 @@ export function TeeSubmodelModal({ open, teePort, savedSeed, onDisplayInViewport
                         3D MITC4 Cross-Modal Preumont/Segalman PSD ({aivRes.extractedModeCount} modes · {aivRes.dofCount.toLocaleString()} DOFs)
                       </span>
                       <span className={`rounded px-2 py-0.5 font-mono text-[11px] font-bold ${aivRes.passesDirlik ? "bg-emerald-950 text-emerald-300" : "bg-rose-950 text-rose-300"}`}>
-                        {aivRes.passesDirlik ? "PASS DIRLIK" : "FAIL AIV FATIGUE"}
+                        {aivRes.passesDirlik ? "CANDIDATE DAMAGE ≤ 1 · NOT QUALIFIED" : "CANDIDATE DAMAGE > 1 · REVIEW"}
                       </span>
                     </div>
+                    <p className="text-amber-300">Local tensor PSD and weld fatigue remain independently unqualified.</p>
                     <div className="grid grid-cols-2 gap-2">
                       <PolarAivRmsSvg points={aivRes.polarFatigue} />
                       <AivTensorPsdChart curve={aivRes.governingPsdCurve} />

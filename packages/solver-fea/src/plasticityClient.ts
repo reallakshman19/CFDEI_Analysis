@@ -1,3 +1,5 @@
+import {advancedWorkerAvailable,invokeAdvancedWasm,cancelAdvancedWasm} from "./multiPhysicsWorkerHost";
+import {assertWasmHeapSafe,estimateTetSolidSolveBytes} from "./wasmMemoryGuard";
 import type {
   AsmeLocalStrainCheck,
   J2HardeningSpec,
@@ -114,6 +116,7 @@ function mapLoadCurve(raw: Array<Record<string, number>>): LoadStepPoint[] {
 }
 
 export class PlasticityClient implements PlasticityPort {
+  cancelAdvancedWasm():boolean{return cancelAdvancedWasm(this);}
   sampleHardeningCurve(e: number, sy: number, h: J2HardeningSpec, maxEps = 0.05) {
     return sampleHardeningCurveTs(e, sy, h, maxEps);
   }
@@ -125,6 +128,7 @@ export class PlasticityClient implements PlasticityPort {
   }
 
   async solveThickCylinderLimitLoad(req: ThickCylinderLimitRequest): Promise<ThickCylinderLimitResult> {
+    if(advancedWorkerAvailable())return invokeAdvancedWasm<ThickCylinderLimitResult>(this,"plasticCylinder",req);
     const wasm = await ensureRustFeaWasm();
     const raw = wasm.run_thick_cylinder_limit_load_wasm({
       inner_radius_m: req.innerRadiusM,
@@ -157,6 +161,8 @@ export class PlasticityClient implements PlasticityPort {
   }
 
   async solveMeshPlasticity(req: PlasticityStudyRequest): Promise<PlasticityStudyResult> {
+    if(advancedWorkerAvailable())return invokeAdvancedWasm<PlasticityStudyResult>(this,"plasticMesh",req);
+    assertWasmHeapSafe(estimateTetSolidSolveBytes(req.mesh.qualityStats.nodeCount,req.mesh.qualityStats.elementCount,req.mesh.elementType,"j2_plasticity"));
     const wasm = await ensureRustFeaWasm();
     const baseCfg = buildRustSolveConfig(req.doc, req.study, req.mesh);
     const connU32 = new Uint32Array(

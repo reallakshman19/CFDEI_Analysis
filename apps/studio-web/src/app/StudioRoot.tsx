@@ -1,3 +1,5 @@
+import {StudioErrorBoundary} from "../ui/StudioErrorBoundary";
+import {useSceneStore} from "../state";
 import { OcctKernelClient } from "@g3d/kernel-occt";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { App } from "../App";
@@ -31,7 +33,7 @@ export function StudioRoot() {
   }, [ports]);
 
   return (
-    <App
+    <StudioErrorBoundary getEmergencyDocument={()=>useSceneStore.getState().document}><App
       kernel={kernel}
       simulationActions={simulationActions}
       onEnsureEngineeringPorts={ensurePorts}
@@ -49,6 +51,6 @@ export function StudioRoot() {
       surgeNetPort={ports?.surgeNetPort}
       pipeStressPort={ports?.pipeStressPort}
       openFoamDaemonPort={ports?.openFoamDaemonPort}
-    />
+    /></StudioErrorBoundary>
   );
 }

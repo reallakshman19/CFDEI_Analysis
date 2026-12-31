@@ -23,6 +23,9 @@ pub mod plasticity;
 pub mod post;
 pub mod psd;
 pub mod shell_mitc4;
+pub mod shell_harmonic_linear;
+pub mod shell_inertia;
+pub mod geom_tl_control;
 pub mod tee_shell_mesh;
 pub mod solver;
 pub mod stress;
@@ -33,6 +36,12 @@ pub mod types;
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tee_ccx_reference;
+#[cfg(test)]
+mod cylinder_pressure_reference;
+#[cfg(test)]
+mod cylinder_harmonic_reference;
 
 #[cfg(feature = "wasm-threads")]
 pub use wasm_bindgen_rayon::init_thread_pool;

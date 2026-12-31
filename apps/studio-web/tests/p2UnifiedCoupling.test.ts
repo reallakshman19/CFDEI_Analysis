@@ -49,7 +49,7 @@ describe("Milestone P2 — Unified Project Model, Closed-Loop Physics Coupling &
     expect(replayed.engineering?.teeSubmodel?.acoustic?.p1Pa).toBe(80e5);
   });
 
-  it("closes EI -> 3D Tee AIV, EI -> B31.3 Stress, V1.1 Acoustic -> B31.3 OCC, and V1.2 Surge -> B31.3 OCC loops", () => {
+  it("replays historical synthetic coupling examples; OCC convergence is not physical dynamic transfer qualification", () => {
     const eiNet = buildEiDemoNetwork("flare_blowdown_aiv");
     const eiRep = evaluatePipingNetwork(eiNet);
 

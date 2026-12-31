@@ -132,8 +132,85 @@ export interface PipeSpanModalResult {
 }
 
 export interface FluidDynamicsPort {
+  reviewPressureField?(spec:ReviewedPressureFieldSpec):ReviewedPressureFieldResult;
+  solveReviewedForceSpectrum?(spec:ReviewedForceHistorySpec):ReviewedForceSpectrumResult;
+  solveElbowPlugMomentum?(spec:ElbowPlugMomentumSpec):ElbowPlugMomentumResult;
   solveAcousticTmm(spec: AcousticTmmSpec): AcousticTmmResult;
   solveWaterHammerMoc(spec: WaterHammerMocSpec): WaterHammerMocResult;
   solveModalTransient(spec: ModalTransientSpec): ModalTransientResult;
   evaluatePipeSpanModal(spec: PipeSpanModalSpec): PipeSpanModalResult;
+}
+
+export type HorizontalTangent="+X"|"-X"|"+Z"|"-Z";
+export interface ElbowPlugMomentumSpec {
+  sourceId:string;
+  innerDiameterMm:number;
+  centerlineRadiusM:number;
+  liquidDensityKgM3:number;
+  gasDensityKgM3:number;
+  plugVelocityMs:number;
+  plugLengthM:number;
+  inletTangent:HorizontalTangent;
+  outletTangent:HorizontalTangent;
+  sampleCount:number;
+}
+export interface ElbowPlugMomentumResult {
+  method:"PRESCRIBED_NO_SLIP_PLUG_MOMENTUM";
+  source:ElbowPlugMomentumSpec;
+  status:"HOLD_TOTAL_FORCE_AND_STRUCTURAL_TRANSFER";
+  bendLengthM:number;
+  samples:{timeS:number;liquidArcLengthM:number;momentumForceN:[number,number,number];excessOverGasN:[number,number,number]}[];
+}
+
+export interface ReviewedForceHistorySpec {
+  sourceId:string;
+  frameId:string;
+  pointOrPatchId:string;
+  antiAliasAndFullRecordReviewed:boolean;
+  samples:{timeS:number;forceN:[number,number,number]}[];
+  /** Exact power-of-two segment length; whole synchronized source must be retained. */
+  segmentSamples:number;
+  /** 0 or half segment, for a whole-record Welch partition. */
+  overlapSamples:number;
+}
+export interface ReviewedForceSpectrumResult {
+  method:"SYNCHRONOUS_SIGNED_WELCH_FORCE_CSD";
+  status:"HOLD_STRUCTURAL_TRANSFER";
+  source:ReviewedForceHistorySpec;
+  sampleRateHz:number;
+  frequencyResolutionHz:number;
+  segmentCount:number;
+  /** Mean-square response of demeaned windowed records, normalized by window energy. */
+  windowedVarianceN2:[number,number,number];
+  integratedAutoPsdN2:[number,number,number];
+  relativeParsevalError:number;
+  /** Cross convention Sij = Xi conjugate(Xj), one-sided; cross terms XY/XZ/YZ. */
+  bins:{frequencyHz:number;autoN2Hz:[number,number,number];crossRealN2Hz:[number,number,number];crossImagN2Hz:[number,number,number];coherence:[number|null,number|null,number|null]}[];
+}
+
+export interface ReviewedPressureFieldSpec {
+  sourceId:string;
+  meshId:string;
+  fieldName:"p"|"pAbsolute";
+  basis:"KINEMATIC_GAUGE_M2S2"|"DYNAMIC_GAUGE_PA"|"ABSOLUTE_PA";
+  referenceAbsolutePa?:number;
+  densityKgM3?:number;
+  vaporPressurePa:number;
+  temperatureK:number;
+  pressureUncertaintyPa:number;
+  fullFieldAndDatumReviewed:boolean;
+  expectedCellCount:number;
+  cells:{cellId:string;positionM:[number,number,number];volumeM3:number;pressure:number}[];
+}
+export interface ReviewedPressureFieldResult {
+  method:"SPATIAL_ABSOLUTE_PRESSURE_VAPOR_DIAGNOSTIC";
+  status:"HOLD_PHASE_CHANGE_MODEL"|"REVIEW_SATURATION_UNCERTAINTY"|"NO_SUBSATURATION_IN_REVIEWED_CELLS_ONLY";
+  source:ReviewedPressureFieldSpec;
+  minAbsolutePa:number;
+  minCellId:string;
+  minPositionM:[number,number,number];
+  totalVolumeM3:number;
+  subsaturationVolumeM3:number;
+  nearSaturationVolumeM3:number;
+  cells:{cellId:string;positionM:[number,number,number];absolutePa:number;marginPa:number;class:"BELOW"|"UNCERTAIN"|"ABOVE"}[];
 }

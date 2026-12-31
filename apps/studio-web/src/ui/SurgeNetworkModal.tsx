@@ -1,5 +1,6 @@
 import type { SurgeNetworkPort, SurgeNetworkResult, SurgeNetworkSpec } from "@g3d/core-contracts";
 import { useMemo, useState } from "react";
+import { downloadDynamicEnvelope } from "./dynamicEnvelopeReceipt";
 import { BendThrustBars, SurgeEnvelopeHistorySvg, VaporCavityAndPumpSvg } from "./SurgeNetworkCharts";
 
 export interface SurgeNetworkModalProps {
@@ -116,7 +117,7 @@ export function SurgeNetworkModal({ open, surgePort, onPushThrustsToPipeStress, 
   const [useAirValve, setUseAirValve] = useState(false);
   const [useReliefValve, setUseReliefValve] = useState(false);
 
-  const [wasmRes, setWasmRes] = useState<SurgeNetworkResult | null>(null);
+  const [completed, setWasmRes] = useState<{ inputKey: string; result: SurgeNetworkResult } | null>(null);
   const [busy, setBusy] = useState(false);
   const [errText, setErrText] = useState<string | null>(null);
 
@@ -130,13 +131,15 @@ export function SurgeNetworkModal({ open, surgePort, onPushThrustsToPipeStress, 
     [surgePort, netSpec]
   );
 
+  const inputKey = JSON.stringify(netSpec);
+  const wasmRes = completed?.inputKey === inputKey ? completed.result : null;
   const shown = wasmRes ?? liveRes;
   if (!open) return null;
 
   const handleVerifyWasm = async () => {
     if (!surgePort) return;
     setBusy(true); setErrText(null);
-    try { setWasmRes(await surgePort.solveSurgeNetworkWasm(netSpec)); }
+    try { setWasmRes({ inputKey, result: await surgePort.solveSurgeNetworkWasm(netSpec) }); }
     catch (err) { setErrText(err instanceof Error ? err.message : String(err)); }
     finally { setBusy(false); }
   };
@@ -152,7 +155,8 @@ export function SurgeNetworkModal({ open, surgePort, onPushThrustsToPipeStress, 
               Column Separation · Pump Coastdown · Surge Vessel · 3D Bend Thrusts
             </span>
           </div>
-          <button type="button" onClick={onClose} className="rounded bg-slate-800 px-2.5 py-1 text-slate-200 hover:bg-slate-700">Close</button>
+          {busy&&surgePort?.cancelAdvancedWasm&&<button type="button" onClick={()=>surgePort.cancelAdvancedWasm?.()} className="rounded bg-rose-700 px-2 py-1 text-white">Cancel solve</button>}
+          <button type="button" onClick={()=>{surgePort?.cancelAdvancedWasm?.();onClose();}} className="rounded bg-slate-800 px-2.5 py-1 text-slate-200 hover:bg-slate-700">Close</button>
         </div>
 
         <div className="grid grid-cols-1 gap-4 overflow-y-auto p-4 text-xs md:grid-cols-12">
@@ -193,11 +197,12 @@ export function SurgeNetworkModal({ open, surgePort, onPushThrustsToPipeStress, 
               Tip: Increase <strong className="text-sky-300">Surge Vessel</strong> from 0 to 1.2 m³ (or increase Pump Inertia) to watch DVCM column separation vanish and peak surge pressure drop in real time.
             </div>
 
-            {shown && onPushThrustsToPipeStress && (
-              <button type="button" onClick={() => onPushThrustsToPipeStress(netSpec, shown)}
-                className="w-full rounded bg-orange-600 py-1.5 font-semibold text-white hover:bg-orange-500">
-                Push 3D Bend Thrusts → B31.3 Stress (V1.3)
-              </button>
+            {shown && (
+              <div className="space-y-1 rounded border border-amber-800 bg-amber-950/20 p-2 text-[11px] text-amber-200">
+                <div role="note">Structural transfer HOLD. Independent node peak times are not simultaneous structural loads. A reviewed 3D match is required.</div>
+                {onPushThrustsToPipeStress && <button type="button" onClick={() => onPushThrustsToPipeStress(netSpec, shown)} className="w-full rounded border border-amber-700 py-1.5">Stage source inputs (no structural loads)</button>}
+                <button type="button" onClick={() => downloadDynamicEnvelope("surge", netSpec, shown, wasmRes ? "Rust WASM" : "TypeScript")} className="w-full rounded border border-slate-600 py-1.5">Export screening envelope receipt</button>
+              </div>
             )}
             <button type="button" disabled={busy} onClick={() => void handleVerifyWasm()}
               className="w-full rounded bg-sky-600 py-2 font-semibold text-white hover:bg-sky-500 disabled:opacity-40">

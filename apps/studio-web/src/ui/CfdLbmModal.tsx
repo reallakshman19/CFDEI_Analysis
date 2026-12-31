@@ -1,3 +1,4 @@
+import {VofPlugControlFields,VOF_PLUG_EXAMPLE} from "./VofPlugControlFields";
 import type {
   CfdExporterPort,
   LbmFieldView,
@@ -50,6 +51,7 @@ export function CfdLbmModal({ open, caseName, seedFoamSpec, cfdExporter, lbmSolv
   const [fieldView, setFieldView] = useState<LbmFieldView>("velocity");
   const [running, setRunning] = useState(false);
   const [frame, setFrame] = useState<LbmSliceFrame | null>(null);
+  const [lbmError,setLbmError]=useState("");
 
   // OpenFOAM escape-hatch case spec
   const [foamSpec, setFoamSpec] = useState<OpenFoamCaseSpec>({
@@ -67,10 +69,8 @@ export function CfdLbmModal({ open, caseName, seedFoamSpec, cfdExporter, lbmSolv
   });
   const [selectedFileIdx, setSelectedFileIdx] = useState(0);
 
-  const foamBundle = useMemo(
-    () => (cfdExporter ? cfdExporter.generateOpenFoamCase({ ...foamSpec, caseName: foamSpec.caseName || caseName }) : null),
-    [cfdExporter, foamSpec, caseName]
-  );
+  const foamBuild=useMemo(()=>{try{return {bundle:cfdExporter?.generateOpenFoamCase({...foamSpec,caseName:foamSpec.caseName||caseName})??null,error:""};}catch(e){return {bundle:null,error:String(e)};}},[cfdExporter,foamSpec,caseName]);
+  const foamBundle=foamBuild.bundle;
 
   useEffect(() => {
     if (open && seedFoamSpec) {
@@ -85,8 +85,7 @@ export function CfdLbmModal({ open, caseName, seedFoamSpec, cfdExporter, lbmSolv
     let active = true;
     void lbmSolver.init().then(() => {
       if (!active) return;
-      lbmSolver.reset(lbmSpec);
-      setFrame(lbmSolver.step(20));
+      try{lbmSolver.reset(lbmSpec);setFrame(lbmSolver.step(20));setLbmError("");}catch(e){setFrame(null);setLbmError(String(e));setRunning(false);}
     });
     return () => { active = false; };
   }, [open, lbmSolver, lbmSpec]);
@@ -96,7 +95,7 @@ export function CfdLbmModal({ open, caseName, seedFoamSpec, cfdExporter, lbmSolv
     if (!open || !running || !lbmSolver) return;
     let rafId = 0;
     const tick = () => {
-      setFrame(lbmSolver.step(6));
+      try{setFrame(lbmSolver.step(6));}catch(e){setFrame(null);setLbmError(String(e));setRunning(false);return;}
       rafId = requestAnimationFrame(tick);
     };
     rafId = requestAnimationFrame(tick);
@@ -190,8 +189,9 @@ export function CfdLbmModal({ open, caseName, seedFoamSpec, cfdExporter, lbmSolv
                 <div className="text-[11px] font-semibold uppercase tracking-wider text-cyan-400">D3Q19 Smagorinsky LES</div>
                 <label className="block space-y-0.5">
                   <span className="text-slate-400">Obstacle Geometry</span>
-                  <select value={lbmSpec.obstaclePreset} onChange={(e) => setLbmSpec({ ...lbmSpec, obstaclePreset: e.target.value as LbmObstaclePreset })}
+                  <select value={lbmSpec.obstaclePreset} onChange={(e) => setLbmSpec({ ...lbmSpec, obstaclePreset: e.target.value as LbmObstaclePreset,thermalEnabled:e.target.value==="periodic_channel"?false:lbmSpec.thermalEnabled,smagorinskyCs:e.target.value==="periodic_channel"?0:lbmSpec.smagorinskyCs })}
                     className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 text-xs">
+                    <option value="periodic_channel">Analytic periodic pressure-driven channel</option>
                     <option value="cylinder">Bluff Cylinder (Vortex Street)</option>
                     <option value="box">Rectangular Bluff Body</option>
                     <option value="heatsink_fins">4-Fin Electronics Heatsink</option>
@@ -203,17 +203,18 @@ export function CfdLbmModal({ open, caseName, seedFoamSpec, cfdExporter, lbmSolv
                   <select value={fieldView} onChange={(e) => setFieldView(e.target.value as LbmFieldView)}
                     className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 text-xs">
                     <option value="velocity">Velocity Magnitude |U| (m/s)</option>
-                    <option value="vorticity">Z-Vorticity ω_z (Wake Shedding)</option>
+                    <option value="vorticity">Z-Vorticity (1/s) ω_z (Wake Shedding)</option>
                     <option value="pressure">Pressure Coefficient Cp</option>
                     <option value="temperature">Thermal Plume T (°C)</option>
                   </select>
                 </label>
 
                 <div className="grid grid-cols-2 gap-2">
+                  {([["Grid Nx","nx"],["Grid Ny","ny"],["Grid Nz","nz"],["Kinematic viscosity (m²/s)","kinematicViscosityM2s"],["Characteristic length / channel gap (m)","characteristicLengthM"]] as const).map(([label,key])=><label key={key}>{label}<input type="number" step="any" value={lbmSpec[key]} onChange={e=>setLbmSpec({...lbmSpec,[key]:Number(e.target.value)})} className="w-full bg-slate-950 rounded px-2 py-1"/></label>)}
                   <label className="space-y-0.5"><span className="text-slate-400">Inlet U (m/s)</span>
-                    <input type="number" step={1} value={lbmSpec.inletVelocityMs} onChange={(e) => setLbmSpec({ ...lbmSpec, inletVelocityMs: Math.max(0.5, Number(e.target.value)) })} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono" /></label>
+                    <input type="number" step={1} value={lbmSpec.inletVelocityMs} onChange={(e) => setLbmSpec({ ...lbmSpec, inletVelocityMs: Number(e.target.value) })} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono" /></label>
                   <label className="space-y-0.5"><span className="text-slate-400">LES Cs</span>
-                    <input type="number" step={0.02} value={lbmSpec.smagorinskyCs} onChange={(e) => setLbmSpec({ ...lbmSpec, smagorinskyCs: Math.max(0, Number(e.target.value)) })} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono" /></label>
+                    <input type="number" step={0.02} value={lbmSpec.smagorinskyCs} onChange={(e) => setLbmSpec({ ...lbmSpec, smagorinskyCs: Number(e.target.value) })} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono" /></label>
                   <label className="space-y-0.5"><span className="text-slate-400">Obstacle (°C)</span>
                     <input type="number" step={5} value={lbmSpec.obstacleTempC} onChange={(e) => setLbmSpec({ ...lbmSpec, obstacleTempC: Number(e.target.value) })} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono" /></label>
                   <label className="space-y-0.5"><span className="text-slate-400">Ambient (°C)</span>
@@ -233,12 +234,15 @@ export function CfdLbmModal({ open, caseName, seedFoamSpec, cfdExporter, lbmSolv
               </div>
 
               <div className="space-y-2.5 md:col-span-8">
+                {lbmError&&<p role="alert">{lbmError}</p>}
+                <div className="flex gap-2"><button type="button" disabled={!frame||running||!lbmSolver} onClick={()=>{try{if(lbmSolver)setFrame(lbmSolver.step(100));}catch(e){setLbmError(String(e));setFrame(null);}}}>Advance 100 LBM steps</button>
+                {frame&&<button type="button" onClick={()=>{const data={method:"CPU D3Q19 LBM screening",input:lbmSpec,result:{...frame,speedMs:Array.from(frame.speedMs),pressureCoeff:Array.from(frame.pressureCoeff),vorticity:Array.from(frame.vorticity),temperatureC:Array.from(frame.temperatureC),solidMask:Array.from(frame.solidMask)}};const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:"application/json"})),a=document.createElement("a");a.href=url;a.download="lbm-receipt.json";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}}>Export LBM receipt</button>}</div>
                 <div className="flex items-center justify-between font-mono text-[10px]">
                   <span className="text-slate-300">
                     Mid-Plane Z={Math.floor(lbmSpec.nz / 2)} · Grid {lbmSpec.nx}×{lbmSpec.ny}×{lbmSpec.nz} · Step {frame?.step ?? 0}
                   </span>
                   <span className="rounded bg-slate-800 px-1.5 py-0.5 text-cyan-300 uppercase">
-                    {frame?.backend ?? "cpu-f32"} {frame?.stable === false ? "· UNSTABLE" : "· STABLE"}
+                    {frame?.backend ?? "not run"} {frame===null?"NOT RUN":frame?.stable === false ? "· UNSTABLE" : "· STABLE"}
                   </span>
                 </div>
 
@@ -248,13 +252,14 @@ export function CfdLbmModal({ open, caseName, seedFoamSpec, cfdExporter, lbmSolv
                   className="h-60 w-full rounded border border-slate-700 bg-slate-950"
                 />
 
+                {lbmError&&<p role="alert">{lbmError}</p>}
                 {frame && (
                   <div className="grid grid-cols-3 gap-2 rounded border border-slate-800 bg-slate-950/80 p-2.5 font-mono text-[11px]">
                     <div>Drag Cd: <span className="text-rose-300">{frame.dragCoeffCd.toFixed(3)}</span></div>
                     <div>Lift Cl: <span className="text-amber-300">{frame.liftCoeffCl.toFixed(3)}</span></div>
                     <div>Max |U|: <span className="text-sky-300">{frame.maxSpeedMs.toFixed(1)} m/s</span></div>
-                    <div>Reynolds Re: <span className="text-slate-200">{frame.reynoldsNumber.toLocaleString()}</span></div>
-                    <div>Lattice Ma: <span className="text-slate-300">{frame.machLattice}</span></div>
+                    <div>Requested Reynolds Re: <span className="text-slate-200">{frame.reynoldsNumber.toLocaleString()}</span></div>
+                    {frame.channelMeanVelocityMs!==undefined&&<div>Channel mean: {frame.channelMeanVelocityMs.toFixed(4)} m/s; analytical {frame.channelAnalyticMeanMs?.toFixed(4)} m/s; profile RMS {frame.channelProfileRmsPct?.toFixed(3)}%; mass drift {frame.massDriftPct.toExponential(3)}%</div>}<div>Effective lattice Re: {frame.effectiveReynoldsNumber.toFixed(1)}</div><div>Mass flux mismatch: {frame.fluxMismatchPct.toFixed(2)}% (open flow; not closed mass conservation)</div><div>Max actual lattice Ma: {frame.actualMaxMach.toFixed(3)}</div><div className="text-amber-300">{frame.authority}</div><div>Lattice Ma: <span className="text-slate-300">{frame.machLattice}</span></div>
                     <div>Outlet T_avg: <span className="text-emerald-300">{frame.avgOutletTempC.toFixed(1)} °C</span></div>
                   </div>
                 )}
@@ -263,16 +268,22 @@ export function CfdLbmModal({ open, caseName, seedFoamSpec, cfdExporter, lbmSolv
           ) : (
             <>
               <div className="space-y-2 md:col-span-5">
-                <div className="text-[11px] font-semibold uppercase tracking-wider text-emerald-400">OpenFOAM v11 / v2312 Case Setup</div>
+                <div className="text-[11px] font-semibold uppercase tracking-wider text-emerald-400">OpenFOAM case setup (solver version verified at runtime)</div>
                 <label className="block space-y-0.5"><span className="text-slate-400">Case Directory Name</span>
                   <input value={foamSpec.caseName} onChange={(e) => setFoamSpec({ ...foamSpec, caseName: e.target.value })} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono" /></label>
                 <label className="block space-y-0.5"><span className="text-slate-400">Domain Topology</span>
-                  <select value={foamSpec.domainMode ?? "external_tunnel"} onChange={(e) => setFoamSpec({ ...foamSpec, domainMode: e.target.value as OpenFoamDomainMode })} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono text-[11px]">
+                  <select value={foamSpec.domainMode ?? "external_tunnel"} onChange={(e) => setFoamSpec({ ...foamSpec, domainMode: e.target.value as OpenFoamDomainMode,internalMeshMethod:e.target.value==="internal_pipe_bend"?foamSpec.internalMeshMethod:undefined,recordPhysicalBoundaryForces:e.target.value==="internal_pipe_bend"?foamSpec.recordPhysicalBoundaryForces:false,...(e.target.value==="laminar_channel"?{channelKind:"poiseuille",channelLengthM:2,channelGapM:.1,channelNx:40,channelNy:16,solver:"simpleFoam",turbulence:"laminar",inletVelocityMs:[.1,0,0],kinematicViscosityM2s:.001,fluidDensityKgM3:1,maxIterations:400} as const:e.target.value==="vof_plug_control"?{vofPlugControl:VOF_PLUG_EXAMPLE,solver:"interFoam",turbulence:"laminar",inletVelocityMs:[.1,0,0],kinematicViscosityM2s:1e-6,fluidDensityKgM3:1000,maxIterations:80} as const:{}) })} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono text-[11px]">
+                    <option value="laminar_channel">Analytic laminar channel (FVM)</option>
+                    <option value="vof_plug_control">3D periodic VOF plug transport</option>
                     <option value="external_tunnel">External Bluff-Body Wind Tunnel</option>
                     <option value="internal_pipe_bend">Internal 90° Pipe Bend (FIT / Slug)</option>
                     <option value="internal_deadleg_tee">Internal Closed Dead-Leg Tee (FIP)</option>
                   </select></label>
                 <div className="grid grid-cols-2 gap-2">
+                  {foamSpec.domainMode==="vof_plug_control"&&<VofPlugControlFields value={foamSpec.vofPlugControl??VOF_PLUG_EXAMPLE} onChange={v=>setFoamSpec({...foamSpec,vofPlugControl:v})}/>}
+                  {foamSpec.domainMode==="laminar_channel"&&<><label>Channel benchmark<select aria-label="Channel benchmark" value={foamSpec.channelKind} onChange={e=>{const kind=e.target.value as NonNullable<OpenFoamCaseSpec["channelKind"]>;setFoamSpec({...foamSpec,channelKind:kind,solver:kind==="couette_startup"?"pimpleFoam":"simpleFoam",turbulence:"laminar",...(kind==="couette_startup"?{channelTimeStepS:foamSpec.channelTimeStepS??.025,maxIterations:256}:{})});}}><option value="poiseuille">Plane Poiseuille</option><option value="couette">Plane Couette</option><option value="couette_startup">Transient Couette force control</option></select></label>{foamSpec.channelKind==="couette_startup"&&<label>Fixed transient dt (s)<input aria-label="Fixed transient dt (s)" type="number" step="any" value={foamSpec.channelTimeStepS} onChange={e=>setFoamSpec({...foamSpec,channelTimeStepS:Number(e.target.value)})}/></label>}{([["Channel length (m)","channelLengthM"],["Channel gap (m)","channelGapM"],["Channel Nx","channelNx"],["Channel Ny","channelNy"]] as const).map(([label,key])=><label key={key}>{label}<input aria-label={label} type="number" step="any" value={foamSpec[key]} onChange={e=>setFoamSpec({...foamSpec,[key]:Number(e.target.value)})} className="w-full bg-slate-950 rounded px-2 py-1"/></label>)}</>}
+                  {foamSpec.domainMode==="internal_pipe_bend"&&<><label>Elbow mesh method<select aria-label="Elbow mesh method" value={foamSpec.internalMeshMethod??"snappy"} onChange={e=>setFoamSpec({...foamSpec,internalMeshMethod:e.target.value as "snappy"|"body_fitted_elbow",recordPhysicalBoundaryForces:e.target.value==="body_fitted_elbow"?foamSpec.recordPhysicalBoundaryForces:false,bendRadiusRatio:foamSpec.bendRadiusRatio??1.5,bodyFitSectionCells:foamSpec.bodyFitSectionCells??12,bodyFitRadialCells:foamSpec.bodyFitRadialCells??6,baseCellCountX:foamSpec.baseCellCountX??76})}><option value="snappy">Surface snappy (held)</option><option value="body_fitted_elbow">Parametric body-fit O-grid (candidate)</option></select></label>{foamSpec.internalMeshMethod==="body_fitted_elbow"&&([['Bend R/D','bendRadiusRatio'],['Section cells','bodyFitSectionCells'],['Radial cells','bodyFitRadialCells'],['Total axial divisions','baseCellCountX']] as const).map(([l,k])=><label key={k}>{l}<input aria-label={l} type="number" step="any" value={foamSpec[k]} onChange={e=>setFoamSpec({...foamSpec,[k]:Number(e.target.value)})} className="w-full bg-slate-950 p-1"/></label>)}</>}
+                  {foamSpec.internalMeshMethod==="body_fitted_elbow"&&foamSpec.domainMode==="internal_pipe_bend"&&<><label><input type="checkbox" aria-label="Record physical SI boundary forces" checked={foamSpec.recordPhysicalBoundaryForces??false} onChange={e=>setFoamSpec({...foamSpec,recordPhysicalBoundaryForces:e.target.checked,forceTimeStepS:foamSpec.forceTimeStepS??.001})}/> Record signed physical wall/port forces (candidate)</label>{foamSpec.recordPhysicalBoundaryForces&&foamSpec.solver==="pimpleFoam"&&<label>Force source dt (s)<input aria-label="Force source dt (s)" type="number" step="any" value={foamSpec.forceTimeStepS} onChange={e=>setFoamSpec({...foamSpec,forceTimeStepS:Number(e.target.value)})}/></label>}</>}
                   {(foamSpec.domainMode === "internal_pipe_bend" || foamSpec.domainMode === "internal_deadleg_tee") && (
                     <label className="space-y-0.5"><span className="text-slate-400">Pipe ID (mm)</span>
                       <input type="number" step={1} value={foamSpec.pipeIdMm ?? 154.1} onChange={(e) => setFoamSpec({ ...foamSpec, pipeIdMm: Number(e.target.value) })} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono" /></label>
@@ -310,6 +321,8 @@ export function CfdLbmModal({ open, caseName, seedFoamSpec, cfdExporter, lbmSolv
                         <input type="number" step={0.005} value={foamSpec.surfaceTensionNm ?? 0.03} onChange={(e) => setFoamSpec({ ...foamSpec, surfaceTensionNm: Number(e.target.value) })} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono" /></label>
                     </>
                   )}
+                  <label>FVM kinematic viscosity<input type="number" step="any" value={foamSpec.kinematicViscosityM2s} onChange={e=>setFoamSpec({...foamSpec,kinematicViscosityM2s:Number(e.target.value)})} className="w-full bg-slate-950 rounded p-1"/></label>
+                  <label>Maximum FVM iterations<input type="number" step="1" value={foamSpec.maxIterations??400} onChange={e=>setFoamSpec({...foamSpec,maxIterations:Number(e.target.value)})} className="w-full bg-slate-950 rounded p-1"/></label>
                   <label className="space-y-0.5"><span className="text-slate-400">Inlet Ux (m/s)</span>
                     <input type="number" step={1} value={foamSpec.inletVelocityMs[0]} onChange={(e) => setFoamSpec({ ...foamSpec, inletVelocityMs: [Number(e.target.value), 0, 0] })} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono" /></label>
                   <label className="space-y-0.5"><span className="text-slate-400">Density ρ (kg/m³)</span>
@@ -332,6 +345,7 @@ export function CfdLbmModal({ open, caseName, seedFoamSpec, cfdExporter, lbmSolv
                   Wake Box Refinement + Sharp Edge .eMesh
                 </label>
 
+                {foamBuild.error&&<p role="alert">{foamBuild.error}</p>}
                 {foamBundle && (
                   <div className="rounded border border-slate-800 bg-slate-950/75 p-2 font-mono text-[10px] text-slate-300">
                     <div>Files: {foamBundle.files.length} · Est. Cells: ~{foamBundle.cellEstimate.toLocaleString()} · Re: {foamBundle.reynoldsNumber.toLocaleString()}</div>

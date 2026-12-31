@@ -1,6 +1,4 @@
 import {
-  applyAcousticForcesToPipeStress,
-  applySurgeThrustsToPipeStress,
   reviewNetworkForPipeStress,buildPriorColdMechanicalSpec,type PriorColdMechanicalProjection,type PriorColdScheduleReceipt,
   type PipeStressReviewInput,
   buildTeeSubmodelFromEiNode,
@@ -91,18 +89,10 @@ export function handoffAcousticForcesToPipeStress(
   acousticSpec: AcousticNetworkSpec,
   acousticResult: AcousticNetworkResult
 ): string {
-  const { pipeStressSpec, link, couplingLinks } = applyAcousticForcesToPipeStress(
-    doc.engineering?.pipeStressSpec,
-    acousticSpec,
-    acousticResult,
-    doc.engineering?.couplingLinks
-  );
-  commitEngineeringPatch(
-    doc,
-    { acousticNetwork: acousticSpec, pipeStressSpec, couplingLinks },
-    "Couple V1.1 Acoustic Forces -> B31.3 Stress"
-  );
-  return link.summary;
+  // An envelope is not a common-frequency, phase-resolved load case. Keep the
+  // exact source inputs, but never generate or modify a structural model here.
+  commitEngineeringPatch(doc, { acousticNetwork: acousticSpec }, "Stage acoustic source inputs (structural transfer held)");
+  return `Acoustic screening staged: ${acousticResult.reachPeakForces.length} reach envelopes. Structural transfer HOLD: coherent phase/frequency and reviewed source mapping required.`;
 }
 
 export function handoffSurgeThrustsToPipeStress(
@@ -110,18 +100,9 @@ export function handoffSurgeThrustsToPipeStress(
   surgeSpec: SurgeNetworkSpec,
   surgeResult: SurgeNetworkResult
 ): string {
-  const { pipeStressSpec, link, couplingLinks } = applySurgeThrustsToPipeStress(
-    doc.engineering?.pipeStressSpec,
-    surgeSpec,
-    surgeResult,
-    doc.engineering?.couplingLinks
-  );
-  commitEngineeringPatch(
-    doc,
-    { surgeNetwork: surgeSpec, pipeStressSpec, couplingLinks },
-    "Couple V1.2 Surge Thrusts -> B31.3 Stress"
-  );
-  return link.summary;
+  // Independent maxima at different times cannot be applied simultaneously.
+  commitEngineeringPatch(doc, { surgeNetwork: surgeSpec }, "Stage surge source inputs (structural transfer held)");
+  return `Surge screening staged: ${surgeResult.nodeEnvelopes.length} node envelopes. Structural transfer HOLD: common-time signed loads and reviewed source mapping required.`;
 }
 
 import { MATERIAL_PRESETS } from "./materialLibrary";

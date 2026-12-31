@@ -1,3 +1,4 @@
+import {advancedWorkerAvailable,invokeAdvancedWasm,cancelAdvancedWasm} from "./multiPhysicsWorkerHost";
 import type {
   AsmePcc1BoltCheck,
   BoltedFlangeSubmodelResult,
@@ -67,6 +68,7 @@ export function evaluateShoeBreakawayEstimateTs(spec: PipeShoeContactSpec): {
 }
 
 export class ContactMpcClient implements ContactMpcPort {
+  cancelAdvancedWasm():boolean{return cancelAdvancedWasm(this);}
   evaluateAsmePcc1Estimate(spec: BoltedFlangeSubmodelSpec, boltRootDiameterMm = 20.0): AsmePcc1BoltCheck {
     return evaluateAsmePcc1EstimateTs(spec, boltRootDiameterMm);
   }
@@ -76,6 +78,7 @@ export class ContactMpcClient implements ContactMpcPort {
   }
 
   async solveBoltedFlangeSubmodel(spec: BoltedFlangeSubmodelSpec): Promise<BoltedFlangeSubmodelResult> {
+    if(advancedWorkerAvailable())return invokeAdvancedWasm<BoltedFlangeSubmodelResult>(this,"flange",spec);
     const wasm = await ensureRustFeaWasm();
     const raw = wasm.run_bolted_flange_contact_wasm({
       inner_radius_m: spec.innerRadiusM,
@@ -113,6 +116,7 @@ export class ContactMpcClient implements ContactMpcPort {
   }
 
   async solvePipeShoeSubmodel(spec: PipeShoeContactSpec): Promise<PipeShoeContactResult> {
+    if(advancedWorkerAvailable())return invokeAdvancedWasm<PipeShoeContactResult>(this,"shoe",spec);
     const wasm = await ensureRustFeaWasm();
     const raw = wasm.run_pipe_shoe_liftoff_wasm({
       shoe_length_m: spec.shoeLengthM,

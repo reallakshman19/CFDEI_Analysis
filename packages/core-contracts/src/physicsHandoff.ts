@@ -252,7 +252,8 @@ function findNearestStressNode(targetPos: Vec3, nodesM: readonly Vec3[], fallbac
 
 /**
  * Closed-Loop Handoff 3: V1.1 Branched Acoustic Network Shaking Forces -> V1.3 Pipe Stress Occasional Loads.
- * Maps peak 3D acoustic reach shaking force vectors onto the target pipe stress model nodes.
+ * @deprecated Legacy synthetic/demo envelope projection only; not a coherent dynamic load case.
+ * Do not call from an engineering result handoff.
  */
 export function applyAcousticForcesToPipeStress(
   basePipeStress: NonlinearPipeStressSpec | undefined,
@@ -337,7 +338,8 @@ export function applyAcousticForcesToPipeStress(
 
 /**
  * Closed-Loop Handoff 4: V1.2 Branched Surge MOC Bend Thrusts -> V1.3 Pipe Stress Occasional Loads.
- * Transfers peak 3D unbalanced junction/bend hydraulic thrust vectors into B31.3 OCC loads.
+ * @deprecated Legacy synthetic/demo envelope projection only; independent maxima are not simultaneous.
+ * Do not call from an engineering result handoff.
  */
 export function applySurgeThrustsToPipeStress(
   basePipeStress: NonlinearPipeStressSpec | undefined,

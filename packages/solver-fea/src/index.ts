@@ -62,3 +62,10 @@ export { evalSuter4QuadrantTs } from "./surgeHydraulicHelpers";
 export * from "./pipePhysicalMemberCandidate";
 
 export {preparePriorColdProjection,type PriorColdMechanicalProjection} from "@g3d/core-contracts";
+export {solveAcousticPhasorAtFrequencyTs,deriveReviewedClosedCapHarmonicForces,type AcousticPressurePhasorReceipt,type ReviewedClosedCapBinding} from "./acousticCapCandidate";
+export {solveStraightPipeHarmonicCandidate,type StraightPipeHarmonicLoad,type StraightPipeHarmonicSettings} from "./straightPipeHarmonicCandidate";
+export {createSurgePressureHistoryReceipt,solveSurgePressureHistoryTs,deriveClosedCapSurgeHistory,type SurgePressureHistoryReceipt,type SurgeClosedCapReview} from "./surgeClosedCapCandidate";
+export {CoherentPipeStressClient} from "./coherentPipeStressClient";
+export {solveSurgeAxialTransientCandidate,type SurgeAxialTransientSettings} from "./surgeAxialTransientCandidate";
+export {solveReviewedPointForcePsd} from "./reviewedPointForcePsd";
+export {solveReviewedBranchedAcoustic} from "./reviewedBranchedAcoustic";
