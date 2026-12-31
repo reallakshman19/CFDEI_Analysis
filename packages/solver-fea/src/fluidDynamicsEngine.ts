@@ -1,3 +1,8 @@
+import {extrapolateSignedWeldGauge} from "./signedWeldGauge";
+import type {SignedWeldGaugeSource} from "@g3d/core-contracts";
+import {transferSurfaceTraction} from "./surfaceTractionTransfer";
+import {solveSurfaceTractionShell} from "./surfaceTractionShell";
+import type {SurfaceTractionSource,SurfaceTractionShellSettings} from "@g3d/core-contracts";
 import {reviewPressureField} from "./reviewedPressureField";
 import type {ReviewedPressureFieldSpec} from "@g3d/core-contracts";
 import {solveReviewedForceSpectrum} from "./reviewedForceSpectrum";
@@ -406,6 +411,9 @@ export function evaluatePipeSpanModalTs(spec: PipeSpanModalSpec): PipeSpanModalR
 }
 
 export class FluidDynamicsEngine implements FluidDynamicsPort {
+ extrapolateSignedWeldGauge(spec:SignedWeldGaugeSource){return extrapolateSignedWeldGauge(spec);}
+ transferSurfaceTraction(spec:SurfaceTractionSource){return transferSurfaceTraction(spec);}
+ solveSurfaceTractionShell(spec:SurfaceTractionSource,settings:SurfaceTractionShellSettings){return solveSurfaceTractionShell(spec,settings);}
   reviewPressureField(spec:ReviewedPressureFieldSpec){return reviewPressureField(spec);}
   solveReviewedForceSpectrum(spec:ReviewedForceHistorySpec){return solveReviewedForceSpectrum(spec);}
   solveElbowPlugMomentum(spec:ElbowPlugMomentumSpec){return solveElbowPlugMomentum(spec);}

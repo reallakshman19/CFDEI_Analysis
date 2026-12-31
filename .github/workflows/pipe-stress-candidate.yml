@@ -177,7 +177,7 @@ jobs:
           name: shell-harmonic-candidate-wasm
           path: shell-candidate-runtime
   source-browser:
-    needs: [frontend, fvm-native, cad-fvm-native]
+    needs: [frontend, fvm-native, cad-fvm-native, mapped-shell-native, weld-gauge-native]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -194,15 +194,24 @@ jobs:
         with:
           name: actual-v2512-full-3d-cad-elbow
           path: cad-fvm-evidence
+      - uses: actions/download-artifact@v4
+        with:
+          name: actual-mapped-shell-ccx
+          path: mapped-shell-evidence
+      - uses: actions/download-artifact@v4
+        with:
+          name: actual-signed-weld-coupon
+          path: weld-gauge-evidence
       - run: npm ci && npm run build
       - run: node --experimental-strip-types scripts/replay_ca_3d_force_spectrum.mjs cad-fvm-evidence
+      - run: node --experimental-strip-types scripts/replay_ca_surface_traction.mjs cad-fvm-evidence
       - run: npm install --no-save --package-lock=false playwright@1.51.1
       - run: npx playwright install --with-deps chromium
       - name: Actual v2512 signed force source from CSV into browser
         run: |
           npm --workspace=@g3d/studio-web run preview -- --host 127.0.0.1 --port 4188 > preview.log 2>&1 &
           for i in $(seq 1 60); do curl -sf http://127.0.0.1:4188/ >/dev/null && break; sleep 1; done
-          PIPE_STRESS_BROWSER_URL=http://127.0.0.1:4188/ node scripts/ca-force-source-browser.mjs fvm-evidence cad-fvm-evidence
+          PIPE_STRESS_BROWSER_URL=http://127.0.0.1:4188/ node scripts/ca-force-source-browser.mjs fvm-evidence cad-fvm-evidence mapped-shell-evidence weld-gauge-evidence
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -210,6 +219,7 @@ jobs:
           path: |
             force-source-browser-evidence
             cad-fvm-evidence/transient_bodyfit_rans/independent-force-spectrum-reference.json
+            cad-fvm-evidence/surface-traction-transfer-summary.json
             preview.log
   tee-ccx:
     runs-on: ubuntu-24.04
@@ -282,8 +292,109 @@ jobs:
         run: |
           python3 scripts/verify_ca_bodyfit_elbow.py cad-fvm-evidence
           python3 scripts/verify_ca_3d_boundary_force.py cad-fvm-evidence
+          python3 scripts/prepare_ca_surface_traction.py cad-fvm-evidence
+          python3 scripts/prepare_ca_surface_traction.py cad-fvm-evidence --total
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: actual-v2512-full-3d-cad-elbow
           path: cad-fvm-evidence
+  mapped-shell-native:
+    needs: [cad-fvm-native]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/download-artifact@v4
+        with:
+          name: actual-v2512-full-3d-cad-elbow
+          path: cad-fvm-evidence
+      - name: Explicit physical source to synthetic reviewed midsurface
+        run: node --experimental-strip-types scripts/prepare_ca_mapped_shell.mjs cad-fvm-evidence mapped-shell-evidence
+      - name: Native MITC4 and independent CalculiX mapped traction
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y calculix-ccx
+          dpkg-query -W calculix-ccx > mapped-shell-evidence/solver-version.txt
+          CA_MAPPED_SHELL_OUTPUT="$PWD/mapped-shell-evidence" cargo +stable test --release --locked --manifest-path crates/fea-kernel-rs/Cargo.toml native_mapped_surface_traction_controls -- --ignored --nocapture
+          python3 scripts/verify_ca_mapped_shell_ccx.py mapped-shell-evidence
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: actual-mapped-shell-ccx
+          path: mapped-shell-evidence
+  weld-gauge-native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Actual shell/solid signed stress gauge coupon
+        run: |
+          mkdir -p weld-gauge-evidence
+          sudo apt-get update -qq
+          sudo apt-get install -y calculix-ccx
+          dpkg-query -W calculix-ccx > weld-gauge-evidence/solver-version.txt
+          CA_WELD_GAUGE_OUTPUT="$PWD/weld-gauge-evidence" cargo +stable test --release --locked --manifest-path crates/fea-kernel-rs/Cargo.toml native_signed_weld_gauge_coupon -- --ignored --nocapture
+          python3 scripts/verify_ca_weld_gauge_solid.py weld-gauge-evidence
+          node --experimental-strip-types scripts/replay_ca_signed_weld_gauge.mjs weld-gauge-evidence
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: actual-signed-weld-coupon
+          path: weld-gauge-evidence
+  weld-fillet-native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Exact 3D solid double fillet, actual Tet10 and independent C3D10
+        run: |
+          python3 scripts/prepare_ca_weld_fillet.py fillet-evidence
+          sudo apt-get update -qq
+          sudo apt-get install -y calculix-ccx
+          dpkg-query -W calculix-ccx > fillet-evidence/solver-version.txt
+          CA_WELD_FILLET_OUTPUT="$PWD/fillet-evidence" cargo +stable test --release --locked --manifest-path crates/fea-kernel-rs/Cargo.toml native_actual_fillet_gauge_controls -- --ignored --nocapture
+          python3 scripts/verify_ca_weld_fillet_ccx.py fillet-evidence
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: actual-solid-weld-fillet
+          path: fillet-evidence
+  weld-fillet-browser:
+    needs: [frontend, weld-fillet-native]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: actions/download-artifact@v4
+        with:
+          name: actual-solid-weld-fillet
+          path: fillet-evidence
+      - run: npm ci && npm run build
+      - run: npm install --no-save --package-lock=false playwright@1.51.1
+      - run: npx playwright install --with-deps chromium
+      - name: Actual physical 3D fillet signed gauge into browser
+        run: |
+          npm --workspace=@g3d/studio-web run preview -- --host 127.0.0.1 --port 4188 > preview.log 2>&1 &
+          for i in $(seq 1 60); do curl -sf http://127.0.0.1:4188/ >/dev/null && break; sleep 1; done
+          PIPE_STRESS_BROWSER_URL=http://127.0.0.1:4188/ node scripts/ca-fillet-source-browser.mjs fillet-evidence
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: actual-fillet-gauge-browser
+          path: |
+            fillet-browser-evidence
+            preview.log

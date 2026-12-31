@@ -1,3 +1,5 @@
+import {SignedWeldGaugePanel} from "./SignedWeldGaugePanel";
+import {SurfaceTractionPanel} from "./SurfaceTractionPanel";
 import {ReviewedPressureFieldPanel} from "./ReviewedPressureFieldPanel";
 import {ReviewedForceSpectrumPanel} from "./ReviewedForceSpectrumPanel";
 import {ElbowPlugMomentumPanel} from "./ElbowPlugMomentumPanel";
@@ -18,7 +20,7 @@ export interface FluidDynamicsModalProps {
 }
 
 export function FluidDynamicsModal({ open, initialTab="tmm", fluidEngine, onClose }: FluidDynamicsModalProps) {
-  const [tab, setTab] = useState<"tmm" | "moc" | "beam" | "plug" | "forceSpectrum" | "pressureField">(initialTab);
+  const [tab, setTab] = useState<"tmm" | "moc" | "beam" | "plug" | "forceSpectrum" | "pressureField" | "surfaceTraction" | "weldGauge">(initialTab);
 
   // Tab 1: 1D Acoustic Pulsation TMM (API 618 / BPF / Dead-Leg)
   const [tmmLenM, setTmmLenM] = useState(12.0);
@@ -105,10 +107,10 @@ export function FluidDynamicsModal({ open, initialTab="tmm", fluidEngine, onClos
     <div role="dialog" aria-modal="true" aria-label="M3 Pulsation, Water Hammer & Pipe Beam Dynamics"
       className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-4">
       <div className="flex max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden rounded-lg border border-slate-700 bg-slate-900 shadow-2xl">
-        <div className="flex items-center justify-between border-b border-slate-800 px-4 py-2.5 text-xs">
-          <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 px-4 py-2.5 text-xs">
+          <div className="flex flex-wrap items-center gap-2">
             <span className="font-semibold text-white">M3: 1D Acoustics, Surge &amp; Pipe Beams</span>
-            <div className="flex rounded border border-slate-700 bg-slate-950 p-0.5 text-[11px]">
+            <div className="flex flex-wrap rounded border border-slate-700 bg-slate-950 p-0.5 text-[11px]">
               <button type="button" onClick={() => setTab("tmm")} className={`rounded px-2.5 py-0.5 ${tab === "tmm" ? "bg-sky-600 text-white" : "text-slate-400"}`}>
                 Pulsation (TMM)
               </button>
@@ -120,6 +122,8 @@ export function FluidDynamicsModal({ open, initialTab="tmm", fluidEngine, onClos
               </button>
               <button type="button" onClick={()=>setTab("plug")} className="rounded px-2.5 py-0.5">Slug / phase source</button>
               <button type="button" onClick={()=>setTab("forceSpectrum")} className="rounded px-2.5 py-0.5">FIT force spectrum</button>
+              <button type="button" onClick={()=>setTab("weldGauge")} className="rounded px-2.5 py-0.5">Weld gauge</button>
+              <button type="button" onClick={()=>setTab("surfaceTraction")} className="rounded px-2.5 py-0.5">Surface traction</button>
               <button type="button" onClick={()=>setTab("pressureField")} className="rounded px-2.5 py-0.5">Cavitation / flash</button>
             </div>
           </div>
@@ -127,6 +131,8 @@ export function FluidDynamicsModal({ open, initialTab="tmm", fluidEngine, onClos
         </div>
 
         <div className="grid grid-cols-1 gap-4 overflow-y-auto p-4 text-xs md:grid-cols-12">
+          {tab === "weldGauge" && <SignedWeldGaugePanel engine={fluidEngine}/>}
+          {tab === "surfaceTraction" && <SurfaceTractionPanel engine={fluidEngine}/>}
           {tab === "pressureField" && <ReviewedPressureFieldPanel engine={fluidEngine}/>}
           {tab === "forceSpectrum" && <ReviewedForceSpectrumPanel engine={fluidEngine}/>}
           {tab === "plug" && <ElbowPlugMomentumPanel engine={fluidEngine}/>}

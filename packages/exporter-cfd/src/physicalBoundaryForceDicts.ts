@@ -6,6 +6,7 @@ export function physicalBoundaryForceFunctions(spec:OpenFoamCaseSpec,patches:{in
     spec.solver==="pimpleFoam"&&(!Number.isFinite(spec.forceTimeStepS)||spec.forceTimeStepS!<=0||spec.forceTimeStepS!>0.005))throw Error("Physical boundary force source requires incompressible body-fit elbow and explicit transient step.");
  const blocks=[["physicalWallForce",patches.wall],["physicalInletForce",patches.inlet],["physicalOutletForce",patches.outlet]].map(([name,patch])=>
   name+" { type forces; libs (\"libforces.so\"); patches ("+patch+"); rho rhoInf; rhoInf "+spec.fluidDensityKgM3+"; p p; U U; CofR (0 0 0); writeControl timeStep; writeInterval 1; log true; }");
+ blocks.push("physicalWallFaceFields { type forces; libs (\"libforces.so\"); patches ("+patches.wall+"); rho rhoInf; rhoInf "+spec.fluidDensityKgM3+"; p p; U U; CofR (0 0 0); writeFields true; writeControl writeTime; log false; }");
  if(spec.solver==="pimpleFoam")blocks.push("fluidMomentumIntegral { type volFieldValue; libs (\"libfieldFunctionObjects.so\"); regionType all; operation volIntegrate; fields (U); writeFields false; writeControl timeStep; writeInterval 1; }");
  return blocks.join("\n");
 }

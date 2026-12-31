@@ -45,4 +45,72 @@ try{
  assert(Math.abs(pp.minAbsolutePa-ref.minimumPa)<1e-8);assert.equal(errors.length,0);
  await page.screenshot({path:resolve(out,"real-v2512-pressure-vapor-map.png")});await writeFile(resolve(out,"actual-pressure-ui-receipt.json"),JSON.stringify({receipt:pp,independent:ref,pageErrors:errors},null,2));
 
+ await fluid.getByRole("button",{name:"Surface traction",exact:true}).click();
+ const traction=fluid.getByRole("region",{name:"Reviewed distributed surface traction"});
+ await traction.getByRole("button",{name:"Load offset-face hand benchmark"}).click();
+ await traction.getByRole("checkbox",{name:/Reviewed complete patch/}).check();
+ await traction.getByRole("button",{name:"Transfer reviewed surface traction"}).click();
+ await traction.getByText("HOLD_STRUCTURAL_SOLVE_AND_FATIGUE",{exact:true}).waitFor();
+ let dl=page.waitForEvent("download");await traction.getByRole("button",{name:"Download surface traction receipt"}).click();
+ const hand=JSON.parse(await readFile(await(await dl).path(),"utf8"));
+ assert.deepEqual(hand.targetForceN,[2,-4,10]);assert(hand.targetMomentNm.every((v,i)=>Math.abs(v-[5,-10,-5][i])<1e-12));assert(hand.virtualWorkResidualRelative<1e-12);
+ await writeFile(resolve(out,"surface-traction-offset-hand-ui.json"),JSON.stringify(hand,null,2));
+ for(const basis of ["pressure","total"]){
+  const file=resolve(process.argv[3],"transient_bodyfit_rans","surface-traction-"+basis+"-source.json"),expected=JSON.parse(await readFile(resolve(process.argv[3],"transient_bodyfit_rans","surface-traction-"+basis+"-receipt.json"),"utf8"));
+  const raw=await readFile(file,"utf8");
+  await traction.getByLabel("Import reviewed surface traction JSON",{exact:true}).setInputFiles(file);
+  await page.waitForFunction(want=>document.querySelector('textarea[aria-label="Surface traction source JSON"]')?.value===want,raw);
+  await traction.getByRole("checkbox",{name:/Reviewed complete patch/}).check();await traction.getByRole("button",{name:"Transfer reviewed surface traction"}).click();
+  await traction.getByText("HOLD_STRUCTURAL_SOLVE_AND_FATIGUE",{exact:true}).waitFor();
+  dl=page.waitForEvent("download");await traction.getByRole("button",{name:"Download surface traction receipt"}).click();const receipt=JSON.parse(await readFile(await(await dl).path(),"utf8"));
+  assert.deepEqual(receipt.source,expected.source);assert.equal(receipt.nodalLoads.length,expected.nodalLoads.length);
+  let maxError=0;for(let i=0;i<receipt.nodalLoads.length;i++){const a=receipt.nodalLoads[i],b=expected.nodalLoads[i];assert.equal(a.id,b.id);assert.deepEqual(a.positionM,b.positionM);
+   for(const k of ["forceN","coupleNm"])for(let j=0;j<3;j++){const e=Math.abs(a[k][j]-b[k][j]);maxError=Math.max(maxError,e);assert(e<1e-12+1e-10*Math.abs(b[k][j]));}}
+  assert(receipt.referenceForceErrorPct<1&&receipt.referenceMomentErrorPct<1&&receipt.virtualWorkResidualRelative<1e-10);
+  await page.screenshot({path:resolve(out,"actual-3d-"+basis+"-surface-transfer.png")});
+  await writeFile(resolve(out,"actual-3d-"+basis+"-surface-transfer.json"),JSON.stringify({receipt,maxError,pageErrors:errors}));
+ }
+
+ const mapped=resolve(process.argv[4],"bodyfit_elbow_8_total"),sourceFile=resolve(mapped,"source.json"),settingsFile=resolve(mapped,"settings.json");
+ await traction.getByLabel("Import reviewed surface traction JSON",{exact:true}).setInputFiles(sourceFile);
+ const srcRaw=await readFile(sourceFile,"utf8");
+ await page.waitForFunction(want=>document.querySelector('textarea[aria-label="Surface traction source JSON"]')?.value===want,srcRaw);
+ await traction.getByRole("checkbox",{name:/Reviewed complete patch/}).check();await traction.getByRole("button",{name:"Transfer reviewed surface traction"}).click();await traction.getByText("HOLD_STRUCTURAL_SOLVE_AND_FATIGUE",{exact:true}).waitFor();
+ const shell=traction.getByRole("region",{name:"Reviewed mapped shell solve"});
+ await shell.getByLabel("Import mapped shell settings JSON",{exact:true}).setInputFiles(settingsFile);
+ const setRaw=await readFile(settingsFile,"utf8");await page.waitForFunction(want=>document.querySelector('textarea[aria-label="Mapped shell settings JSON"]')?.value===want,setRaw);
+ await shell.getByRole("checkbox",{name:/Reviewed physical midsurface/}).check();await shell.getByRole("button",{name:"Solve reviewed mapped shell"}).click();
+ await shell.getByText("HOLD_WELD_STRESS_AND_FATIGUE",{exact:true}).waitFor({timeout:110000});
+ dl=page.waitForEvent("download");await shell.getByRole("button",{name:"Download mapped shell response"}).click();const actual=JSON.parse(await readFile(await(await dl).path(),"utf8"));
+ const native=(await readFile(resolve(mapped,"native.csv"),"utf8")).trim().split(/\r?\n/).slice(1).map(l=>l.split(",").map(Number));
+ assert.equal(actual.nodeIds.length,native.length);
+ const nativeRef=native.flatMap(v=>v.slice(1,4)),rms=Math.sqrt(nativeRef.reduce((s,v,i)=>s+(v-actual.displacementM[i])**2,0)/nativeRef.reduce((s,v)=>s+v*v,0));
+ assert(rms<1e-4,"Native/browser mapped-shell displacement parity "+rms);assert.equal(errors.length,0);
+ await page.screenshot({path:resolve(out,"actual-mapped-shell-response.png")});await writeFile(resolve(out,"actual-mapped-shell-response.json"),JSON.stringify({actual,nativeRmsRelative:rms,pageErrors:errors}));
+
+
+ await shell.getByLabel("Structural shell refinement",{exact:true}).selectOption("2");
+ await shell.getByText("Result stale: structural settings changed.",{exact:true}).waitFor();
+ await shell.getByRole("checkbox",{name:/Reviewed physical midsurface/}).check();await shell.getByRole("button",{name:"Solve reviewed mapped shell"}).click();
+ await shell.getByText("HOLD_WELD_STRESS_AND_FATIGUE",{exact:true}).waitFor({timeout:110000});
+ dl=page.waitForEvent("download");await shell.getByRole("button",{name:"Download mapped shell response"}).click();const refined=JSON.parse(await readFile(await(await dl).path(),"utf8"));
+ const nativeRefined=(await readFile(resolve(process.argv[4],"bodyfit_elbow_8_total_refined","native.csv"),"utf8")).trim().split(/\r?\n/).slice(1).map(l=>l.split(",").map(Number));
+ assert.equal(refined.nodeIds.length,nativeRefined.length);assert.equal(refined.settings.refinementLevels,2);assert.equal(refined.convergence.length,3);assert.deepEqual(refined.nodeIds.slice(0,actual.nodeIds.length),actual.nodeIds);
+ const ref2=nativeRefined.flatMap(v=>v.slice(1,4)),rms2=Math.sqrt(ref2.reduce((s,v,i)=>s+(v-refined.displacementM[i])**2,0)/ref2.reduce((s,v)=>s+v*v,0));
+ assert(rms2<1e-4,"Refined mapped shell native/browser deviation "+rms2);
+ await page.screenshot({path:resolve(out,"actual-refined-mapped-shell-response.png")});await writeFile(resolve(out,"actual-refined-mapped-shell-response.json"),JSON.stringify({refined,nativeRmsRelative:rms2,pageErrors:errors}));
+ await fluid.getByRole("button",{name:"Weld gauge",exact:true}).click();
+ const weld=fluid.getByRole("region",{name:"Signed local weld gauge extrapolation"});
+ await weld.getByRole("button",{name:"Load signed hand benchmark"}).click();await weld.getByRole("checkbox",{name:/Reviewed physical toe/}).check();
+ await weld.getByRole("button",{name:"Extrapolate signed weld gauge"}).click();await weld.getByText("HOLD_WELD_FATIGUE_QUALIFICATION",{exact:true}).waitFor();
+ dl=page.waitForEvent("download");await weld.getByRole("link",{name:"Download signed weld gauge receipt"}).click();const wh=JSON.parse(await readFile(await(await dl).path(),"utf8"));assert(Math.abs(wh.signedToePa+1e8)<1e-6);
+ const weldFile=resolve(process.argv[5],"actual-signed-weld-gauge-source.json"),weldExpected=JSON.parse(await readFile(resolve(process.argv[5],"actual-signed-weld-gauge-reference.json"),"utf8"));
+ await weld.getByLabel("Import signed weld gauge JSON",{exact:true}).setInputFiles(weldFile);const wr=await readFile(weldFile,"utf8");
+ await page.waitForFunction(want=>document.querySelector('textarea[aria-label="Signed weld gauge source JSON"]')?.value===want,wr);
+ await weld.getByRole("checkbox",{name:/Reviewed physical toe/}).check();await weld.getByRole("button",{name:"Extrapolate signed weld gauge"}).click();await weld.getByText("HOLD_WELD_FATIGUE_QUALIFICATION",{exact:true}).waitFor();
+ dl=page.waitForEvent("download");await weld.getByRole("link",{name:"Download signed weld gauge receipt"}).click();const wa=JSON.parse(await readFile(await(await dl).path(),"utf8"));
+ assert.deepEqual(wa.source,weldExpected.source);assert(Math.abs(wa.signedToePa-weldExpected.signedToePa)<1e-6);
+ await page.screenshot({path:resolve(out,"actual-solid-weld-gauge.png")});await writeFile(resolve(out,"actual-solid-weld-gauge.json"),JSON.stringify(wa));
+ assert.equal(errors.length,0);
+
 }finally{await browser.close();}
