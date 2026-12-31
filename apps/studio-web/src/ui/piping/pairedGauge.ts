@@ -26,7 +26,9 @@ export function pairedGauge(level:Tee,first:Field,second:Field,method:Recovery,z
      shellConflict:s.opposite&&!nearZero,stable};
  });
  if(rows.length!==paired.size||!rows.length)throw Error("Check exposure and face identity.");
- return {reference,result,solidReview:{zeroMPa,method:"HEX20 AT · first field with second-mesh check, MPa",rows,
+ return {reference,result,solidReview:{headerPatches:level.result.signed?.stations.filter(s=>s.headerPatch).map(s=>({
+     angle:s.angle,offset:s.offset,node:s.node,...s.headerPatch
+   })),zeroMPa,method:"HEX20 AT · first field with second-mesh check, MPa",rows,
    checkMesh:other.meshHash,checkDigest:other.digest,primaryMesh:reference.meshHash,primaryDigest:reference.digest}};
 }
 

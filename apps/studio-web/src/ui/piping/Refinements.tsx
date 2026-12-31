@@ -1,3 +1,4 @@
+import {dragHistory} from "./dragHistory";
 import {useState} from "react";
 import {triggerTextDownload} from "../eiReportExporter";
 import registry from "./refinementRecords.json";
@@ -80,6 +81,14 @@ export default function Refinements(){
      {r.metrics.map(v=><p key={v.metric}>{v.metric} · {v.finest==null?"missing":<>{fmt(v.finest)} ({v.finestAssessment}) · mesh {fmt(v.meshDelta!)} · time {fmt(v.timeDelta!)} · interaction {fmt(v.interaction!)}</>}</p>)}
     </details>)}
     <button onClick={()=>triggerTextDownload("grid-effects.json",JSON.stringify(gridEffects(),null,2),"application/json")}>Export grid effects</button>
+  </details>
+  <details><summary>Drag windows and force normalization</summary>
+    <p>DFG cases use momentum exchange. The Re 20 mean and Re 100 cycle maximum have different windows. Force per length is inferred from the stored coefficient with ½ ρ U² D. Raw link forces are unavailable.</p>
+    {dragHistory().map(r=><details key={r.id}><summary>{r.series} · n {r.mesh} · {r.step} s · {fmt(r.relativeMissPct)}% outside interval</summary>
+      <p>{r.statistic} · {fmt(r.startS)} to {fmt(r.stopS)} s · Cd {fmt(r.cd)} · {fmt(r.impliedForcePerLengthNpm)} N/m</p>
+      {r.cycleShift!==null&&<p>Maximum change from prior cycle · {fmt(r.cycleShift)}</p>}
+    </details>)}
+    <button onClick={()=>triggerTextDownload("drag-windows.json",JSON.stringify(dragHistory(),null,2),"application/json")}>Export drag windows</button>
   </details>
   <label>Reference series<select value={id} onChange={e=>{choose(e.target.value);pick("");mode("mesh");}}>
     <option value="">Choose method and case</option>

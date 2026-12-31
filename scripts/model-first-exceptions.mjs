@@ -27,6 +27,12 @@ export async function exceptions(ui,out){
        await pair.setInputFiles((series??["w6","x6"]).map(m=>process.env.HEX_FIELDS+"/"+m+".json"));
        const r=JSON.parse(await download("Export solid shear","paired-"+file));
        assert.equal(r.rows.length,56);assert.equal(r.deck.internalPressurePa,+pressure*1e6);
+       if(process.env.HEADER_MOTION){
+         assert.equal(r.motion?.rows.length,32,r.motionIssue);
+         assert.equal(r.motion.hash,r.primaryMesh);
+         await summary("Header displacement mapping · 32 faces");
+         if(tag==="1-500_0_0")await shot("motion");
+       }
        if(series){
          assert.equal(r.sectors.length,4);
          assert.ok(r.sectors.slice(1).every((n,i)=>n<r.sectors[i]));

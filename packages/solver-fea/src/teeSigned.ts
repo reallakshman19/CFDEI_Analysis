@@ -140,6 +140,12 @@ export function signedStations(mesh:Mesh,req:Request,s:Static){
     // Isolate the three terms without altering the solved motion or the recovery.
     // Freeze the relative director at the central value, preserving rigid motion.
     if(a.angle%45===0){
+      if(a.side==="header"){
+        const quads=neighbours.get(a.node)!;
+        a.headerPatch={quads,nodes:[...new Set(quads.flat())].map(id=>({
+          id,p:vec(mesh.node_coords,id),u:vec(s.nodal_disp_f32,id),rotation:vec(x,id)
+        }))};
+      }
       const frame=a.cylinder,rotation=vec(x,a.node),patch=a.gradients.patch;
       const frozen=(i:number)=>({p:vec(mesh.node_coords,i),u:vec(s.nodal_disp_f32,i),rotation});
       const evaluate=(h:number)=>{

@@ -6,6 +6,7 @@ import type {Tee} from "./toeDistance";
 import {compareSigned,type FaceReference,type Recovery} from "./signedComparison";
 import {triggerTextDownload} from "../eiReportExporter";
 
+type Motion=ReturnType<typeof import("@g3d/solver-fea").headerMotion>;
 type Sample=ReturnType<typeof compareSigned>["samples"][number];
 export function SignedComparisonPanel({level,inspect}:{level:Tee;inspect:(sample:Sample,frame:string)=>void}){
  const [opposite,filter]=useState(false);
@@ -13,14 +14,24 @@ export function SignedComparisonPanel({level,inspect}:{level:Tee;inspect:(sample
  const ticket=useRef(0),[msg,say]=useState("");
  const [threshold,limit]=useState(""),[surface,restrict]=useState(false);
  const [method,select]=useState<Recovery>("reference");
- const [report,save]=useState<{solidReview?:ReturnType<typeof pairedGauge>["solidReview"]|ReturnType<typeof seriesGauge>["solidReview"];reference:FaceReference;result:ReturnType<typeof compareSigned>}>();
+ const [report,save]=useState<{motion?:Motion;motionIssue?:string;solidReview?:ReturnType<typeof pairedGauge>["solidReview"]|ReturnType<typeof seriesGauge>["solidReview"];reference:FaceReference;result:ReturnType<typeof compareSigned>}>();
  async function read(file:File,other?:File,more?:File[]){
    const id=++ticket.current;save(undefined);say("");
    try{
      const raw=JSON.parse(await file.text());
      if(other){
-       const pair=more?seriesGauge(level,[raw,...await Promise.all(more.map(async f=>JSON.parse(await f.text())))],method,resolution.trim()?Number(resolution):NaN):pairedGauge(level,raw,JSON.parse(await other.text()),method,resolution.trim()?Number(resolution):NaN);
-       if(id===ticket.current)save(pair);
+       const fields=[raw,...await Promise.all((more??[other]).map(async f=>JSON.parse(await f.text())))];
+       const zero=resolution.trim()?Number(resolution):NaN;
+       const pair=more?seriesGauge(level,fields,method,zero):pairedGauge(level,raw,fields[1],method,zero);
+       const primary=fields.find(f=>f.meshHash===pair.solidReview.primaryMesh);
+       let motion:Motion|undefined,motionIssue:string|undefined;
+       if(primary?.motion){
+         try{
+           const solver=await import("@g3d/solver-fea");
+           motion=solver.headerMotion(level.deck,level.result.signed?.stations??[],primary.motion,primary.meshHash);
+         }catch(e){motionIssue=String(e);}
+       }
+       if(id===ticket.current)save({...pair,motion,motionIssue});
        return;
      }
      const reference=raw.format?recoverSolid(level,raw):raw;
@@ -54,6 +65,7 @@ export function SignedComparisonPanel({level,inspect}:{level:Tee;inspect:(sample
   <label>Zero resolution · MPa<input type="number" min="0" step="any" value={resolution} onChange={e=>{
     ++ticket.current;setResolution(e.target.value);if(report?.solidReview)save(undefined);
   }}/></label>
+  <p>For header motion, export a pair and use scripts/tee-motion.py with that export and the primary HEX20 archive. Import the enriched primary field with its check field.</p>
   <label>Two HEX20 fields (primary then check) or four by sector count<input type="file" aria-label="Paired solid fields" multiple accept=".json" onChange={e=>{
     const files=Array.from(e.target.files??[]);e.target.value="";
     if(files.length===2)void read(files[0],files[1]);
@@ -62,6 +74,15 @@ export function SignedComparisonPanel({level,inspect}:{level:Tee;inspect:(sample
   }}/></label>
   {report?.solidReview&&<section>
     <h4>Solid shear · MPa</h4>
+    {report.motionIssue&&<p role="alert">Motion unavailable · {report.motionIssue}</p>}
+    {report.motion&&<details><summary>Header displacement mapping · 32 faces</summary>
+      <p>Five solid samples through each wall give translation and tilt. Drilling is excluded. The same quadratic shell patch acts on the fitted motion. Raw stresses remain unchanged.</p>
+      <p>Face displacement difference · tilt difference · shell patch / fitted patch / solid face patch / direct solid in MPa</p>
+      {report.motion.rows.map(m=>{
+        const ref=report.solidReview?.rows.find(v=>v.gauge===m.gauge);
+        return <p key={m.gauge}>{m.gauge} · {(1e6*m.deltaM).toPrecision(4)} µm · {(1e3*m.deltaRad).toPrecision(4)} mrad · {m.shellMPa.toPrecision(5)} / {m.recoveredMPa.toPrecision(5)} / {m.surfaceMPa.toPrecision(5)} / {ref?.first.toPrecision(5)??"unexposed"}</p>;
+      })}
+    </details>}
     <p>Primary {report.solidReview.primaryMesh.slice(0,12)} · check {report.solidReview.checkMesh.slice(0,12)}</p>
     <p>{report.solidReview.rows.filter(r=>r.rawOpposite&&r.nearZero).length} sign differences below resolution on all fields. Raw values retained.</p>
     {method==="ring"&&<details><summary>Shell shear contributions · MPa</summary>
@@ -75,7 +96,7 @@ export function SignedComparisonPanel({level,inspect}:{level:Tee;inspect:(sample
     <p>Showing signed AT from the primary solid only where both signs agree and the difference is within 5% of the larger magnitude. Check both meshes and supports independently. Shell contours remain experimental.</p>
     <p>{report.solidReview.rows.filter(r=>r.shellConflict&&r.stable).length} shell reversals with consistent solid values</p>
     {report.solidReview.rows.filter(r=>r.shellConflict).map(r=><p key={r.gauge}>{r.gauge} · shell {r.shell.toPrecision(5)} · solid {r.solidMPa?.toPrecision(5)??"unresolved"} · check {r.second.toPrecision(5)}</p>)}
-    <button onClick={()=>triggerTextDownload("solid-shear.json",JSON.stringify({deck:level.deck,...report.solidReview},null,2),"application/json")}>Export solid shear</button>
+    <button onClick={()=>triggerTextDownload("solid-shear.json",JSON.stringify({deck:level.deck,motion:report.motion,motionIssue:report.motionIssue,...report.solidReview},null,2),"application/json")}>Export solid shear</button>
   </section>}
   {msg&&<p role="alert">{msg}</p>}
   {r&&report&&<>
