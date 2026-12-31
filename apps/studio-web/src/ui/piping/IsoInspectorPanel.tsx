@@ -36,7 +36,8 @@ interface Props {
   onUpdateValve: (nodeId: string, opts: { valveStyle?: ValveStyle; ratingClass?: AsmeFlangeClass; endPrep?: "FLANGED" | "BUTTWELD"; flipFlow?: boolean }) => void;
   onPlaceOnSegment: (kind: "valve" | "flange" | "reducer", station: InlineStationPreset, opts?: { withFlanges?: boolean; minorNps?: string }) => void;
   onMateFlangeAtValve: (valveId: string, side: "auto" | "upstream" | "downstream") => void;
-  onPromoteNode: (nodeId: string, kind: "elbow" | "tee") => void;
+  onPromoteNode: (nodeId: string, kind: "elbow" | "tee" | "free", elbowType?: "LR_1_5D" | "SR_1_0D") => void;
+  onBranchTee: (segId: string, station: InlineStationPreset, dir: Vec3, legM: number) => void;
   onAssignSupport: (nodeId: string, family: IsoSupportFamily, gapMm?: number) => void;
   onStretchSpan: (lenM: number) => void;
   onCreateJog: (axis: "X" | "Y" | "Z", offsetM: number) => void;
@@ -103,6 +104,7 @@ export function IsoInspectorPanel(p: Props) {
             onPlaceOnSegment={p.onPlaceOnSegment}
             onMateFlangeAtValve={p.onMateFlangeAtValve}
             onPromoteNode={p.onPromoteNode}
+            onBranchTee={p.onBranchTee}
             onAssignSupport={p.onAssignSupport}
             onUpdateProcess={p.onUpdateProcess}
           />

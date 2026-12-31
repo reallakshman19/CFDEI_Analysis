@@ -58,9 +58,29 @@ function adjacentSegments(net: PipingNetworkSpec, nodeId: string): PipingSegment
 }
 
 function dominantNpsForNode(net: PipingNetworkSpec, nodeId: string): string {
-  const seg = adjacentSegments(net, nodeId)[0] ?? net.segments[0];
+  const links = adjacentSegments(net, nodeId);
+  const seg = links[0] ?? net.segments[0];
   if (!seg) return net.lineClass?.nps || "4";
   return matchCatalogNps(seg.outerDiameterMm, seg.npsLabel);
+}
+
+function splitTeeRunAndBranch(net: PipingNetworkSpec, nodeId: string, links: PipingSegmentSpec[]) {
+  if (links.length !== 3) return null;
+  const node = net.nodes.find((n) => n.id === nodeId);
+  if (!node) return null;
+  const dirs = links.map((s) => {
+    const other = net.nodes.find((n) => n.id === (s.startNodeId === nodeId ? s.endNodeId : s.startNodeId));
+    return other ? unit3(minus(other.positionM, node.positionM)) : ([1, 0, 0] as const);
+  });
+  for (let i = 0; i < 3; i += 1) {
+    for (let j = i + 1; j < 3; j += 1) {
+      if (dot3([...dirs[i]], [...dirs[j]]) < -0.99) {
+        const bIdx = 3 - i - j;
+        return { run: [links[i], links[j]] as const, branch: links[bIdx] };
+      }
+    }
+  }
+  return null;
 }
 
 export function suggestCatalogPart(
@@ -91,9 +111,12 @@ export function suggestCatalogPart(
     return { kind: "elbow", sizeMm: e.radiusMm, reference: e.reference };
   }
   if (node.kind === "tee") {
-    const segs = links.slice(0, 3);
-    const branchNps = segs[2] ? matchCatalogNps(segs[2].outerDiameterMm, segs[2].npsLabel) : nps;
-    const t = lookupAsmeB169Tee(nps, branchNps);
+    const split = splitTeeRunAndBranch(net, node.id, links.slice(0, 3));
+    const runSeg = split?.run[0] ?? seg;
+    const branchSeg = split?.branch ?? links[2];
+    const runNps = runSeg ? matchCatalogNps(runSeg.outerDiameterMm, runSeg.npsLabel) : nps;
+    const branchNps = branchSeg ? matchCatalogNps(branchSeg.outerDiameterMm, branchSeg.npsLabel) : runNps;
+    const t = lookupAsmeB169Tee(runNps, branchNps);
     return { kind: "tee", sizeMm: t.runTakeoutMm, branchMm: t.branchTakeoutMm, reference: t.reference };
   }
   if (node.kind === "reducer" && links.length >= 2) {
@@ -264,10 +287,34 @@ export function inspectPipingContinuity(net: PipingNetworkSpec): ContinuityRepor
   return { issues, blockerCount, advisoryCount, isAnalysisReady: blockerCount === 0 };
 }
 
+function syncGraphicSubtypeFromPart(node: PipingNodeSpec, part: InstalledPart): PipingNodeSpec["componentGraphic"] {
+  const ref = part.reference.toUpperCase();
+  if (part.kind === "valve") {
+    const subtype = /CHECK|NRV/.test(ref)
+      ? "VALVE_CHECK"
+      : /BALL/.test(ref)
+        ? "VALVE_BALL"
+        : /CONTROL|GLOBE/.test(ref)
+          ? "VALVE_CONTROL"
+          : /GATE/.test(ref)
+            ? "VALVE_GATE"
+            : node.componentGraphic?.subtype;
+    return { ...node.componentGraphic, subtype, endPrep: node.componentGraphic?.endPrep ?? "FLANGED" };
+  }
+  if (part.kind === "elbow") {
+    return { ...node.componentGraphic, subtype: /1\.0D|\bSR\b/.test(ref) ? "ELBOW_SR" : "ELBOW_LR" };
+  }
+  return node.componentGraphic;
+}
+
 export function applyInstalledDimension(net: PipingNetworkSpec, nodeId: string, part: InstalledPart): PipingNetworkSpec {
   return {
     ...net,
-    nodes: net.nodes.map((n) => (n.id === nodeId ? { ...n, kind: part.kind, installed: part } : n)),
+    nodes: net.nodes.map((n) =>
+      n.id === nodeId
+        ? { ...n, kind: part.kind, installed: part, componentGraphic: syncGraphicSubtypeFromPart(n, part) }
+        : n
+    ),
   };
 }
 

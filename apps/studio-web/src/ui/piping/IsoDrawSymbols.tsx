@@ -72,6 +72,7 @@ function resolveValveShape(node: PipingNodeSpec): "gate" | "globe" | "control" |
 function ValveCadMark({ node, angleDeg }: { node: PipingNodeSpec; angleDeg: number }) {
   const shape = resolveValveShape(node);
   const flanged = !/BUTT|WELD|SW|SCRD/i.test(`${node.componentGraphic?.endPrep ?? ""}`);
+  const revCheck = shape === "check" && node.componentGraphic?.flowDirection === "REVERSE";
   const ink = "#fbbf24";
   const bg = "#091420";
   const h = 7;
@@ -86,7 +87,7 @@ function ValveCadMark({ node, angleDeg }: { node: PipingNodeSpec; angleDeg: numb
   ) : null;
 
   return (
-    <g transform={`rotate(${angleDeg.toFixed(1)})`} data-iso-valve-style={shape}>
+    <g transform={`rotate(${(angleDeg + (revCheck ? 180 : 0)).toFixed(1)})`} data-iso-valve-style={shape}>
       {shape === "check" ? (
         <>
           <path d={`M${-half} ${-h} L${half - 2} 0 L${-half} ${h} Z`} fill={bg} stroke={ink} strokeWidth={1.9} strokeLinejoin="round" />
@@ -127,9 +128,9 @@ function ValveCadMark({ node, angleDeg }: { node: PipingNodeSpec; angleDeg: numb
   );
 }
 
-function unitVec2(v: [number, number]): [number, number] {
+function unitVec2(v: [number, number], fallback: [number, number] = [0, -1]): [number, number] {
   const len = Math.hypot(v[0], v[1]);
-  return len > 0.02 ? [v[0] / len, v[1] / len] : [0, -1];
+  return len > 0.02 ? [v[0] / len, v[1] / len] : fallback;
 }
 
 function ArrowTowardCenter({ dir, col, dist = 6, len = 12, gap = 0 }: { dir: [number, number]; col: string; dist?: number; len?: number; gap?: number }) {
@@ -143,10 +144,8 @@ function ArrowTowardCenter({ dir, col, dist = 6, len = 12, gap = 0 }: { dir: [nu
   );
 }
 
-function SupportGlyphSvg({ node, basis, tangentDeg }: { node: PipingNodeSpec; basis: IsoBasisVectors; tangentDeg: number }) {
-  const fam = (node.supports?.[0]?.family ?? (node.kind === "anchor" ? "ANCHOR" : node.kind === "guide" ? "GUIDE" : "")).toUpperCase();
+function SupportMark({ fam, gap, basis, tangentDeg }: { fam: string; gap: number; basis: IsoBasisVectors; tangentDeg: number }) {
   if (!fam || fam === "FREE") return null;
-  const gap = node.supports?.[0]?.gapMm ?? 0;
 
   if (fam === "ANCHOR") {
     return (
@@ -158,7 +157,7 @@ function SupportGlyphSvg({ node, basis, tangentDeg }: { node: PipingNodeSpec; ba
     );
   }
   if (fam === "REST" || fam === "HOLDDOWN") {
-    const down = unitVec2([-basis.Y[0], -basis.Y[1]]);
+    const down = unitVec2([-basis.Y[0], -basis.Y[1]], [0, 1]);
     const angle = (Math.atan2(down[1], down[0]) * 180) / Math.PI;
     return (
       <g data-iso-support-mark={fam.toLowerCase()} transform={`rotate(${(angle - 90).toFixed(1)})`}>
@@ -168,7 +167,7 @@ function SupportGlyphSvg({ node, basis, tangentDeg }: { node: PipingNodeSpec; ba
     );
   }
   if (fam === "SPRING_CAN" || fam === "SPRING_HANGER" || fam === "SPRING") {
-    const up = unitVec2(basis.Y);
+    const up = unitVec2(basis.Y, [0, -1]);
     const angle = (Math.atan2(up[1], up[0]) * 180) / Math.PI + 90;
     return (
       <g data-iso-support-mark="spring" transform={`rotate(${angle.toFixed(1)})`}>
@@ -194,6 +193,22 @@ function SupportGlyphSvg({ node, basis, tangentDeg }: { node: PipingNodeSpec; ba
       <ArrowTowardCenter dir={nVec} col="#38bdf8" dist={7} gap={gap} />
       <ArrowTowardCenter dir={[-nVec[0], -nVec[1]]} col="#38bdf8" dist={7} gap={gap} />
     </g>
+  );
+}
+
+function SupportGlyphSvg({ node, basis, tangentDeg }: { node: PipingNodeSpec; basis: IsoBasisVectors; tangentDeg: number }) {
+  const sups = node.supports?.length
+    ? node.supports
+    : node.kind === "anchor" || node.kind === "guide"
+      ? [{ family: node.kind.toUpperCase(), gapMm: 0 }]
+      : [];
+  if (sups.length === 0) return null;
+  return (
+    <>
+      {sups.map((s, idx) => (
+        <SupportMark key={`${s.family}_${idx}`} fam={s.family.toUpperCase()} gap={s.gapMm ?? 0} basis={basis} tangentDeg={tangentDeg} />
+      ))}
+    </>
   );
 }
 
@@ -245,8 +260,13 @@ export function IsoNodeGlyphSvg({
           <path d="M-9 -8 L9 -4 V4 L-9 8 Z" fill="#091420" stroke="#a78bfa" strokeWidth={1.8} strokeLinejoin="round" />
         </g>
       ) : node.kind === "elbow" ? (
-        <circle r={6} fill="#091420" stroke="#fb923c" strokeWidth={2.2} />
-      ) : node.kind === "tee" || node.kind === "sbc" || node.kind === "dead_leg" ? (
+        <circle r={6.5} fill="#091420" stroke="#fb923c" strokeWidth={2.2} />
+      ) : node.kind === "tee" ? (
+        <g data-iso-tee-mark>
+          <circle r={7.5} fill="#091420" stroke="#38bdf8" strokeWidth={2.1} />
+          <path d="M-4.5 0 H4.5 M0 -4.5 V2" stroke="#38bdf8" strokeWidth={1.8} strokeLinecap="round" />
+        </g>
+      ) : node.kind === "sbc" || node.kind === "dead_leg" ? (
         <g><circle r={7} fill="#091420" stroke="#f472b6" strokeWidth={2} /><circle r={2.5} fill="#f472b6" /></g>
       ) : (
         <circle r={4.5} fill="#091420" stroke="#93c5fd" strokeWidth={1.8} />

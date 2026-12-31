@@ -6,6 +6,7 @@ import {
   applyIsoSectionToSegment,
   assignIsoSupportFamily,
   attachFlangeAtValvePort,
+  branchIsoTeeOnSegment,
   cascadeLineClassDefaults,
   createIsoOffsetJog,
   deleteIsoEntity,
@@ -85,6 +86,7 @@ export function IsoDrawCanvas({
   net, selection, activeSection, canUndo, canRedo, onSelect, onCommit, onUndo, onRedo, onSwitchTo3dSolid,
 }: Props) {
   const hostRef = useRef<HTMLDivElement | null>(null);
+  const fittedMountRef = useRef(false);
   const [viewport, setViewport] = useState<IsoViewportSize>({ width: 760, height: 560 });
   const [cam, setCam] = useState<IsoCameraState>(() => fitIsoCameraToNodes(net.nodes, DEFAULT_ISO_CAMERA, { width: 760, height: 560 }));
   const [leftOpen, setLeftOpen] = useState(true);
@@ -113,7 +115,14 @@ export function IsoDrawCanvas({
     if (!el || typeof ResizeObserver === "undefined") return;
     const ro = new ResizeObserver((entries) => {
       const r = entries[0]?.contentRect;
-      if (r && r.width > 40 && r.height > 40) setViewport({ width: r.width, height: r.height });
+      if (r && r.width > 40 && r.height > 40) {
+        const vp = { width: r.width, height: r.height };
+        setViewport(vp);
+        if (!fittedMountRef.current) {
+          fittedMountRef.current = true;
+          setCam((c) => fitIsoCameraToNodes(net.nodes, c, vp));
+        }
+      }
     });
     ro.observe(el);
     return () => ro.disconnect();
@@ -241,7 +250,7 @@ export function IsoDrawCanvas({
 
   const toolbarProps = {
     editAllowed, canvasMode, activeTool, viewPreset, axisLock, autoAxis, stepM, autoElbow, elbowRatioD, draftPlane,
-    ratingClass, activeNode, selectedSeg, selectedSegLenM: selectedSegItem?.lenM ?? null, selection, gridVisible,
+    ratingClass, net, activeNode, selectedSeg, selectedSegLenM: selectedSegItem?.lenM ?? null, selection, gridVisible,
     canUndo, canRedo, notice, leftOpen, rightOpen,
     onToggleLeft: () => setLeftOpen((v) => !v),
     onToggleRight: () => setRightOpen((v) => !v),
@@ -272,6 +281,10 @@ export function IsoDrawCanvas({
       selectedSeg && handlePlaceOnSeg(selectedSeg.id, kind, st, opts),
     onMateFlangeAtValve: (vId: string, side: "auto" | "upstream" | "downstream") =>
       applyResult(attachFlangeAtValvePort(net, vId, defaults, side), "Valve ports already flanged or adjacent span is too short."),
+    onPromoteNode: (nodeId: string, kind: "elbow" | "tee" | "free", elbowType?: "LR_1_5D" | "SR_1_0D") =>
+      applyResult(promoteIsoJunctionKind(net, nodeId, kind, elbowType ? { ...defaults, elbowType } : defaults)),
+    onBranchTee: (segId: string, st: InlineStationPreset | number, dir: Vec3, legM: number) =>
+      applyResult(branchIsoTeeOnSegment(net, segId, st, dir, legM, defaults), "Unable to branch Tee from this span."),
     onAssignSupport: (nodeId: string, fam: Parameters<typeof assignIsoSupportFamily>[2], gapMm?: number) =>
       applyResult(assignIsoSupportFamily(net, nodeId, fam, gapMm)),
     onDeleteSelected: () => applyResult(deleteIsoEntity(net, selection)),
@@ -320,7 +333,12 @@ export function IsoDrawCanvas({
                   key={node.id} node={node} pt={pt} angleDeg={incidentScreenAngleDeg(net, node.id, scene.projById)}
                   basis={supportBasis} selected={selection?.kind === "node" && selection.id === node.id}
                   isOrigin={activeNode?.id === node.id} canDragExtend={editAllowed}
-                  onSelect={() => { onSelect({ kind: "node", id: node.id }); setNotice(`Active port: ${node.label} (${node.kind})`); }}
+                  onSelect={() => {
+                    if (activeTool === "ELBOW") { applyResult(promoteIsoJunctionKind(net, node.id, "elbow", defaults)); return; }
+                    if (activeTool === "TEE") { applyResult(promoteIsoJunctionKind(net, node.id, "tee", defaults)); return; }
+                    onSelect({ kind: "node", id: node.id });
+                    setNotice(`Active port: ${node.label} (${node.kind})`);
+                  }}
                   onContextMenu={(cx, cy) => { onSelect({ kind: "node", id: node.id }); setCtxMenu({ kind: "node", node, x: cx, y: cy }); }}
                   onStartExtendDrag={(ev) => startRouteDrag(node.id, ev.clientX, ev.clientY)}
                   onHover={(text, x, y) => setHoverTip(text ? { text, x, y } : null)}
@@ -367,7 +385,8 @@ export function IsoDrawCanvas({
           onUpdateValve={(nId, opts) => applyResult(updateIsoValveSpec(net, nId, opts, defaults))}
           onPlaceOnSegment={(kind, st, opts) => selectedSeg && handlePlaceOnSeg(selectedSeg.id, kind, st, opts)}
           onMateFlangeAtValve={toolbarProps.onMateFlangeAtValve}
-          onPromoteNode={(nodeId, kind) => applyResult(promoteIsoJunctionKind(net, nodeId, kind, defaults))}
+          onPromoteNode={toolbarProps.onPromoteNode}
+          onBranchTee={toolbarProps.onBranchTee}
           onAssignSupport={toolbarProps.onAssignSupport}
           onStretchSpan={(len) => selectedSeg && applyResult(stretchIsoSegment(net, selectedSeg.id, len))}
           onCreateJog={(ax, off) => selectedSeg && applyResult(createIsoOffsetJog(net, selectedSeg.id, ax, off, defaults), "Jog axis must be perpendicular to pipe span (>=0.4m).")}
@@ -402,7 +421,8 @@ export function IsoDrawCanvas({
           }
         }}
         onExtendFromNode={(nId, ax, lenM) => extendAlongAxis(nId, ax, lenM)}
-        onPromoteFitting={(nId, k) => applyResult(promoteIsoJunctionKind(net, nId, k, defaults))}
+        onPromoteFitting={toolbarProps.onPromoteNode}
+        onBranchTee={toolbarProps.onBranchTee}
         onAssignSupport={(nId, fam) => applyResult(assignIsoSupportFamily(net, nId, fam))}
         onDeleteEntity={(kind, id) => applyResult(deleteIsoEntity(net, { kind, id }))}
         onFitView={toolbarProps.onFitView} onToggleGrid={toolbarProps.onToggleGrid}

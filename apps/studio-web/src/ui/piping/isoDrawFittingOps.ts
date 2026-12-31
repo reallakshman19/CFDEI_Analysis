@@ -378,6 +378,8 @@ export function updateIsoProcessOnSegment(
   };
 }
 
+import { inspectNodeTurnGeometry } from "./isoDrawOpsExtra";
+
 export function promoteIsoJunctionKind(
   net: PipingNetworkSpec,
   nodeId: string,
@@ -387,6 +389,34 @@ export function promoteIsoJunctionKind(
   if (canvasSourceProtected(net)) return null;
   const node = net.nodes.find((n) => n.id === nodeId);
   if (!node) return null;
+  if (kind === "free") {
+    return {
+      net: { ...net, nodes: net.nodes.map((n) => (n.id === nodeId ? { ...n, kind: "free", installed: undefined } : n)) },
+      selection: { kind: "node", id: nodeId },
+      activeNodeId: nodeId,
+      label: `Remove fitting at ${node.label}`,
+      notice: `Cleared fitting at ${node.label} -> free node`,
+    };
+  }
+  const geom = inspectNodeTurnGeometry(net, nodeId);
+  if (kind === "elbow" && !geom.isCorner) {
+    return {
+      net,
+      selection: { kind: "node", id: nodeId },
+      activeNodeId: nodeId,
+      label: "Corner required for Elbow",
+      notice: geom.degree !== 2 ? `Select a 2-pipe corner node (currently ${geom.degree} connected pipe(s))` : "Collinear 180 deg joint is straight; Elbow requires a bend (5-175 deg)",
+    };
+  }
+  if (kind === "tee" && !geom.isTeeCandidate) {
+    return {
+      net,
+      selection: { kind: "node", id: nodeId },
+      activeNodeId: nodeId,
+      label: "3-pipe orthogonal junction required",
+      notice: geom.teeIssue ?? `Tee requires 3 pipes at a junction (currently ${geom.degree} pipe(s))`,
+    };
+  }
   const part = suggestCatalogPart(net, { ...node, kind }, { ratingClass: defaults.ratingClass, valveStyle: defaults.valveStyle, elbowType: defaults.elbowType });
   const nextNet =
     kind === "tee"
@@ -396,6 +426,7 @@ export function promoteIsoJunctionKind(
     net: nextNet,
     selection: { kind: "node", id: nodeId },
     activeNodeId: nodeId,
-    label: `Set ${node.label} -> ${kind}`,
+    label: `Fit ${kind} @ ${node.label}`,
+    notice: `Fitted ${part?.reference ?? kind} at ${node.label}`,
   };
 }

@@ -42,7 +42,7 @@ import { historyManager, useSceneStore } from "../state";
 import { buildBoxPreviewMesh } from "./primitivePreview";
 import { ViewCubeHud, type ViewCubeHandle } from "./ViewCubeHud";
 import { projectHotspotBadgesDom, projectPinnedProbeBadgesDom, updateFeaProbeOverlayDom } from "./viewportOverlayDom";
-import { ViewportToolbars } from "./ViewportToolbars";
+const ViewportToolbars = lazy(() => import("./ViewportToolbars").then((m) => ({ default: m.ViewportToolbars })));
 const ViewportPipingHud = lazy(() => import("./ViewportPipingHud").then((m) => ({ default: m.ViewportPipingHud })));
 
 export interface ViewportCanvasHandle {
@@ -390,7 +390,7 @@ export const ViewportCanvas = forwardRef<ViewportCanvasHandle, ViewportCanvasPro
           <ViewCubeHud ref={viewCubeRef} onSelectView={(p) => engineRef.current?.snapToView(p)} onFitView={() => engineRef.current?.fitToScene()} onToggleProjection={toggleProjection} />
         )}
 
-        <ViewportToolbars
+        <Suspense fallback={null}><ViewportToolbars
           workspaceMode={workspaceMode}
           pickFilter={pickFilter} gizmoMode={gizmoMode} gizmoSpace={gizmoSpace} snapEnabled={snapEnabled}
           gridVisible={gridVisible} canvasFocused={canvasFocused}
@@ -405,7 +405,7 @@ export const ViewportCanvas = forwardRef<ViewportCanvasHandle, ViewportCanvasPro
           onSetPipingToolMode={setPipingMode}
           onChangeDrawOptions={updateDrawOpts}
           onCommitTypedLength={commitTypedRun}
-        />
+        /></Suspense>
 
         {workspaceMode === "piping" && pipingSpec && (
           <Suspense fallback={null}>

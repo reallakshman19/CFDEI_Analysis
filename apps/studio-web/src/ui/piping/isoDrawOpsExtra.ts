@@ -17,6 +17,7 @@ import { canvasSourceProtected } from "./pipingCanvasActions";
 import {
   ASME_PIPE_SCHEDULES_CATALOG,
   lookupAsmeB1610Valve,
+  lookupAsmeB169Tee,
   lookupCatalogFlange,
   matchCatalogNps,
   type ValveStyle,
@@ -285,4 +286,131 @@ export function computeNodeVecDeg(node: PipingNodeSpec, dir: "X" | "Y" | "Z", di
     dir === "Y" ? node.positionM[1] + distM : node.positionM[1],
     dir === "Z" ? node.positionM[2] + distM : node.positionM[2],
   ];
+}
+
+/** Inspect whether a node is a true 2-pipe bend corner or a 3-pipe orthogonal Tee candidate. */
+export function inspectNodeTurnGeometry(net: PipingNetworkSpec, nodeId: string): {
+  degree: number;
+  isCorner: boolean;
+  turnDeg: number;
+  isTeeCandidate: boolean;
+  teeIssue?: string;
+} {
+  const node = net.nodes.find((n) => n.id === nodeId);
+  if (!node) return { degree: 0, isCorner: false, turnDeg: 0, isTeeCandidate: false };
+  const links = net.segments.filter((s) => s.startNodeId === nodeId || s.endNodeId === nodeId);
+  const dirs = links.map((s) => {
+    const other = net.nodes.find((n) => n.id === (s.startNodeId === nodeId ? s.endNodeId : s.startNodeId));
+    if (!other) return [1, 0, 0] as Vec3;
+    const dx = other.positionM[0] - node.positionM[0];
+    const dy = other.positionM[1] - node.positionM[1];
+    const dz = other.positionM[2] - node.positionM[2];
+    const len = Math.hypot(dx, dy, dz) || 1;
+    return [dx / len, dy / len, dz / len] as Vec3;
+  });
+  const dot = (a: Vec3, b: Vec3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+
+  if (links.length === 2) {
+    const cos = Math.max(-1, Math.min(1, -dot(dirs[0], dirs[1])));
+    const turnDeg = (Math.acos(cos) * 180) / Math.PI;
+    return { degree: 2, isCorner: turnDeg >= 5 && turnDeg <= 175, turnDeg, isTeeCandidate: false };
+  }
+  if (links.length === 3) {
+    for (let i = 0; i < 3; i += 1) {
+      for (let j = i + 1; j < 3; j += 1) {
+        if (dot(dirs[i], dirs[j]) < -0.99) {
+          const b = 3 - i - j;
+          const perp = Math.abs(dot(dirs[i], dirs[b])) <= 1e-4;
+          const sameRunOd = links[i].outerDiameterMm === links[j].outerDiameterMm;
+          return {
+            degree: 3,
+            isCorner: false,
+            turnDeg: 0,
+            isTeeCandidate: perp && sameRunOd,
+            teeIssue: !perp
+              ? "Tee branch must be perpendicular (90 deg) to opposed run pipes."
+              : !sameRunOd
+                ? "Tee opposed run pipes must share identical OD."
+                : undefined,
+          };
+        }
+      }
+    }
+    return { degree: 3, isCorner: false, turnDeg: 0, isTeeCandidate: false, teeIssue: "Tee requires two collinear opposed run pipes + a perpendicular branch." };
+  }
+  return { degree: links.length, isCorner: false, turnDeg: 0, isTeeCandidate: false };
+}
+
+/** Suggest a default downstream reducer size distinct from `seg` OD. */
+export function resolveDefaultReducerNps(seg?: PipingSegmentSpec): string {
+  const cur = seg ? matchCatalogNps(seg.outerDiameterMm, seg.npsLabel) : "8";
+  const idx = ASME_PIPE_SCHEDULES_CATALOG.findIndex((r) => r.nps === cur);
+  if (idx > 0) return ASME_PIPE_SCHEDULES_CATALOG[idx - 1].nps;
+  if (idx === 0 && ASME_PIPE_SCHEDULES_CATALOG.length > 1) return ASME_PIPE_SCHEDULES_CATALOG[1].nps;
+  return cur === "6" ? "4" : "6";
+}
+
+/** Split an existing pipe span at `station` and sprout a perpendicular branch leg with an ASME B16.9 Tee. */
+export function branchIsoTeeOnSegment(
+  net: PipingNetworkSpec,
+  segmentId: string,
+  station: "start" | "centre" | "end" | number,
+  branchDir: Vec3,
+  legM: number,
+  _defaults: IsoRouteProcessDefaults
+): IsoActionResult | null {
+  if (canvasSourceProtected(net) || !Number.isFinite(legM) || legM < 0.25) return null;
+  const seg = net.segments.find((s) => s.id === segmentId);
+  const a = seg ? net.nodes.find((n) => n.id === seg.startNodeId) : undefined;
+  const b = seg ? net.nodes.find((n) => n.id === seg.endNodeId) : undefined;
+  if (!seg || !a || !b) return null;
+
+  const dv: Vec3 = [b.positionM[0] - a.positionM[0], b.positionM[1] - a.positionM[1], b.positionM[2] - a.positionM[2]];
+  const spanLen = Math.hypot(...dv);
+  const bLen = Math.hypot(...branchDir);
+  if (spanLen < 0.4 || bLen < 1e-4) return null;
+  const u: Vec3 = [dv[0] / spanLen, dv[1] / spanLen, dv[2] / spanLen];
+  const bu: Vec3 = [branchDir[0] / bLen, branchDir[1] / bLen, branchDir[2] / bLen];
+  if (Math.abs(u[0] * bu[0] + u[1] * bu[1] + u[2] * bu[2]) > 1e-3) {
+    return { net, selection: { kind: "segment", id: seg.id }, activeNodeId: null, label: "Tee blocked", notice: "Tee branch direction must be perpendicular to the host pipe." };
+  }
+
+  const stT = station === "start" ? 0.25 : station === "end" ? 0.75 : station === "centre" ? 0.5 : Math.max(0.15, Math.min(0.85, station));
+  const splitRes = splitIsoSpanAtStation(net, segmentId, stT);
+  if (!splitRes || !splitRes.activeNodeId) return null;
+  const teeNodeId = splitRes.activeNodeId;
+  const teeNode = splitRes.net.nodes.find((n) => n.id === teeNodeId)!;
+  const tipId = `n_${splitRes.net.nodes.length + 1}_${Date.now().toString(36)}`;
+  const tipLabel = nextNodeLabel(splitRes.net, "N");
+  const tipPos = roundVec3([teeNode.positionM[0] + bu[0] * legM, teeNode.positionM[1] + bu[1] * legM, teeNode.positionM[2] + bu[2] * legM]);
+
+  const branchSeg: PipingSegmentSpec = {
+    ...seg,
+    id: `s_${splitRes.net.segments.length + 1}_${Date.now().toString(36)}`,
+    label: `${seg.npsLabel} ${teeNode.label} -> ${tipLabel}`,
+    startNodeId: teeNodeId,
+    endNodeId: tipId,
+    sourceBinding: undefined,
+  };
+  const withBranch: PipingNetworkSpec = {
+    ...splitRes.net,
+    nodes: [...splitRes.net.nodes, { id: tipId, label: tipLabel, positionM: tipPos, kind: "free", weldType: "unreinforced_stub", branchOdMm: seg.outerDiameterMm }],
+    segments: [...splitRes.net.segments, branchSeg],
+  };
+  const nps = matchCatalogNps(seg.outerDiameterMm, seg.npsLabel);
+  const tCat = lookupAsmeB169Tee(nps, nps);
+  const nextNet = applyInstalledDimension(withBranch, teeNodeId, {
+    kind: "tee",
+    sizeMm: tCat.runTakeoutMm,
+    branchMm: tCat.branchTakeoutMm,
+    reference: tCat.reference,
+  });
+
+  return {
+    net: nextNet,
+    selection: { kind: "node", id: tipId },
+    activeNodeId: tipId,
+    label: `Branch Tee at ${teeNode.label}`,
+    notice: `Placed ASME B16.9 Tee at ${teeNode.label} with ${legM.toFixed(2)} m branch to ${tipLabel}`,
+  };
 }

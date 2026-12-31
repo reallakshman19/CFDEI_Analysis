@@ -6,11 +6,13 @@ import {
   type PipingNodeSpec,
   type PipingSegmentSpec,
   type PipingSupportClass,
+  type Vec3,
 } from "@g3d/core-contracts";
 import type { PipingPickHit } from "@g3d/viewport-gpu";
 import { useState } from "react";
+import { ISO_AXIS_META, type IsoSignedAxis } from "./isoDrawCore";
 import type { InlineStationPreset } from "./isoDrawFittingOps";
-import type { IsoSupportFamily } from "./isoDrawOpsExtra";
+import { inspectNodeTurnGeometry, resolveDefaultReducerNps, type IsoSupportFamily } from "./isoDrawOpsExtra";
 import type { IsoActionResult, IsoRouteProcessDefaults } from "./isoDrawActions";
 import {
   ASME_PIPE_SCHEDULES_CATALOG,
@@ -41,7 +43,8 @@ interface Props {
   onUpdateValve: (nodeId: string, opts: { valveStyle?: ValveStyle; ratingClass?: AsmeFlangeClass; endPrep?: "FLANGED" | "BUTTWELD"; flipFlow?: boolean }) => void;
   onPlaceOnSegment: (kind: "valve" | "flange" | "reducer", station: InlineStationPreset, opts?: { withFlanges?: boolean; minorNps?: string }) => void;
   onMateFlangeAtValve: (valveId: string, side: "auto" | "upstream" | "downstream") => void;
-  onPromoteNode: (nodeId: string, kind: "elbow" | "tee") => void;
+  onPromoteNode: (nodeId: string, kind: "elbow" | "tee" | "free", elbowType?: "LR_1_5D" | "SR_1_0D") => void;
+  onBranchTee: (segId: string, station: InlineStationPreset, dir: Vec3, legM: number) => void;
   onAssignSupport: (nodeId: string, family: IsoSupportFamily, gapMm?: number) => void;
   onUpdateProcess: (segId: string, patch: Partial<Pick<PipingSegmentSpec, "fluidPhase" | "fluidDensityKgM3" | "fluidVelocityMs" | "speedOfSoundMs" | "operatingPressurePa" | "supportClass">>) => void;
   onApplyResult?: (res: IsoActionResult | null) => void;
@@ -78,7 +81,12 @@ export function IsoPropertyWaterfall(p: Props) {
   const schedRow = ASME_PIPE_SCHEDULES_CATALOG.find((r) => r.nps === matchedNps) ?? ASME_PIPE_SCHEDULES_CATALOG[7];
   const specCheck = seg ? checkSpecAdequacy(seg, p.net.lineClass) : null;
   const isValveNode = Boolean(node && (node.kind === "valve" || node.kind === "psv"));
-  const showPlacement = isValveNode || p.activeTool === "VALVE" || p.activeTool === "FLANGE" || p.activeTool === "REDUCER";
+  const nodeGeom = node ? inspectNodeTurnGeometry(p.net, node.id) : null;
+  const showPlacement =
+    isValveNode ||
+    Boolean(nodeGeom?.isCorner || (nodeGeom?.degree === 3) || node?.kind === "elbow" || node?.kind === "tee") ||
+    p.activeTool !== "PIPE";
+  const effectiveMinorNps = minorNps === matchedNps ? resolveDefaultReducerNps(seg) : minorNps;
   const valvePreview = lookupAsmeB1610Valve(matchedNps, rating, vStyle);
   const flangePreview = lookupCatalogFlange(matchedNps, rating);
 
@@ -180,12 +188,34 @@ export function IsoPropertyWaterfall(p: Props) {
               )}
               {p.activeTool === "REDUCER" && (
                 <div className="iso-head-actions">
-                  <select value={minorNps} onChange={(e) => setMinorNps(e.target.value)} aria-label="Reducer outlet size">
+                  <select value={effectiveMinorNps} onChange={(e) => setMinorNps(e.target.value)} aria-label="Reducer outlet size">
                     {ASME_PIPE_SCHEDULES_CATALOG.map((r) => <option key={r.nps} value={r.nps}>{r.nps}"</option>)}
                   </select>
-                  <button type="button" className="iso-apply-btn" disabled={!p.editAllowed} onClick={() => p.onPlaceOnSegment("reducer", station, { minorNps })}>Place Reducer</button>
+                  <button type="button" className="iso-apply-btn" disabled={!p.editAllowed} onClick={() => p.onPlaceOnSegment("reducer", station, { minorNps: effectiveMinorNps })}>Place Reducer</button>
                 </div>
               )}
+              {p.activeTool === "TEE" && (
+                <div className="iso-spec-pills">
+                  {(["+X", "-X", "+Y", "-Y", "+Z", "-Z"] as IsoSignedAxis[]).map((ax) => (
+                    <button key={ax} type="button" className="iso-mini-btn" disabled={!p.editAllowed} onClick={() => p.onBranchTee(seg.id, station, ISO_AXIS_META[ax].dir, 2)}>
+                      Tee {ax}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+          {node && (nodeGeom?.isCorner || node.kind === "elbow" || p.activeTool === "ELBOW") && (
+            <div className="iso-head-actions">
+              <button type="button" className="iso-apply-btn" disabled={!p.editAllowed} onClick={() => p.onPromoteNode(node.id, "elbow", "LR_1_5D")}>Fit 1.5D Elbow</button>
+              <button type="button" className="iso-mini-btn" disabled={!p.editAllowed} onClick={() => p.onPromoteNode(node.id, "elbow", "SR_1_0D")}>Fit 1.0D Elbow</button>
+              {node.kind === "elbow" && <button type="button" className="iso-mini-btn" disabled={!p.editAllowed} onClick={() => p.onPromoteNode(node.id, "free")}>Remove</button>}
+            </div>
+          )}
+          {node && (nodeGeom?.degree === 3 || node.kind === "tee") && (
+            <div className="iso-head-actions">
+              <button type="button" className="iso-apply-btn" disabled={!p.editAllowed} onClick={() => p.onPromoteNode(node.id, "tee")}>Fit ASME B16.9 Tee</button>
+              {node.kind === "tee" && <button type="button" className="iso-mini-btn" disabled={!p.editAllowed} onClick={() => p.onPromoteNode(node.id, "free")}>Remove</button>}
             </div>
           )}
         </details>

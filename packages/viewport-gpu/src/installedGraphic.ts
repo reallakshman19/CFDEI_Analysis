@@ -66,7 +66,12 @@ export function installedGraphic(f:InstalledBody,picks:T.Object3D[],node?:Piping
     }, picks);
     group.add(cadGrp);
   }else if(f.kind==="tee"){
-    tube(A,B,r,0x93c5fd);tube(o,vec(t.point),t.odMm/2000,0x93c5fd);
+    const br=vec(t.point),tr=t.odMm/2000;
+    const collarR=Math.max(r*1.12,tr*1.14);
+    tube(A,B,r*1.12,0x38bdf8);
+    tube(o,br,tr*1.12,0x38bdf8);
+    const hub=paint(new T.SphereGeometry(collarR,24,18),0x38bdf8);
+    hub.position.copy(o);
   }else if(f.kind==="elbow"){
     const normal=vec(f.normal!),radius=A.clone().sub(o);
     class Centerline extends T.Curve<T.Vector3>{

@@ -1,4 +1,4 @@
-import type { AsmeFlangeClass, PipingNodeKind, PipingNodeSpec, PipingSegmentSpec } from "@g3d/core-contracts";
+import type { AsmeFlangeClass, PipingNetworkSpec, PipingNodeKind, PipingNodeSpec, PipingSegmentSpec, Vec3 } from "@g3d/core-contracts";
 import type { PipingPickHit } from "@g3d/viewport-gpu";
 import { useState } from "react";
 import {
@@ -10,7 +10,7 @@ import {
   type IsoViewPreset,
 } from "./isoDrawCore";
 import type { InlineStationPreset } from "./isoDrawFittingOps";
-import type { IsoSupportFamily } from "./isoDrawOpsExtra";
+import { inspectNodeTurnGeometry, resolveDefaultReducerNps, type IsoSupportFamily } from "./isoDrawOpsExtra";
 import type { IsoPlacementTool } from "./IsoPropertyWaterfall";
 
 export type IsoCanvasMode = "select" | "extend" | "support";
@@ -27,6 +27,7 @@ interface Props {
   elbowRatioD: 1.5 | 1.0;
   draftPlane: IsoDraftPlane;
   ratingClass: AsmeFlangeClass;
+  net: PipingNetworkSpec;
   activeNode: PipingNodeSpec | undefined;
   selectedSeg: PipingSegmentSpec | undefined;
   selectedSegLenM: number | null;
@@ -57,6 +58,8 @@ interface Props {
     opts?: { withFlanges?: boolean; minorNps?: string }
   ) => void;
   onMateFlangeAtValve: (valveId: string, side: "auto" | "upstream" | "downstream") => void;
+  onPromoteNode: (nodeId: string, kind: "elbow" | "tee" | "free", elbowType?: "LR_1_5D" | "SR_1_0D") => void;
+  onBranchTee: (segId: string, station: InlineStationPreset, dir: Vec3, legM: number) => void;
   onAssignSupport: (nodeId: string, family: IsoSupportFamily, gapMm?: number) => void;
   onDeleteSelected: () => void;
   onUndo: () => void;
@@ -152,7 +155,9 @@ export function IsoBottomHudBar(p: Props) {
   const [station, setStation] = useState<InlineStationPreset>("centre");
 
   const isValveNode = p.activeNode && (p.activeNode.kind === "valve" || p.activeNode.kind === "psv");
-  const isInlineTool = p.activeTool === "VALVE" || p.activeTool === "FLANGE" || p.activeTool === "REDUCER";
+  const isInlineTool = p.activeTool === "VALVE" || p.activeTool === "FLANGE" || p.activeTool === "REDUCER" || p.activeTool === "TEE";
+  const nodeGeom = p.activeNode ? inspectNodeTurnGeometry(p.net, p.activeNode.id) : null;
+  const redNps = resolveDefaultReducerNps(p.selectedSeg);
 
   return (
     <section className="iso-bottom-hud" data-iso-bottom-hud aria-label="Drawing actions">
@@ -167,6 +172,33 @@ export function IsoBottomHudBar(p: Props) {
               <button type="button" className="iso-mini-btn" disabled={!p.editAllowed} onClick={() => p.onAssignSupport(p.activeNode!.id, "LINE_STOP")}>Line Stop</button>
               <button type="button" className="iso-mini-btn" disabled={!p.editAllowed} onClick={() => p.onAssignSupport(p.activeNode!.id, "SPRING_CAN")}>Spring</button>
               <button type="button" className="iso-mini-btn" disabled={!p.editAllowed} onClick={() => p.onAssignSupport(p.activeNode!.id, "FREE")}>Free</button>
+            </div>
+          </div>
+        ) : p.activeTool === "ELBOW" ? (
+          <div className="iso-hud-row">
+            <div className="iso-range-inputs">
+              <strong className="iso-route-origin">Elbow Tool{p.activeNode ? ` · ${p.activeNode.label}` : ""}</strong>
+              {p.activeNode && nodeGeom?.isCorner ? (
+                <>
+                  <button type="button" className="iso-apply-btn" disabled={!p.editAllowed} onClick={() => p.onPromoteNode(p.activeNode!.id, "elbow", "LR_1_5D")}>Fit 1.5D LR Elbow</button>
+                  <button type="button" className="iso-mini-btn" disabled={!p.editAllowed} onClick={() => p.onPromoteNode(p.activeNode!.id, "elbow", "SR_1_0D")}>Fit 1.0D SR Elbow</button>
+                  {p.activeNode.kind === "elbow" && (
+                    <button type="button" className="iso-mini-btn" disabled={!p.editAllowed} onClick={() => p.onPromoteNode(p.activeNode!.id, "free")}>Remove</button>
+                  )}
+                </>
+              ) : (
+                <span className="iso-muted">Click any 2-pipe corner node on the canvas or in Explorer to add/edit an Elbow.</span>
+              )}
+            </div>
+          </div>
+        ) : p.activeTool === "TEE" && p.activeNode && nodeGeom?.degree === 3 ? (
+          <div className="iso-hud-row">
+            <div className="iso-range-inputs">
+              <strong className="iso-route-origin">3-Pipe Junction {p.activeNode.label}</strong>
+              <button type="button" className="iso-apply-btn" disabled={!p.editAllowed} onClick={() => p.onPromoteNode(p.activeNode!.id, "tee")}>Add ASME B16.9 Tee</button>
+              {p.activeNode.kind === "tee" && (
+                <button type="button" className="iso-mini-btn" disabled={!p.editAllowed} onClick={() => p.onPromoteNode(p.activeNode!.id, "free")}>Remove Tee</button>
+              )}
             </div>
           </div>
         ) : isValveNode && p.activeTool === "FLANGE" ? (
@@ -198,7 +230,14 @@ export function IsoBottomHudBar(p: Props) {
                 <button type="button" className="iso-apply-btn" disabled={!p.editAllowed} onClick={() => p.onPlaceOnSegment("flange", station)}>Place Flange Pair</button>
               )}
               {p.activeTool === "REDUCER" && (
-                <button type="button" className="iso-apply-btn" disabled={!p.editAllowed} onClick={() => p.onPlaceOnSegment("reducer", station, { minorNps: "6" })}>Place Reducer (6")</button>
+                <button type="button" className="iso-apply-btn" disabled={!p.editAllowed} onClick={() => p.onPlaceOnSegment("reducer", station, { minorNps: redNps })}>Place Reducer ({redNps}")</button>
+              )}
+              {p.activeTool === "TEE" && (
+                (["+X", "-X", "+Y", "-Y", "+Z", "-Z"] as IsoSignedAxis[]).map((ax) => (
+                  <button key={ax} type="button" className="iso-mini-btn" disabled={!p.editAllowed} onClick={() => p.onBranchTee(p.selectedSeg!.id, station, ISO_AXIS_META[ax].dir, 2)}>
+                    Tee {ax}
+                  </button>
+                ))
               )}
             </div>
           </div>
@@ -211,7 +250,7 @@ export function IsoBottomHudBar(p: Props) {
               <button type="button" className="iso-mini-btn" disabled={!p.editAllowed} onClick={() => p.onPlaceOnSegment("valve", "centre")}>+ Valve</button>
               <button type="button" className="iso-mini-btn" disabled={!p.editAllowed} onClick={() => p.onPlaceOnSegment("valve", "centre", { withFlanges: true })}>+ Flanged Valve</button>
               <button type="button" className="iso-mini-btn" disabled={!p.editAllowed} onClick={() => p.onPlaceOnSegment("flange", "centre")}>+ Flange</button>
-              <button type="button" className="iso-mini-btn" disabled={!p.editAllowed} onClick={() => p.onPlaceOnSegment("reducer", "centre", { minorNps: "6" })}>+ Reducer</button>
+              <button type="button" className="iso-mini-btn" disabled={!p.editAllowed} onClick={() => p.onPlaceOnSegment("reducer", "centre", { minorNps: redNps })}>+ Reducer</button>
               <button type="button" className="iso-mini-btn" onClick={() => p.onSelectMode("extend")}>Extend</button>
             </div>
           </div>

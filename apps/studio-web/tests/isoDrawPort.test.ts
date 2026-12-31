@@ -1,4 +1,5 @@
 import { installPiping } from "@g3d/core-contracts";
+import { PipingOverlayLayer } from "@g3d/viewport-gpu";
 import { describe, expect, it } from "vitest";
 import {
   automaticIsoRouteAxis,
@@ -18,10 +19,14 @@ import {
   applyIsoSectionToSegment,
   assignIsoSupportFamily,
   attachFlangeAtValvePort,
+  branchIsoTeeOnSegment,
   cascadeLineClassDefaults,
   createIsoOffsetJog,
   deleteIsoEntity,
   extendIsoRoute,
+  inspectNodeTurnGeometry,
+  promoteIsoJunctionKind,
+  resolveDefaultReducerNps,
   resolveIsoProcessDefaults,
   resolveStationFraction,
   spliceIsoInlineComponent,
@@ -30,8 +35,8 @@ import {
   stretchIsoSegment,
   updateIsoValveSpec,
 } from "../src/ui/piping/isoDrawActions";
-import { emptyNetwork } from "../src/ui/piping/modelCommands";
-import { inspectPipingContinuity } from "../src/ui/piping/topoFixEngine";
+import { changeKind, emptyNetwork, route } from "../src/ui/piping/modelCommands";
+import { applyInstalledDimension, inspectPipingContinuity, suggestCatalogPart } from "../src/ui/piping/topoFixEngine";
 
 describe("3D ISO Draw Port (PipingTools_Analysis -> CFDEI_Analysis)", () => {
   it("projects Y-up isometric coordinates matching 3D viewport triad", () => {
@@ -236,5 +241,90 @@ describe("3D ISO Draw Port (PipingTools_Analysis -> CFDEI_Analysis)", () => {
     };
     expect(extendIsoRoute(protectedNet, { fromNodeId: s2.activeNodeId!, deltaM: [0, 0, 2], defaults: def })).toBeNull();
     expect(spliceIsoInlineComponent(protectedNet, s2.net.segments[0].id, 0.5, "flange", def)).toBeNull();
+  });
+
+  it("audits corner elbow, 3-pipe junction tee, branch tee, reducer step-down, and 2D<->3D solid roundtrip", () => {
+    // 1. Start in 3D Model (`route`) with unfitted corner & 3-pipe split junction
+    let net = emptyNetwork();
+    const def = resolveIsoProcessDefaults(net);
+    const sec8 = {
+      npsLabel: '8"',
+      schedule: "40",
+      outerDiameterMm: 219.1,
+      wallThicknessMm: 8.18,
+      sectionSource: 'ASME B36.10M 8" Sch 40',
+      fluidPhase: "gas" as const,
+      fluidDensityKgM3: 18,
+      fluidVelocityMs: 24,
+      speedOfSoundMs: 420,
+      operatingPressurePa: 20e5,
+      supportClass: "medium" as const,
+    };
+    const r1 = route(net, net.nodes[0].id, [6, 0, 0], sec8);
+    const cornerId = r1.id;
+    const r2 = route(r1.net, cornerId, [0, 4, 0], sec8);
+    net = r2.net;
+
+    // Corner inspection & context menu promotion (1.5D LR -> 1.0D SR -> remove -> re-add)
+    const cornerGeom = inspectNodeTurnGeometry(net, cornerId);
+    expect(cornerGeom.isCorner).toBe(true);
+    expect(cornerGeom.turnDeg).toBeCloseTo(90, 1);
+
+    const elb15 = promoteIsoJunctionKind(net, cornerId, "elbow", { ...def, elbowType: "LR_1_5D" })!;
+    expect(elb15.net.nodes.find((n) => n.id === cornerId)?.installed?.reference).toContain("1.5D");
+    const elb10 = promoteIsoJunctionKind(elb15.net, cornerId, "elbow", { ...def, elbowType: "SR_1_0D" })!;
+    expect(elb10.net.nodes.find((n) => n.id === cornerId)?.componentGraphic?.subtype).toBe("ELBOW_SR");
+    const clearedElb = promoteIsoJunctionKind(elb10.net, cornerId, "free", def)!;
+    expect(clearedElb.net.nodes.find((n) => n.id === cornerId)?.installed).toBeUndefined();
+    net = promoteIsoJunctionKind(clearedElb.net, cornerId, "elbow", def)!.net;
+
+    // Straight split -> 180 deg node must NOT be treated as a bend corner
+    const split = splitIsoSpanAtStation(net, net.segments[0].id, 0.5)!;
+    const midId = split.activeNodeId!;
+    expect(inspectNodeTurnGeometry(split.net, midId).isCorner).toBe(false);
+    expect(promoteIsoJunctionKind(split.net, midId, "elbow", def)!.notice).toContain("straight");
+
+    // Extend perpendicular branch from split -> 3-pipe junction without auto-fitting -> promote to Tee via context menu
+    const br = extendIsoRoute(split.net, { fromNodeId: midId, deltaM: [0, 0, 3], autoFittings: false, defaults: def })!;
+    const juncGeom = inspectNodeTurnGeometry(br.net, midId);
+    expect(juncGeom.degree).toBe(3);
+    expect(juncGeom.isTeeCandidate).toBe(true);
+    const teeRes = promoteIsoJunctionKind(br.net, midId, "tee", def)!;
+    expect(teeRes.net.nodes.find((n) => n.id === midId)?.kind).toBe("tee");
+    expect(teeRes.net.nodes.find((n) => n.id === midId)?.installed?.branchMm).toBeGreaterThan(0);
+
+    // Also test direct Pipe-Span Branch Tee + smart Reducer step-down on 8" and 6" pipes
+    expect(resolveDefaultReducerNps(teeRes.net.segments[0])).toBe("6");
+    const branchSpanRes = branchIsoTeeOnSegment(teeRes.net, teeRes.net.segments[1].id, "centre", [0, 1, 0], 2, def)!;
+    expect(branchSpanRes.net.nodes.filter((n) => n.kind === "tee").length).toBe(2);
+
+    const redTargetSeg = branchSpanRes.net.segments.find((s) => s.startNodeId === cornerId)!;
+    const redRes = spliceIsoInlineComponent(branchSpanRes.net, redTargetSeg.id, "centre", "reducer", def, "6")!;
+    const reducedSeg = redRes.net.segments.find((s) => s.npsLabel === '6"')!;
+    expect(resolveDefaultReducerNps(reducedSeg)).toBe("4");
+
+    // Splice flanged valve on the +Z branch & test 3D Model <-> ISO Draw subtype roundtrip sync
+    const branchSeg = redRes.net.segments.find((s) => s.startNodeId === midId && s.endNodeId !== branchSpanRes.net.segments[1].endNodeId && s.outerDiameterMm === 219.1 && s.endNodeId === br.activeNodeId)!;
+    const vAsm = spliceValveAssembly(redRes.net, branchSeg.id, "centre", def)!;
+    const valveId = vAsm.net.nodes.find((n) => n.kind === "valve")!.id;
+    let roundNet = updateIsoValveSpec(vAsm.net, valveId, { valveStyle: "ball", ratingClass: 300 }, def)!.net;
+    expect(roundNet.nodes.find((n) => n.id === valveId)?.componentGraphic?.subtype).toBe("VALVE_BALL");
+
+    // Simulate 3D Model `PartEditor` switching valve back to Gate via `applyInstalledDimension`
+    const gatePart = suggestCatalogPart(roundNet, roundNet.nodes.find((n) => n.id === valveId)!, { valveStyle: "gate", ratingClass: 300 })!;
+    roundNet = applyInstalledDimension(roundNet, valveId, gatePart);
+    expect(roundNet.nodes.find((n) => n.id === valveId)?.componentGraphic?.subtype).toBe("VALVE_GATE");
+
+    // Simulate 3D Model adding Anchor & Guide supports
+    roundNet = changeKind(roundNet, roundNet.nodes[0].id, "anchor");
+    roundNet = assignIsoSupportFamily(roundNet, branchSpanRes.activeNodeId!, "GUIDE", 2)!.net;
+
+    // Zero installPiping errors and clean 3D Solid generation across Pipe, Elbow, Tee, Reducer, Valve, Flanges & Supports
+    expect(installPiping(roundNet).issues).toEqual([]);
+    const overlay = new PipingOverlayLayer();
+    overlay.setNetwork(roundNet, null);
+    expect(overlay.isActive).toBe(true);
+    expect(overlay.root.children.length).toBeGreaterThan(5);
+    overlay.dispose();
   });
 });

@@ -1,7 +1,7 @@
-import type { AsmeFlangeClass, PipingNetworkSpec, PipingNodeSpec, PipingSegmentSpec } from "@g3d/core-contracts";
+import type { AsmeFlangeClass, PipingNetworkSpec, PipingNodeSpec, PipingSegmentSpec, Vec3 } from "@g3d/core-contracts";
 import { useEffect, useRef } from "react";
 import type { IsoSignedAxis, IsoViewPreset } from "./isoDrawCore";
-import type { IsoSupportFamily } from "./isoDrawOpsExtra";
+import { inspectNodeTurnGeometry, resolveDefaultReducerNps, type IsoSupportFamily } from "./isoDrawOpsExtra";
 import type { ValveStyle } from "./pipingSpecCatalog";
 
 export type IsoContextTarget =
@@ -25,7 +25,8 @@ interface Props {
   onUpdateValve: (nodeId: string, opts: { valveStyle?: ValveStyle; ratingClass?: AsmeFlangeClass; flipFlow?: boolean }) => void;
   onMateFlangeAtValve: (nodeId: string, side: "upstream" | "downstream" | "both") => void;
   onExtendFromNode: (nodeId: string, axis: IsoSignedAxis, lenM: number) => void;
-  onPromoteFitting: (nodeId: string, kind: "elbow" | "tee") => void;
+  onPromoteFitting: (nodeId: string, kind: "elbow" | "tee" | "free", elbowType?: "LR_1_5D" | "SR_1_0D") => void;
+  onBranchTee: (segId: string, stationT: number, dir: Vec3, legM: number) => void;
   onAssignSupport: (nodeId: string, family: IsoSupportFamily) => void;
   onDeleteEntity: (kind: "node" | "segment", id: string) => void;
   onFitView: () => void;
@@ -64,6 +65,15 @@ export function IsoContextMenu(p: Props) {
     <div ref={menuRef} className="iso-context-menu" style={{ left, top }} role="menu" data-iso-context-menu>
       {t.kind === "segment" && (() => {
         const pct = Math.round(t.stationT * 100);
+        const redNps = resolveDefaultReducerNps(t.segment);
+        const a = p.net.nodes.find((n) => n.id === t.segment.startNodeId);
+        const b = p.net.nodes.find((n) => n.id === t.segment.endNodeId);
+        const dy = a && b ? Math.abs(b.positionM[1] - a.positionM[1]) : 0;
+        const dx = a && b ? Math.abs(b.positionM[0] - a.positionM[0]) : 0;
+        const len = a && b ? Math.hypot(b.positionM[0] - a.positionM[0], dy, b.positionM[2] - a.positionM[2]) || 1 : 1;
+        const teeDir: Vec3 = dy / len > 0.9 ? [1, 0, 0] : [0, 1, 0];
+        const teeAltDir: Vec3 = Math.abs(dx / len) > 0.9 ? [0, 0, 1] : [1, 0, 0];
+        const dirLbl = (d: Vec3) => (d[0] > 0 ? "+X" : d[1] > 0 ? "+Y" : "+Z");
         return (
           <>
             <div className="iso-ctx-head">Pipe {t.segment.label} ({t.segment.npsLabel} Sch {t.segment.schedule})</div>
@@ -71,7 +81,9 @@ export function IsoContextMenu(p: Props) {
             {btn(`Insert Flanged Valve (${pct}%)`, () => p.onInsertAtSegment(t.segment.id, t.stationT, "valve", { withFlanges: true }), false, !p.editAllowed)}
             {btn(`Insert Valve Only (${pct}%)`, () => p.onInsertAtSegment(t.segment.id, t.stationT, "valve"), false, !p.editAllowed)}
             {btn(`Insert Flange Pair (${pct}%)`, () => p.onInsertAtSegment(t.segment.id, t.stationT, "flange"), false, !p.editAllowed)}
-            {btn('Insert 6" Reducer', () => p.onInsertAtSegment(t.segment.id, t.stationT, "reducer", { minorNps: "6" }), false, !p.editAllowed)}
+            {btn(`Insert ${redNps}" Reducer`, () => p.onInsertAtSegment(t.segment.id, t.stationT, "reducer", { minorNps: redNps }), false, !p.editAllowed)}
+            {btn(`Branch Tee (${dirLbl(teeDir)} 2m)`, () => p.onBranchTee(t.segment.id, t.stationT, teeDir, 2), false, !p.editAllowed)}
+            {btn(`Branch Tee (${dirLbl(teeAltDir)} 2m)`, () => p.onBranchTee(t.segment.id, t.stationT, teeAltDir, 2), false, !p.editAllowed)}
             <div className="iso-ctx-sep" />
             {btn(`Split Span at Click (${pct}%)`, () => p.onSplitSegment(t.segment.id, t.stationT), false, !p.editAllowed)}
             {btn("Resize / Edit Length...", () => p.onOpenInspectorTab("edit"), false, !p.editAllowed)}
@@ -107,7 +119,8 @@ export function IsoContextMenu(p: Props) {
       )}
 
       {t.kind === "node" && t.node.kind !== "valve" && t.node.kind !== "psv" && (() => {
-        const deg = p.net.segments.filter((s) => s.startNodeId === t.node.id || s.endNodeId === t.node.id).length;
+        const geom = inspectNodeTurnGeometry(p.net, t.node.id);
+        const deg = geom.degree;
         const hasSup = Boolean(t.node.supports?.length || t.node.kind === "anchor" || t.node.kind === "guide");
         return (
           <>
@@ -120,9 +133,26 @@ export function IsoContextMenu(p: Props) {
               {btn("+Z", () => p.onExtendFromNode(t.node.id, "+Z", 2), false, !p.editAllowed)}
               {btn("-Z", () => p.onExtendFromNode(t.node.id, "-Z", 2), false, !p.editAllowed)}
             </div>
+            {(geom.isCorner || t.node.kind === "elbow") && (
+              <>
+                <div className="iso-ctx-sep" />
+                <div className="iso-ctx-sublabel">Corner · Elbow ({Math.round(geom.turnDeg)}°)</div>
+                <div className="iso-ctx-row">
+                  {btn(t.node.kind === "elbow" ? "1.5D LR Elbow" : "Add 1.5D Elbow", () => p.onPromoteFitting(t.node.id, "elbow", "LR_1_5D"), false, !p.editAllowed)}
+                  {btn(t.node.kind === "elbow" ? "1.0D SR Elbow" : "Add 1.0D Elbow", () => p.onPromoteFitting(t.node.id, "elbow", "SR_1_0D"), false, !p.editAllowed)}
+                </div>
+                {t.node.kind === "elbow" && btn("Remove Elbow -> Free", () => p.onPromoteFitting(t.node.id, "free"), false, !p.editAllowed)}
+              </>
+            )}
+            {deg === 3 && (
+              <>
+                <div className="iso-ctx-sep" />
+                <div className="iso-ctx-sublabel">3-Pipe Junction · Tee</div>
+                {btn(t.node.kind === "tee" ? "Refresh ASME B16.9 Tee" : "Add Tee (ASME B16.9)", () => p.onPromoteFitting(t.node.id, "tee"), false, !p.editAllowed)}
+                {t.node.kind === "tee" && btn("Remove Tee -> Free", () => p.onPromoteFitting(t.node.id, "free"), false, !p.editAllowed)}
+              </>
+            )}
             <div className="iso-ctx-sep" />
-            {deg === 2 && btn("Fit 1.5D Elbow @ Node", () => p.onPromoteFitting(t.node.id, "elbow"), false, !p.editAllowed)}
-            {deg === 3 && btn("Fit ASME B16.9 Tee @ Node", () => p.onPromoteFitting(t.node.id, "tee"), false, !p.editAllowed)}
             <div className="iso-ctx-sublabel">Restraint / Support</div>
             <div className="iso-ctx-row">
               {btn("Anchor", () => p.onAssignSupport(t.node.id, "ANCHOR"), false, !p.editAllowed)}
