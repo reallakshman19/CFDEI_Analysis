@@ -60,6 +60,7 @@ export interface TeeSubmodelStaticRequest {
   rightHand?:boolean;
   /** Optional pressure transfer for explicitly positioned tee stations. */
   borePressure?:true;
+  relativeRotation?:true;
   branchAspectLimit?:number;
   weldSubdivisions?:1|2|3;
   stationLayout?: "relocated" | "graded";
@@ -77,7 +78,7 @@ export interface TeeSubmodelStaticResult {
   boreTransfer?:{headerRadiusM:number;branchRadiusM:number;capN:number;meanCapN:number;
     headerN:Vec3;branchN:Vec3;wallN:Vec3;wallNm:Vec3;stripN:number;balanceN:Vec3;reversed:number};
   appliedCap?:{originM:Vec3;forceN:Vec3;momentNm:Vec3;forcesN:Vec3[];nodes:number[]};
-  signed?:{cuts?:{cut:"branch"|"header";nodes:number;forceN:Vec3;momentNm:Vec3;deltaN:Vec3;deltaNm:Vec3;forcePct:number|null;momentPct:number|null}[];cutIssue?:string;stations:TeeSignedStation[];iterations:number;residual:number;peakMPa:number;maxDifferenceMPa:number};
+  signed?:{ends?:{side:number;nodes:number;forceN:Vec3;momentNm:Vec3}[];cuts?:{cut:"branch"|"header";nodes:number;forceN:Vec3;momentNm:Vec3;deltaN:Vec3;deltaNm:Vec3;forcePct:number|null;momentPct:number|null}[];cutIssue?:string;stations:TeeSignedStation[];iterations:number;residual:number;peakMPa:number;maxDifferenceMPa:number};
   recoveryIssue?:string;
   nodeCount: number;
   quadCount: number;

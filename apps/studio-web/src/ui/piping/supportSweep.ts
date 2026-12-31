@@ -5,7 +5,7 @@ export type Scenario=ReturnType<typeof combinations>[number]&{point?:Step};
 
 export function serviceSteps(v:Record<string,string>):Scenario[]{
  const cases=combinations(v);
- if(v.servicePath!=="sweep")return cases;
+ if(v.servicePath!=="sweep"&&v.servicePath!=="history")return cases;
  if(!v.sequencePort)throw Error("Choose the sweep port.");
  const numbers=(line:string)=>line.split(",").map(s=>s.trim()?Number(s):NaN);
  const loads=(v.sequence??"").trim().split(/\r?\n/).map(numbers);

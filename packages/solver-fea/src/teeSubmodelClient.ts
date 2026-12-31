@@ -244,7 +244,12 @@ export class TeeSubmodelClient implements TeeSubmodelPort {
     const preview=buildConformalTeePreviewMeshTs(req.mesh);assertWasmHeapSafe(estimateShellSubmodelBytes(preview.nodeCount,preview.quadCount,"static"));
     const wasm = await ensureRustFeaWasm();
     if(req.borePressure&&!req.stationLayout)throw Error("Bore transfer needs positioned weld stations.");
-    if(req.stationLayout)return stationSolve(wasm.generate_tee_shell_mesh_wasm(toRustMeshCfg(req.mesh)),req,wasm.run_shell_static_wasm);
+    if(req.relativeRotation&&(!req.rightHand||!req.borePressure||req.stationLayout!=="graded"))
+      throw Error("Use graded stations, bore transfer and right-hand moments for relative rotation.");
+    if(req.stationLayout){
+      const solve=req.relativeRotation?await (await import("./teeRelative")).relativeStatic():wasm.run_shell_static_wasm;
+      return stationSolve(wasm.generate_tee_shell_mesh_wasm(toRustMeshCfg(req.mesh)),req,solve);
+    }
     const raw = wasm.run_tee_pressure_submodel_wasm({
       mesh: toRustMeshCfg(req.mesh),
       youngs_modulus_pa: req.youngsModulusPa,

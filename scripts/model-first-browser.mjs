@@ -1,3 +1,4 @@
+import {historyTrial} from "./model-first-history.mjs";
 import {weldStudy} from "./model-first-weld.mjs";
 import {restrainedTrial,service,reopenService,contactTrial,sweepTrial} from "./model-first-service.mjs";
 import {foamTrial,phaseTrial} from "./model-first-foam.mjs";
@@ -167,6 +168,7 @@ async function trial(type,width,rep){
   await click("ISO");await click("Fit");await geometry();await shot("route");
   if(type==="P"){
     const net=await physical({page,click,choose,fill,summary,shot,download,save,checks,selectNode});
+    if(process.env.HISTORY)return historyTrial({page,click,choose,fill,shot,download,save,checks,selectNode,summary},rep);
     const fresh=await browser.newPage({viewport});
     try{
       await fresh.goto(url);await fresh.getByRole("button",{name:"3D Piping",exact:true}).click();

@@ -8,6 +8,7 @@ export async function weldStudy(args,out){
    await click("Analysis");await choose("Study type","tee");
    await choose("Weld mesh","graded");await choose("Branch moment convention","physical");
    if(process.env.BORE)await choose("Tee pressure transfer","bore");
+   if(process.env.RELATIVE)await choose("Shell stabilization","relative");
    if(process.env.WELD_DEPTH)await choose("Local weld refinement",process.env.WELD_DEPTH);
    if(process.env.AXIAL_LIMIT)await fill("Branch axial / chord limit",process.env.AXIAL_LIMIT);
    await click("Refined shell · 48 / 56 / 64");await fill("Internal · MPa",p);
@@ -25,6 +26,23 @@ export async function weldStudy(args,out){
      assert.ok(a&&Math.abs(a.capN-p*1e6*Math.PI*.05113**2)<1e-5);
      assert.ok(Math.hypot(...a.balanceN)<.01&&Math.hypot(...a.wallNm)<.01);
      assert.equal(a.reversed,0);
+     if(process.env.RELATIVE){
+       assert.equal(report.ends?.length,2);
+       assert.ok(report.cuts.every(c=>c.momentPct<1&&c.forcePct<1),JSON.stringify(report.cuts));
+       if(process.env.END_ACTIONS){
+         const panel=page.locator("details").filter({has:page.locator("summary",{hasText:"Transfer to adjacent bodies"})}).last();
+         if(!await panel.evaluate(el=>el.open))await summary("Transfer to adjacent bodies");
+         const packet=JSON.parse(await download("Export end actions","actions-"+name+".json"));
+         assert.deepEqual(packet.transfer,report.transfer);
+         checks.push({p,m,transfer:packet.transfer});
+         return report;
+       }
+       if(m[0]===500&&p===1){await page.getByText(/Relative rotation · support reactions/).scrollIntoViewIfNeeded();await shot("reactions");
+         await summary("Transfer to adjacent bodies");
+         const actions=JSON.parse(await download("Export end actions","actions.json"));
+         assert.deepEqual(actions.transfer,report.transfer);
+         await shot("transfer");}
+     }
      assert.equal(report.cuts?.length,2,report.cutIssue); await page.getByText("Recovered section resultants").scrollIntoViewIfNeeded();
      if(p===1&&m[0]===500)await shot("thrust");
    }

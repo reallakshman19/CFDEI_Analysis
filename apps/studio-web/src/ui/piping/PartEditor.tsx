@@ -1,6 +1,6 @@
 import {gapResponse} from "./studyProjection";
 import {useState} from "react";
-import {minus,pipeFrame,type PipingNodeSpec as Node,type InstalledPart,type InstalledLayout,type Vec3} from "@g3d/core-contracts";
+import {plus,times,minus,pipeFrame,type PipingNodeSpec as Node,type InstalledPart,type InstalledLayout,type Vec3} from "@g3d/core-contracts";
 
 const directions:Record<string,Vec3>={"+X":[1,0,0],"-X":[-1,0,0],"+Y":[0,1,0],"-Y":[0,-1,0],"+Z":[0,0,1],"-Z":[0,0,-1]};
 const vectorText=(p:Vec3)=>p.map(v=>+v.toFixed(5)).join(", ");
@@ -59,16 +59,23 @@ export function PartEditor({node,layout,update}:Props){
     {links.length>0&&<details className="mf-part"><summary>Supports & attachments</summary>
       <form onSubmit={form(d=>{
         const hostSegmentId=String(d.get("host")),line=layout.spans.get(hostSegmentId)!;
-        const up=directions[String(d.get("Local up"))];
+        const reference=String(d.get("Local up")),roll=Number(d.get("Guide roll · °"));
+        if(!Number.isFinite(roll))throw Error("Check guide angle.");
+        const base=pipeFrame(minus(line.b,line.a),directions[reference]);
+        const a=roll*Math.PI/180;
+        const up=roll?plus(times(base.vertical,Math.cos(a)),times(base.lateral,Math.sin(a))):directions[reference];
         const frame=pipeFrame(minus(line.b,line.a),up);
         const restId=node.id+"_rest",gapMm=Number(d.get("Gap · mm")),stiffnessNmm=Number(d.get("Stiffness · N/mm"));
         const kept=(node.supports??[]).filter(s=>s.id!==restId&&s.id!==node.id+"_guide"&&s.id!==node.id+"_gde");
         if(kept.some(s=>s.family==="ANCHOR"))throw Error("Change the anchor type before adding a guide.");
         update({...node,supports:[...kept,{id:restId,hostSegmentId,family:"REST",gapMm:Number(d.get("Rest gap · mm")),sourceAttrs:{direction:frame.vertical}},
-          {id:node.id+"_guide",hostSegmentId,family:"GUIDE",gapMm,localGuide:{up,stiffnessNmm,restId},sourceAttrs:{direction:frame.lateral}}]},"Bind rest and guide");
+          {id:node.id+"_guide",hostSegmentId,family:"GUIDE",gapMm,localGuide:{up,stiffnessNmm,restId},sourceAttrs:{direction:frame.lateral,reference,roll}}]},"Bind rest and guide");
       })}>
         {host(guide?.hostSegmentId)}
-        {axis("Local up",guide?.localGuide?.up)}
+        {axis("Local up",directions[String(guide?.sourceAttrs?.reference)]??guide?.localGuide?.up)}
+        <label>Guide roll · °<input type="number" step="any" name="Guide roll · °" required
+          defaultValue={Number(guide?.sourceAttrs?.roll??0)}/></label>
+        <small>Positive rotation follows the right hand about the host from start to end. Rest and guide rotate together.</small>
         {number("Rest gap · mm",node.supports?.find(s=>s.id===guide?.localGuide?.restId)?.gapMm??0,true)}
         {number("Gap · mm",guide?.gapMm,true)}
         {number("Stiffness · N/mm",guide?.localGuide?.stiffnessNmm)}

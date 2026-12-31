@@ -24,7 +24,7 @@ function freeSide(deck:Deck,skip:number){
  return undefined;
 }
 
-export function simultaneous(data:Input,point?:import("./supportSweep").Step){
+export function simultaneous(data:Input,point?:import("./supportSweep").Step,history=false){
  const {deck,thrust}=data;
  if(!thrust||deck.elements.some(e=>e.pressurePa!==0)||!deck.thermalAlphaPerK)throw Error("Review service inputs.");
  const combined:Deck={...deck,occasionalForces:[],elements:deck.elements.map(e=>({...e,deltaTempC:0}))};
@@ -32,7 +32,7 @@ export function simultaneous(data:Input,point?:import("./supportSweep").Step){
  if(point){
    const i=deck.reviewedSource!.nodeIds.indexOf(point.port);
    if(i<0||!point.forceN.every(Number.isFinite))throw Error("Check sweep port or force.");
-   if(deck.supports.some(s=>s.kind==="rest_y"&&s.frictionMu!==0))
+   if(!history&&deck.supports.some(s=>s.kind==="rest_y"&&s.frictionMu!==0))
      throw Error("Friction memory is outside an independent static sweep. Use the simultaneous path for friction.");
    addPoint(combined,i,point.forceN);
  }
@@ -68,7 +68,7 @@ export function simultaneous(data:Input,point?:import("./supportSweep").Step){
  return {combined,axial,shifts,tangents,...point?{point}:{}};
 }
 
-export function recoverSimultaneous(data:Input,result:Native,loads:ReturnType<typeof simultaneous>){
+export function recoverSimultaneous(data:Input,result:Native,loads:ReturnType<typeof simultaneous>,history=false){
  const {deck}=data,c=result.caseResults?.find(v=>v.caseId==="OCC");
  if(!result.susConverged||!result.occConverged||!c)throw Error("Simultaneous load path did not converge.");
  if(c.nodeDofs.length!==deck.nodesM.length||c.supportReactions.length!==deck.supports.length||
@@ -90,6 +90,16 @@ export function recoverSimultaneous(data:Input,result:Native,loads:ReturnType<ty
    const s=deck.supports[i],dofs=nodeDofs[s.nodeIndex],f=r.forceN;
    if(r.nodeIndex!==s.nodeIndex||r.supportIndex!==i||!f.every(Number.isFinite)||!r.momentNm.every(Number.isFinite))
      throw Error("Support order or wrench mismatch.");
+   if(history&&(s.kind==="rest_y"||s.kind==="limit_stop")){
+     const axis:Vec3=s.kind==="rest_y"?[0,-1,0]:s.direction;
+     const travel=dot3(axis,dofs.slice(0,3) as Vec3);
+     const normal=Math.max(0,travel-(s.kind==="rest_y"?s.gapM:s.posGapM))*s.stiffnessNm!;
+     const tangent=Math.hypot(...plus(f,times(axis,normal))),limit=Number(data.inputs.friction)*normal;
+     const tol=1e-4+1e-6*normal;
+     if(Math.abs(dot3(axis,f)+normal)>tol||tangent>limit+tol||Math.hypot(...r.momentNm)>tol||
+       (r.status==="SLIDING"&&Math.abs(tangent-limit)>tol))throw Error("Sequential reaction mismatch.");
+     return {...r,law:{normal,tangent,limit},sourceId:deck.reviewedSource!.supportRecordIds[i]};
+   }
    if(s.kind==="rest_y"&&s.frictionMu>0){
      const normal=Math.max(0,-dofs[1]-s.gapM)*s.stiffnessNm!;
      const tangent=Math.hypot(f[0],f[2]),limit=s.frictionMu*normal;

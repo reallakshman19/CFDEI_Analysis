@@ -107,7 +107,7 @@ export function assembly(net:Net,l:InstalledLayout,v:Record<string,string>){
        throw Error("Check host, gap and restraint pair at "+n.label);
      const {vertical,lateral}=pipeFrame(minus(span.b,span.a),h.up);
      if(s.family==="REST"&&Math.hypot(...minus(vertical,[0,1,0]))>1e-8){
-       if(p.friction!==0)throw Error("Only global +Y rests support friction. Review μ at "+n.label);
+       if(p.friction!==0&&v.servicePath!=="history")throw Error("Only global +Y rests support friction. Review μ at "+n.label);
        deck.supports.push({kind:"limit_stop",nodeIndex,direction:times(vertical,-1),posGapM:(s.gapMm??0)/1000,stiffnessNm:p.rest*1000});
        continue;
      }

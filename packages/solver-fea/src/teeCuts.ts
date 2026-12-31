@@ -48,7 +48,7 @@ function work(g:Face,rot:Float64Array,req:Request,build:Build){
  return {forces,couples};
 }
 
-export function cutResultants(mesh:Mesh,elements:{g:Face}[],rot:Float64Array,req:Request,build:Build){
+export function cutResultants(mesh:Mesh,elements:{g:Face}[],rot:Float64Array,req:Request,build:Build,internal?:Float64Array){
  const top=new Set(mesh.branch_top_ring),x=mesh.node_coords;
  const origin:V=[0,x[3*mesh.branch_top_ring[0]+1],0];
  const outer=req.mesh.headerLengthM/2;
@@ -61,10 +61,13 @@ export function cutResultants(mesh:Mesh,elements:{g:Face}[],rot:Float64Array,req
    const outside=new Set<number>(),nodes=new Set<number>();
    for(const el of elements)if(!inside(el))for(const id of el.g.ids)outside.add(id);
    let forceN=zero(),momentNm=zero();
-   for(const el of elements){
+   for(const [j,el] of elements.entries()){
      const {g}=el;
      if(!inside(el)||!g.ids.some(id=>outside.has(id)))continue;
-     const {forces,couples}=work(g,rot,req,build);
+     const {forces,couples}=internal?{
+       forces:g.ids.map((_,i)=>at(internal,8*j+2*i)),
+       couples:g.ids.map((_,i)=>at(internal,8*j+2*i+1))
+     }:work(g,rot,req,build);
      g.ids.forEach((id,i)=>{
        if(!outside.has(id))return;
        nodes.add(id);

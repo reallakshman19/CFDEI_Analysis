@@ -38,6 +38,7 @@ function MeshStudy({state,method,layout,engines,viewport,pick,selected,show,resu
  const [grid,refine]=useState<string>(methods[method].levels);
  const [physical,convention]=useState(false);
  const [patchDepth,changeDepth]=useState<1|2|3>();
+ const [relative,setRelative]=useState(false);
  const [bore,setBore]=useState(false);
  const [aspect,setAspect]=useState("");
  const [spacing,setSpacing]=useState<"graded"|"relocated"|"legacy">("legacy");
@@ -67,7 +68,7 @@ function MeshStudy({state,method,layout,engines,viewport,pick,selected,show,resu
      const completed:Level[]=[];
      for(const n of levels(grid)){
        notify("Solving level "+n+" …");
-       const l=await runLevel(method,state,layout,engines,id,n,values,controller.signal,spacing==="legacy"?undefined:spacing,physical,spacing==="graded"&&aspect.trim()?Number(aspect):undefined,spacing==="graded"?patchDepth:undefined,spacing==="graded"&&bore);
+       const l=await runLevel(method,state,layout,engines,id,n,values,controller.signal,spacing==="legacy"?undefined:spacing,physical,spacing==="graded"&&aspect.trim()?Number(aspect):undefined,spacing==="graded"?patchDepth:undefined,spacing==="graded"&&bore,spacing==="graded"&&physical&&bore&&relative);
        if(controller.signal.aborted)return;
        completed.push(l);list([...completed]);choose(completed.length-1);
      }
@@ -113,6 +114,14 @@ function MeshStudy({state,method,layout,engines,viewport,pick,selected,show,resu
            <option value="bore">Joined bore · closed branch cap</option>
          </select>
          <small>Applies pressure once. The bore option maps the inner intersection onto the shell. It does not add weld stiffness.</small>
+       </label>}
+       {spacing==="graded"&&physical&&bore&&<label>Shell stabilization
+         <select aria-label="Shell stabilization" value={relative?"relative":"native"}
+          onChange={e=>{reset();setRelative(e.target.value==="relative");}}>
+          <option value="native">Original rotation restraint</option>
+          <option value="relative">Relative rotation · compare reactions</option>
+         </select>
+         <small>Relative rotation follows in-plane spin. Check both header cuts and the signed faces.</small>
        </label>}
        {spacing==="graded"&&<label>Branch axial / chord limit
          <input aria-label="Branch axial / chord limit" type="number" step="any" value={aspect}

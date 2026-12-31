@@ -1,3 +1,4 @@
+import {transferEnds} from "./reactionTransfer";
 import {SolidRefinement} from "./SolidRefinement";
 import {SignedComparisonPanel} from "./SignedComparisonPanel";
 import {useRef,useState,type MutableRefObject} from "react";
@@ -10,6 +11,7 @@ const labels={outer:"Outer face",inner:"Inner face",membrane:"Membrane",bending:
 type Field=keyof typeof labels;
 export function SignedTee({level,view}:{level:Tee;view:MutableRefObject<ViewportCanvasHandle|null>}){
  const {result:r,deck}=level,{signed:s,appliedCap:cap}=r;
+ const transfer=transferEnds(level);
  const [index,select]=useState(0),[field,set]=useState<Field|"">(""),[component,choose]=useState(0);
  const [basis,setBasis]=useState("facet");
  const detail=useRef<HTMLDetailsElement>(null);
@@ -40,6 +42,19 @@ export function SignedTee({level,view}:{level:Tee;view:MutableRefObject<Viewport
        Cut correction · −Y {r.boreTransfer.stripN.toFixed(3)} N</p>
      <p>Net pressure force · {format(r.boreTransfer.balanceN)} N<br/>
        Wall moment at cap · {format(r.boreTransfer.wallNm)} N m</p>
+     {s?.ends&&<>
+       <strong>Relative rotation · support reactions</strong>
+       <p className="mf-alert">Section equilibrium does not establish local weld accuracy. Compare signed stresses with an independent solid before use.</p>
+       <p>On pipe, about cap centre · global X / Y / Z</p>
+       {s.ends.map(e=><p key={e.side}>Header {e.side<0?"−X":"+X"} · {e.nodes} nodes<br/>
+        F {format(e.forceN)} N<br/>M {format(e.momentNm)} N m</p>)}
+       {transfer&&<details><summary>Transfer to adjacent bodies</summary>
+         <p>Opposite action at each header end centre. Tee axes in SI. Apply only after mapping the frame and cut location. Excludes any additional cap thrust.</p>
+         {transfer.map(t=><p key={t.side}>X {t.pointM[0]} m · F {format(t.forceN)} N<br/>M {format(t.momentNm)} N m</p>)}
+         <button onClick={()=>triggerTextDownload("tee-end-actions.json",JSON.stringify({deck,frame:"tee",action:"on adjacent bodies",transfer}),"application/json")}>Export end actions</button>
+       </details>}
+       <p>Free equation residual {s.residual.toExponential(2)}</p>
+     </>}
      {s?.cutIssue&&<p className="mf-alert">{s.cutIssue}</p>}
      {s?.cuts&&<>
        <strong>Recovered section resultants</strong>
@@ -63,7 +78,7 @@ export function SignedTee({level,view}:{level:Tee;view:MutableRefObject<Viewport
    {r.recoveryIssue&&<p className="mf-alert">Signed recovery unavailable · {r.recoveryIssue}</p>}
    {s&&point&&<details ref={detail}>
      <summary>Signed weld stresses · MPa</summary>
-     <p>Facet corner on the toe side of each station. Recovered from native translations by rotational equilibrium. Positive normal stress is tension.</p>
+     <p>Facet corner on the toe side of each station. {s.ends?"Full translations and rotations from the relative solve.":"Recovered from native translations by rotational equilibrium."} Positive normal stress is tension.</p>
      {point.cylinder&&<label>Stress frame<select aria-label="Stress frame" value={basis} onChange={e=>{
        setBasis(e.target.value);paint(field,component,e.target.value);
      }}>
@@ -107,8 +122,8 @@ export function SignedTee({level,view}:{level:Tee;view:MutableRefObject<Viewport
      {range&&<p role="status">Raw · Four corners · {range.min[component].toFixed(3)} to {range.max[component].toFixed(3)} MPa
        {range.min[component]<0&&range.max[component]>0&&<strong className="mf-alert"> · Mixed signs at this station</strong>}</p>}
      {cyl?<p>A · {format(cyl.axial)}<br/>T · {format(cyl.transverse)}<br/>Outward · {format(cyl.normal)}</p>:<p>Facet x · {format(point.axes[0])}<br/>Facet y · {format(point.axes[1])}<br/>Outward · {format(point.axes[2])}</p>}
-     <p>Rotation residual {s.residual.toExponential(2)} · {s.iterations} iterations. Maximum averaged envelope difference from native VM {s.maxDifferenceMPa.toPrecision(3)} MPa.</p>
-     <button onClick={()=>triggerTextDownload("weld-faces.json",JSON.stringify({deck,cap,boreTransfer:r.boreTransfer,...s}),"application/json")}>Export signed faces</button>
+     <p>{s.ends?"Direct solve residual":"Rotation residual"} {s.residual.toExponential(2)} {s.ends?"":"· "+s.iterations+" iterations"} . Maximum averaged envelope difference from native VM {s.maxDifferenceMPa.toPrecision(3)} MPa.</p>
+     <button onClick={()=>triggerTextDownload("weld-faces.json",JSON.stringify({deck,cap,transfer,boreTransfer:r.boreTransfer,...s}),"application/json")}>Export signed faces</button>
    </details>}
  </>;
 }

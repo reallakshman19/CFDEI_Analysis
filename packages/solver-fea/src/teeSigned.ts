@@ -92,10 +92,16 @@ export function signedStations(mesh:Mesh,req:Request,s:Static){
  const fixed=new Set(mesh.supports.map(v=>v.node_index));
  const system=rotationSystem(N,fixed);
  const elements=Array.from(mesh.elem_region,(_,i)=>{
-  const g=facet(mesh,s.nodal_disp_f32,i),{k,f,area}=assemble(g,req.poissonsRatio);
+  const g=facet(mesh,s.nodal_disp_f32,i);
+   if(s.rot){
+     let area=0;
+     for(const [a,b] of signs)area+=g.jac(a/Math.sqrt(3),b/Math.sqrt(3)).det;
+     return {g,area};
+   }
+   const {k,f,area}=assemble(g,req.poissonsRatio);
   system.add(g.ids,k,f);return {g,area};
  });
- const {x,relative,it}=system.solve(),sum=new Float64Array(N),weights=sum.slice();
+ const {x,relative,it}=s.rot?{x:s.rot,relative:s.relative!,it:1}:system.solve(),sum=new Float64Array(N),weights=sum.slice();
  const start=mesh.elem_region.indexOf(2),stations:TeeSignedStation[]=[];
  const neighbours=new Map<number,number[][]>();
  const incident=new Map<number,Corner[]>();
@@ -138,7 +144,7 @@ export function signedStations(mesh:Mesh,req:Request,s:Static){
  if(!Number.isFinite(diff))throw Error("Invalid signed stress.");
  let cuts,cutIssue;
  if(req.borePressure){
-  try{cuts=cutResultants(mesh,elements,x,req,assemble);}catch(e){cutIssue=String(e);}
+  try{cuts=cutResultants(mesh,elements,x,req,assemble,s.work);}catch(e){cutIssue=String(e);}
  }
- return {cuts,cutIssue,stations,iterations:it,residual:relative,maxDifferenceMPa:diff,peakMPa:peak};
+ return {ends:s.ends,cuts,cutIssue,stations,iterations:it,residual:relative,maxDifferenceMPa:diff,peakMPa:peak};
 }
