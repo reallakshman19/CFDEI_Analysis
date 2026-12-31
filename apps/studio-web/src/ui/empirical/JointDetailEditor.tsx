@@ -50,7 +50,7 @@ export function JointDetailEditor({
   const weldClass = String(inputs.weld_class ?? "F2");
   const weldToe = String(inputs.weld_toe ?? "TOP");
 
-  const pxPerM = Math.min(260, 150 / Math.max(0.25, bendRm));
+  const pxPerM = dragRef.current?.pxPerM??Math.min(260, 150 / Math.max(0.25, bendRm));
   const cx = 240, cy = 305;
   const radPx = bendRm * pxPerM;
   const halfPipePx = Math.max(14, Math.min(48, (odMm / 1000) * pxPerM * 0.48));
@@ -75,6 +75,7 @@ export function JointDetailEditor({
     e.stopPropagation();
     setActiveHandle(handle);
     setDimTarget(null);
+    svgRef.current?.focus();
     e.currentTarget.setPointerCapture(e.pointerId);
     onBeginGesture({ ...inputs });
     dragRef.current = { handle, snapshotBefore: { ...inputs }, pxPerM };

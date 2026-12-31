@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 import type { EmpiricalFieldMap, EmpiricalFieldProvenance, EmpiricalTemplateRecord, EmpiricalWorkspaceTabId } from "@g3d/core-contracts";
 import { EMPIRICAL_METHODS } from "./empiricalFieldDefs";
-import { PARAM_BOUNDS, SizeField } from "./parametric2dCore";
+import { fitUsUnits, PARAM_BOUNDS, SizeField } from "./parametric2dCore";
 import { WORKSPACE_CATALOG } from "./empiricalWorkspaceCatalog";
 
 type MethodKey = Exclude<EmpiricalWorkspaceTabId, "benchmarks">;
@@ -176,7 +176,7 @@ export function EmpiricalTemplatesPanel(p: EmpiricalTemplatesPanelProps) {
               </>
             )}
             {p.tab === "b313_elbow" && (
-              <SizeField label="Bend Angle" value={Number(p.inputs.bend_angle_deg ?? 90)} bound={PARAM_BOUNDS.bend_angle_deg} provenance={p.provenance.bend_angle_deg} onCommit={(v) => p.onChangeField("bend_angle_deg", v)} />
+              <SizeField label="Bend Angle" value={Number(p.inputs.bend_angle_deg)} bound={PARAM_BOUNDS.bend_angle_deg} provenance={p.provenance.bend_angle_deg} onCommit={(v) => p.onChangeField("bend_angle_deg", v)} />
             )}
           </div>
         </div>
@@ -192,6 +192,7 @@ export function EmpiricalTemplatesPanel(p: EmpiricalTemplatesPanelProps) {
             const key = f.key as string;
             const prov = p.provenance[key];
             const val = p.inputs[key];
+            const us=p.tab==="fit"&&p.inputs.units==="US"&&fitUsUnits[key];
             const fKind = f.kind ?? f.type;
             if (fKind === "select" || Array.isArray(f.options)) {
               const opts: Array<string | { value: string; label: string }> = f.options ?? [];
@@ -203,8 +204,9 @@ export function EmpiricalTemplatesPanel(p: EmpiricalTemplatesPanelProps) {
                       <button type="button" onClick={() => p.onResetOverride?.(key)} className="text-[9px] text-amber-300 underline">Reset to Model</button>
                     )}
                   </div>
-                  <select aria-label={f.label} value={String(val ?? "")} onChange={(e) => p.onChangeField(key, e.target.value)}
+                  <select data-testid={"input-"+key} aria-label={f.label} value={String(val ?? "")} onChange={(e) => p.onChangeField(key, e.target.value)}
                     className="w-full rounded border border-slate-700 bg-slate-950 px-1.5 py-1 text-xs text-slate-100">
+                    {!val&&<option value="">Select…</option>}
                     {opts.map((o) => {
                       const ov = typeof o === "string" ? o : o.value;
                       const ol = typeof o === "string" ? o : o.label;
@@ -214,21 +216,24 @@ export function EmpiricalTemplatesPanel(p: EmpiricalTemplatesPanelProps) {
                 </div>
               );
             }
+            if(fKind==="text")return <label key={key}>{f.label}<input className="w-full bg-slate-950 p-1" data-testid={"input-"+key} value={String(val??"")} onChange={e=>p.onChangeField(key,e.target.value)} /></label>;
             if (fKind === "boolean") {
               return (
                 <label key={key} className="flex items-center justify-between rounded border border-slate-800 bg-slate-950/70 px-2 py-1.5">
                   <span className="text-slate-300">{f.label}</span>
-                  <input aria-label={f.label} type="checkbox" checked={Boolean(val)} onChange={(e) => p.onChangeField(key, e.target.checked)} />
+                  <input data-testid={"input-"+key} aria-label={f.label} type="checkbox" checked={Boolean(val)} onChange={(e) => p.onChangeField(key, e.target.checked)} />
                 </label>
               );
             }
             return (
               <div key={key} className="space-y-0.5">
                 <SizeField
+                  testId={"input-"+key}
+                  onClear={()=>p.onChangeField(key,"")}
                   label={f.label}
                   value={typeof val === "number" ? val : undefined}
-                  bound={PARAM_BOUNDS[key]}
-                  unit={f.unit}
+                  bound={us?undefined:PARAM_BOUNDS[key]}
+                  unit={us||f.unit}
                   provenance={prov}
                   onCommit={(num) => p.onChangeField(key, num)}
                 />

@@ -15,7 +15,7 @@ import { type PipingDrawCommit, createPinnedProbeFromHit, type FeaAnimationMode,
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { historyManager, PersistenceClient, useSceneStore } from "./state";
 import type { DemoPresetId } from "./ui/demoModels";
-import { buildEiDemoNetwork } from "./ui/eiDemoNetworks";
+import { buildFlareDemoNetwork } from "./ui/flareDemoNetwork";
 import type { EmpiricalHandoffSeed } from "./ui/empirical/useEmpiricalPersistence";
 import type { FeaDisplayControls } from "./ui/FeaLegendHud";
 import { connectExistingNodes, createBlankAivFivNetwork, extrudePipeRun } from "./ui/piping/aivFivNetworkOps";
@@ -116,7 +116,7 @@ export function App({
   const [linBusy, setLinBusy] = useState(false);
   const [linError, setLinError] = useState<string | null>(null);
   const [study, setStudy] = useState<FeaStudySpec>(blankStudy);
-  const defaultPipingNet = useMemo(() => buildEiDemoNetwork("flare_blowdown_aiv"), []);
+  const defaultPipingNet = useMemo(() => buildFlareDemoNetwork(), []);
   const blankModel = useMemo(emptyNetwork, [doc.id]);
   const pipingNet = doc.engineering?.pipingNetwork ?? (workbench?blankModel:defaultPipingNet);
   const exportXml=()=>import("./ui/piping/pipingFileImporters")
@@ -293,9 +293,9 @@ export function App({
       {workspace === "empirical" ? (
         <Suspense fallback={<div className="flex flex-1 items-center justify-center bg-slate-950 text-xs text-slate-400">Loading EI Empirical Workbench...</div>}>
           <EmpiricalWorkspace engine={empiricalEngine} savedState={doc.metadata?.empiricalState} handoffSeed={empiricalSeed} onPersistState={persistEmpirical}
-            linkedNetwork={pipingNet} linkedRevision={doc.engineering?.pipingRevision} asmeMaterialId={doc.engineering?.asmeMaterialId} designTempC={doc.engineering?.designTempC} unitSystem={doc.engineering?.unitSystem}
+            linkedNetwork={doc.engineering?.pipingNetwork} linkedRevision={doc.engineering?.pipingRevision} asmeMaterialId={doc.engineering?.asmeMaterialId} designTempC={doc.engineering?.designTempC} unitSystem={doc.engineering?.unitSystem}
             onSyncEditsToPiping={(net, lbl) => { setPipingNet(net, lbl); setStatus(lbl); }} onOpenDetailedTool={(m, f) => setModal(m as keyof StudioModalFlags, true, f)}
-            onSendNetworkToPiping={(net, label) => { setPipingNet(net, label); setPipingSel(null); setWorkspace("piping"); setTimeout(() => viewportRef.current?.fitToScene(), 60); setStatus(label); }} />
+            />
         </Suspense>
       ) : (
         <div className={workbench?"relative flex min-h-0 flex-1 pt-[54px]":"flex min-h-0 flex-1"}>
@@ -378,6 +378,7 @@ export function App({
             <ModelWorkbench engines={{beam:pipeStressPort,tee:teeSubmodelPort,acoustic:acousticNetPort}} viewport={viewportRef} key={pipingNet.id} doc={doc} net={pipingNet} report={pipingReport} rows={schedules} sel={pipingSel}
               dirty={dirty} commit={setPipingNet} pick={setPipingSel} draw={drawRoute} focused={canvasFocused}
               status={status} save={saveProject} open={()=>fileInputRef.current?.click()}
+              templates={()=>{void onEnsureEngineeringPorts?.();setWorkspace("empirical");setCanvasFocused(false);}}
               exit={()=>{setModelFirst(false);setCanvasFocused(false);}} fit={fitPiping}
               solve={()=>setModal("pipeStress",true)} exportXml={exportXml}
               transfer={(review,grade,tempC)=>{

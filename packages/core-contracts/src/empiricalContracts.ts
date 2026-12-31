@@ -33,7 +33,7 @@ export interface EmpiricalSeries {
 }
 
 export interface EmpiricalResult {
-  methodId: EmpiricalMethodId;
+  methodId: EmpiricalWorkspaceTabId;
   domainStatus: EmpiricalDomainStatus;
   lof: number | null;
   band: EmpiricalLofBand;
@@ -112,6 +112,8 @@ export interface EmpiricalSignedSnapshot {
   evaluatedAtIso: string;
   linkedModelId: string | null;
   linkedModelRevision: number | null;
+  inputs?: EmpiricalFieldMap;
+  segmentId?: string;
   stale?: boolean;
   result: EmpiricalResult;
 }
@@ -135,9 +137,16 @@ export interface EmpiricalTemplateRecord {
   linkedModelRevision?: number | null;
   nodeOrSegmentRef?: string | null;
   parameters: EmpiricalFieldMap;
+  parameterBounds?: Record<string, {min:number; max:number; step:number}>;
   parameterUnits?: Record<string, string>;
   provenance: Record<string, EmpiricalFieldProvenance>;
   overrides: Record<string, boolean>;
+  sourceParameters?: EmpiricalFieldMap;
+  physicalReference?: {
+    modelId:string; revision:number; segmentId:string; start:string; end:string;
+    ports:{id:string;name:string;positionM:number[];supports:unknown[]}[];
+    axis:number[]; serviceInputs?:Record<string,string>;
+  };
   geometrySeed?: Record<string, number | string | boolean>;
   calculationRevision: number;
   inputDigest: string;
@@ -155,6 +164,11 @@ export interface PersistedEmpiricalState {
   mechanismResults?: Partial<Record<"mechanical" | "multiphase_slug", EmpiricalResult>>;
   templates?: EmpiricalTemplateRecord[];
   activeTemplateByTab?: Partial<Record<Exclude<EmpiricalWorkspaceTabId, "benchmarks">, string>>;
+  fieldSources?: Record<string,Record<string,EmpiricalFieldProvenance>>;
+  fieldOverrides?: Record<string,Record<string,boolean>>;
+  linkIds?: Record<string,string>;
+  segmentIds?: Record<string,string>;
+  receivedSeed?:number;
   linkModeByTab?: Partial<Record<Exclude<EmpiricalWorkspaceTabId, "benchmarks">, boolean>>;
   linkedModelRevisionByTab?: Partial<Record<Exclude<EmpiricalWorkspaceTabId, "benchmarks">, number | null>>;
   snapshotsByTab?: Partial<Record<Exclude<EmpiricalWorkspaceTabId, "benchmarks">, EmpiricalSignedSnapshot[]>>;

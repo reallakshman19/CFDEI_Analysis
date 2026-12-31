@@ -57,31 +57,34 @@ export function RoutePlanElevEditor({
 
   const isTransient = method === "transient";
   const lengthKey = isTransient ? "reach_m" : "span_m";
-  const spanM = Math.max(0.5, Number(inputs[lengthKey] ?? (isTransient ? 100 : 6.4)));
-  const routeZ = Number(inputs.route_z_m ?? (method === "multiphase_slug" ? 2.5 : 0));
+  const spanM = Math.max(0, Number(inputs[lengthKey] ?? (isTransient ? 100 : 6.4)));
+  const routeZ = Number(inputs.route_z_m ?? (0));
   const elevY = Number(inputs.elev_y_m ?? 0);
-  const branchLenM = Number(inputs.length_m ?? (method === "fip_t26" ? 1.2 : 1.5));
-  const stationFrac = Math.max(0.15, Math.min(0.85, Number(inputs.station_frac ?? 0.5)));
+  const branchLenM = Number(inputs.length_m ?? 1.5);
+  const stationFrac = Math.max(0.1, Math.min(0.9, Number(inputs.station_frac ?? 0.5)));
 
   const odM = method === "aiv_t27"
     ? Number(inputs.main_od_mm ?? 508) / 1000
     : method === "fip_t26"
-      ? Number(inputs.main_id_m ?? 0.154) + 0.014
+      ? Number(inputs.main_id_m ?? 0.154)
       : method === "cavitation" || method === "transient"
-        ? Number(inputs.pipe_id_m ?? 0.25) + 0.018
+        ? Number(inputs.pipe_id_m ?? 0.25)
         : Number(inputs.od_m ?? 0.1683);
 
   const extentX = Math.max(4, spanM * 1.25);
   const extentZY = Math.max(2.5, Math.abs(routeZ) + 1.5, Math.abs(elevY) + 1.5, branchLenM + 1.0);
-  const pxPerM = useMemo(() => {
+  const autoScale = useMemo(() => {
     const sx = 540 / extentX;
     const sy = 135 / extentZY;
-    return Math.max(2.0, Math.min(sx, sy));
+    return Math.min(sx, sy);
   }, [extentX, extentZY]);
 
+  const pxPerM=dragRef.current?.scalePxPerM??autoScale;
+  const projected=Math.sqrt(Math.max(0,spanM**2-routeZ**2-elevY**2));
   const visualHalfPipe = Math.max(6, Math.min(20, odM * 36));
-  const p0X = DEFAULT_X_OFFSET;
-  const p1X = p0X + spanM * pxPerM;
+  const sign=inputs.axis_x_sign===-1?-1:1;
+  const p0X = sign===1?DEFAULT_X_OFFSET:VB_W-DEFAULT_X_OFFSET;
+  const p1X = p0X + sign*projected * pxPerM;
   const p1PlanY = PLAN_MID_Y - routeZ * pxPerM;
   const p1ElevY = ELEV_MID_Y - elevY * pxPerM;
   const stX = p0X + (p1X - p0X) * stationFrac;
@@ -104,13 +107,14 @@ export function RoutePlanElevEditor({
     if (!svg) return;
     setActiveHandle(handle);
     setDimTarget(null);
+    svgRef.current?.focus();
     e.currentTarget.setPointerCapture(e.pointerId);
     onBeginGesture({ ...inputs });
     dragRef.current = {
       handle,
       snapshotBefore: { ...inputs },
       scalePxPerM: pxPerM,
-      maxRunM: spanM,
+      maxRunM: projected,
       vbW: VB_W,
       vbH: VB_H,
       originX: p0X,
@@ -139,9 +143,11 @@ export function RoutePlanElevEditor({
       patch.length_m = snapBoundValue(Math.max(0.08, (stY - pt.y) / d.scalePxPerM), PARAM_BOUNDS.length_m, fine);
     } else if (d.handle === "station") {
       const endX = d.originX + d.maxRunM * d.scalePxPerM;
-      const frac = (pt.x - d.originX) / Math.max(10, endX - d.originX);
+      const frac = sign*(pt.x - d.originX) / Math.max(10, endX - d.originX);
       patch.station_frac = snapBoundValue(frac, PARAM_BOUNDS.station_frac, fine);
     }
+    if(patch[lengthKey]!==undefined)patch[lengthKey]=snapBoundValue(Math.hypot(
+      Math.max(0,sign*(pt.x-d.originX)/d.scalePxPerM),Number(patch.route_z_m??routeZ),Number(patch.elev_y_m??elevY)),PARAM_BOUNDS[lengthKey],fine);
     onDragChange(patch);
   };
 
@@ -249,7 +255,7 @@ export function RoutePlanElevEditor({
               <line x1={stX} y1={stPlanY} x2={stX} y2={branchEndY} stroke="#f59e0b" strokeWidth={Math.max(4, visualHalfPipe)} strokeOpacity={0.35} />
               <line x1={stX} y1={stPlanY} x2={stX} y2={branchEndY} stroke="#fbbf24" strokeWidth={1.6} />
               <circle cx={stX} cy={stPlanY} r={5} fill="#f59e0b" />
-              {method === "fip_t26" && (
+              {(method === "fip_t26"||method==="aiv_t27") && (
                 <g data-testid="handle-branch_len" className="cursor-ns-resize" onPointerDown={(e) => startDrag("branch_len", e)}>
                   <circle cx={stX} cy={branchEndY} r={7} fill={activeHandle === "branch_len" ? "#fbbf24" : "#0f172a"} stroke="#fbbf24" strokeWidth={2} />
                 </g>
@@ -269,14 +275,14 @@ export function RoutePlanElevEditor({
           </g>
 
           <SvgClickDim testId="dim-span_m" x1={p0X} y1={PLAN_MID_Y + visualHalfPipe + 10} x2={p1X} y2={PLAN_MID_Y + visualHalfPipe + 10} offsetPx={34} label={`${isTransient ? "Reach" : "Span"} ${formatDimValue(spanM, "m")}`} active={dimTarget?.key === lengthKey} onClick={(pt) => openDimEditor(lengthKey, isTransient ? "Reach L" : "Span L", "m", pt)} />
-          <SvgClickDim testId="dim-route_z_m" x1={p1X + 12} y1={PLAN_MID_Y} x2={p1X + 12} y2={p1PlanY} offsetPx={22} vertical label={`dZ ${formatDimValue(routeZ, "m")}`} active={dimTarget?.key === "route_z_m"} onClick={(pt) => openDimEditor("route_z_m", "Out-of-Plane Z", "m", pt)} />
+          <SvgClickDim testId="dim-route_z_m" x1={p1X + 12*sign} y1={PLAN_MID_Y} x2={p1X + 12*sign} y2={p1PlanY} offsetPx={53*sign} vertical label={`dZ ${formatDimValue(routeZ, "m")}`} active={dimTarget?.key === "route_z_m"} onClick={(pt) => openDimEditor("route_z_m", "Out-of-Plane Z", "m", pt)} />
           <SvgClickDim
             testId="dim-od"
-            x1={p0X + 95} y1={PLAN_MID_Y - visualHalfPipe}
-            x2={p0X + 95} y2={PLAN_MID_Y + visualHalfPipe}
+            x1={p0X + sign*95} y1={PLAN_MID_Y - visualHalfPipe}
+            x2={p0X + sign*95} y2={PLAN_MID_Y + visualHalfPipe}
             offsetPx={-32}
             vertical
-            label={`OD ${formatDimValue(odM * 1000, "mm")}`}
+            label={`${["fip_t26","cavitation","transient"].includes(method)?"ID":"OD"} ${formatDimValue(odM * 1000, "mm")}`}
             active={dimTarget?.key === (method === "aiv_t27" ? "main_od_mm" : "od_m")}
             onClick={(pt) => {
               const key = method === "aiv_t27" ? "main_od_mm" : method === "fip_t26" ? "main_id_m" : method === "cavitation" || method === "transient" ? "pipe_id_m" : "od_m";
@@ -286,13 +292,15 @@ export function RoutePlanElevEditor({
           />
 
           <text x={24} y={242} fill="#94a3b8" fontSize={10} fontWeight="600">ELEVATION VIEW (X – Y VERTICAL)</text>
-          <text x={VB_W - 24} y={242} textAnchor="end" fill="#64748b" fontSize={10} fontFamily="ui-monospace,monospace">+Y Elevation / EL +0.80 m</text>
+          <text x={VB_W - 24} y={242} textAnchor="end" fill="#64748b" fontSize={10} fontFamily="ui-monospace,monospace">+Y Elevation / local origin</text>
           <line x1={32} y1={ELEV_MID_Y} x2={VB_W - 32} y2={ELEV_MID_Y} stroke="#1e293b" strokeDasharray="6 4" />
 
           <line x1={p0X} y1={ELEV_MID_Y} x2={p1X} y2={p1ElevY} stroke="#14b8a6" strokeWidth={visualHalfPipe * 2} strokeOpacity={0.22} strokeLinecap="round" />
           <line x1={p0X} y1={ELEV_MID_Y} x2={p1X} y2={p1ElevY} stroke="#0d9488" strokeWidth={2} />
-          <polygon points={`${p0X - 7},${ELEV_MID_Y + 9} ${p0X + 7},${ELEV_MID_Y + 9} ${p0X},${ELEV_MID_Y}`} fill="#10b981" />
-          {method !== "mechanical" || inputs.boundary !== "cantilever" ? (
+          {method==="mechanical"&&inputs.boundary==="pinned_pinned"&&<polygon points={`${p0X - 7},${ELEV_MID_Y + 9} ${p0X + 7},${ELEV_MID_Y + 9} ${p0X},${ELEV_MID_Y}`} fill="#10b981" />}
+          {method==="mechanical"&&inputs.boundary!=="pinned_pinned"&&<line x1={p0X} x2={p0X} y1={ELEV_MID_Y-20} y2={ELEV_MID_Y+20} stroke="#10b981" strokeWidth={5}/>}
+          {method==="mechanical"&&inputs.boundary==="fixed_fixed"&&<line x1={p1X} x2={p1X} y1={p1ElevY-20} y2={p1ElevY+20} stroke="#10b981" strokeWidth={5}/>}
+          {method==="mechanical" && inputs.boundary==="pinned_pinned" ? (
             <polygon points={`${p1X - 7},${p1ElevY + 9} ${p1X + 7},${p1ElevY + 9} ${p1X},${p1ElevY}`} fill="#38bdf8" />
           ) : null}
 
@@ -302,9 +310,9 @@ export function RoutePlanElevEditor({
             <circle cx={p1X} cy={p1ElevY} r={6} fill={activeHandle === "end_elev" ? "#2dd4bf" : "#0d9488"} stroke="#f8fafc" strokeWidth={1.8} />
           </g>
 
-          <SvgClickDim testId="dim-elev_y_m" x1={p1X + 12} y1={ELEV_MID_Y} x2={p1X + 12} y2={p1ElevY} offsetPx={22} vertical label={`dY ${formatDimValue(elevY, "m")}`} active={dimTarget?.key === "elev_y_m"} onClick={(pt) => openDimEditor("elev_y_m", "Elevation dY", "m", pt)} />
-          {method === "fip_t26" && (
-            <SvgClickDim testId="dim-branch_len" x1={stX + 8} y1={stPlanY} x2={stX + 8} y2={branchEndY} offsetPx={24} vertical label={`Branch ${formatDimValue(branchLenM, "m")}`} active={dimTarget?.key === "length_m"} onClick={(pt) => openDimEditor("length_m", "Dead-Leg L", "m", pt)} />
+          <SvgClickDim testId="dim-elev_y_m" x1={p1X + 12*sign} y1={ELEV_MID_Y} x2={p1X + 12*sign} y2={p1ElevY} offsetPx={53*sign} vertical label={`dY ${formatDimValue(elevY, "m")}`} active={dimTarget?.key === "elev_y_m"} onClick={(pt) => openDimEditor("elev_y_m", "Elevation dY", "m", pt)} />
+          {(method === "fip_t26"||method==="aiv_t27") && (
+            <SvgClickDim testId="dim-branch_len" x1={stX + 8} y1={stPlanY} x2={stX + 8} y2={branchEndY} offsetPx={65} vertical label={`Branch ${formatDimValue(branchLenM, "m")}`} active={dimTarget?.key === "length_m"} onClick={(pt) => openDimEditor("length_m", "Dead-Leg L", "m", pt)} />
           )}
         </svg>
 

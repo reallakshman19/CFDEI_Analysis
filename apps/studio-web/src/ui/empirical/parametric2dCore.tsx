@@ -147,10 +147,11 @@ export const PARAM_BOUNDS: Record<string, ParamBound> = {
   moment_nm: { min: 0, max: 250000, step: 500, unit: "N·m", label: "In-Plane Moment" },
   scf: { min: 1.0, max: 8.0, step: 0.05, unit: "", label: "Weld SCF" },
   stress_amp_mpa: { min: 1, max: 800, step: 1, unit: "MPa", label: "Stress Amp" },
-  load_n: { min: 0, max: 200000, step: 100, unit: "N", label: "Point / UDL Force" },
+  load_n: { min: -200000, max: 200000, step: 100, unit: "N", label: "Point / UDL Force" },
   v_sl_m_s: { min: 0.05, max: 15, step: 0.1, unit: "m/s", label: "Liquid Superficial vSL" },
   v_sg_m_s: { min: 0.1, max: 60, step: 0.5, unit: "m/s", label: "Gas Superficial vSG" },
-  station_frac: { min: 0.1, max: 0.9, step: 0.05, unit: "", label: "Valve Station" },
+  outlet_m:{min:0.01,max:2000,step:0.1,unit:"m",label:"Outlet length"},
+  station_frac: { min: 0.1, max: 0.9, step: 0.05, unit: "", label: "Station fraction" },
 };
 
 const SOURCE_STYLE: Record<EmpiricalFieldSource, { label: string; cls: string }> = {
@@ -164,7 +165,7 @@ const SOURCE_STYLE: Record<EmpiricalFieldSource, { label: string; cls: string }>
 
 export function ProvenanceBadge({ entry }: { entry?: EmpiricalFieldProvenance }) {
   const src: EmpiricalFieldSource = entry?.source ?? "user";
-  const st = SOURCE_STYLE[src];
+  const st = SOURCE_STYLE[src]??SOURCE_STYLE.missing;
   return (
     <span
       title={entry?.detail ?? st.label}
@@ -175,7 +176,12 @@ export function ProvenanceBadge({ entry }: { entry?: EmpiricalFieldProvenance })
   );
 }
 
+export const fitUsUnits: Record<string,string> = {
+  od_m:"in",wall_m:"in",id_m:"in",span_m:"ft",density_kg_m3:"lb/ft³",viscosity_pa_s:"cP",velocity_m_s:"ft/s",
+  gas_density_kg_m3:"lb/ft³",liquid_density_kg_m3:"lb/ft³",mass_flow_kg_s:"lb/s",gas_mass_kg_s:"lb/s",liquid_mass_kg_s:"lb/s",
+};
 export interface SizeFieldProps {
+  onClear?:()=>void;
   label: string;
   value: number | undefined;
   bound?: ParamBound;
@@ -187,8 +193,8 @@ export interface SizeFieldProps {
 }
 
 /** Buffered numeric dimension field (FlangeSection pattern: commits on Enter or blur). */
-export function SizeField({ label, value, bound, unit, provenance, disabled, onCommit, testId }: SizeFieldProps) {
-  const fmt = (v: number | undefined) => (typeof v === "number" && Number.isFinite(v) ? String(Number(v.toFixed(6))) : "");
+export function SizeField({ onClear, label, value, bound, unit, provenance, disabled, onCommit, testId }: SizeFieldProps) {
+  const fmt = (v: number | undefined) => (typeof v === "number" && Number.isFinite(v) ? String(v) : "");
   const [draft, setDraft] = useState(fmt(value));
   const [err, setErr] = useState<string | null>(null);
 
@@ -200,6 +206,7 @@ export function SizeField({ label, value, bound, unit, provenance, disabled, onC
   const commit = () => {
     const trimmed = draft.trim();
     if (!trimmed) {
+      if(onClear && value!==undefined){onClear();return;}
       setDraft(fmt(value));
       return;
     }
@@ -210,11 +217,9 @@ export function SizeField({ label, value, bound, unit, provenance, disabled, onC
       return;
     }
     if (bound && (parsed < bound.min || parsed > bound.max)) {
-      setErr(`Range ${bound.min}..${bound.max} ${bound.unit}`);
-      return;
-    }
-    setErr(null);
-    onCommit(parsed);
+      setErr(`Outside drawing range ${bound.min}..${bound.max} ${bound.unit}`);
+    } else setErr(null);
+    if (parsed !== value) onCommit(parsed);
   };
 
   return (
@@ -273,9 +278,8 @@ export function SvgDimPopover({
   if (!target) return null;
   const finish = () => {
     const n = Number(text.trim());
-    if (Number.isFinite(n)) {
-      const clamped = Math.max(target.bound.min, Math.min(target.bound.max, n));
-      onCommit(target.key, clamped);
+    if (text.trim() && Number.isFinite(n)) {
+      onCommit(target.key,n);
     }
     onClose();
   };
@@ -342,30 +346,11 @@ export function SvgClickDim({
 /** Synchronize coupled geometric invariants when a field is edited via 2D drag, dim edit, or form. */
 export function normalizeCoupledGeometry(method: string, prev: EmpiricalFieldMap, key: string, value: number | string | boolean): EmpiricalFieldMap {
   const next: EmpiricalFieldMap = { ...prev, [key]: value };
-  if (method === "fit" || method === "mechanical") {
-    const od = Number(next.od_m ?? 0.1683);
-    const wall = Number(next.wall_m ?? 0.00711);
-    if (key === "od_m" || key === "wall_m") {
-      if (Number.isFinite(od) && Number.isFinite(wall) && od > 2 * wall) {
-        next.id_m = Number((od - 2 * wall).toFixed(6));
-      }
-    } else if (key === "id_m" && typeof value === "number" && Number.isFinite(od) && value < od) {
-      next.wall_m = Number(((od - value) * 0.5).toFixed(6));
-    }
-  }
-  if ((method === "thermowell_ei_t4" || method === "thermowell_ptc193") && (key === "root_od_m" || key === "tip_od_m" || key === "bore_m")) {
-    const root = Number(next.root_od_m ?? 0.0265);
-    const tip = Math.min(root, Number(next.tip_od_m ?? 0.018));
-    const bore = Math.min(tip - 0.002, Number(next.bore_m ?? 0.008));
-    next.root_od_m = Number(root.toFixed(6));
-    next.tip_od_m = Number(Math.max(0.004, tip).toFixed(6));
-    next.bore_m = Number(Math.max(0.002, bore).toFixed(6));
-  }
-  if (method === "sbc" && (key === "od_m" || key === "id_m")) {
-    const od = Number(next.od_m ?? 0.0603);
-    if (key === "id_m" && typeof value === "number" && value >= od - 0.002) {
-      next.id_m = Number(Math.max(0.005, od - 0.004).toFixed(6));
-    }
+  if (typeof value === "number" && ["fit","mechanical","multiphase_slug"].includes(method)) {
+    const od=Number(next.od_m),wall=Number(next.wall_m);
+    if ((key==="od_m" || key==="wall_m") && od>2*wall && wall>0)
+      next.id_m = Number((od-2*wall).toPrecision(15));
+    if (key==="id_m" && method!=="fit" && od>value) next.wall_m=(od-value)/2;
   }
   return next;
 }

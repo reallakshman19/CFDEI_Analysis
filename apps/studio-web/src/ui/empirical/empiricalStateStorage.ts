@@ -56,12 +56,14 @@ export function loadStandaloneEmpiricalState(): PersistedEmpiricalState {
   return buildDefaultStandaloneEmpiricalState();
 }
 
-export function saveStandaloneEmpiricalState(state: PersistedEmpiricalState): void {
+export function saveStandaloneEmpiricalState(state: PersistedEmpiricalState): boolean {
   try {
     if (typeof window !== "undefined" && window.localStorage) {
       window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      return true;
     }
-  } catch { /* quota ignore */ }
+  } catch { return false; }
+  return false;
 }
 
 export function seedInitialTemplates(saved?: EmpiricalTemplateRecord[]): EmpiricalTemplateRecord[] {

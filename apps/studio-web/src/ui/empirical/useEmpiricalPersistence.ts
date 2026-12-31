@@ -1,11 +1,9 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type {
-  EmpiricalBenchmarkReport,
   EmpiricalCalculatorPort,
   EmpiricalFieldMap,
   EmpiricalFieldProvenance,
   EmpiricalMethodId,
-  EmpiricalResult,
   EmpiricalSignedSnapshot,
   EmpiricalTemplateRecord,
   EmpiricalWorkspaceTabId,
@@ -18,7 +16,6 @@ import {
   INITIAL_MECHANISM_INPUTS,
   WORKSPACE_CATALOG,
   applyLinkedModelToMethod,
-  buildBlankInputsForMethod,
   buildProvenanceMap,
   computeInputDigest,
   evaluateWorkspaceMethod,
@@ -37,10 +34,9 @@ import {
   deleteTemplateRecord,
   parseImportedEmpiricalPayload,
   renameTemplateRecord,
-  saveSnapshotToTemplate,
   serializeTemplateLibrary,
 } from "./empiricalTemplates";
-import { type HistoryStack, normalizeCoupledGeometry, pushHistory, stepRedo, stepUndo } from "./parametric2dCore";
+import { type HistoryStack, fitUsUnits, PARAM_BOUNDS, normalizeCoupledGeometry, pushHistory, stepRedo, stepUndo } from "./parametric2dCore";
 
 export { buildDefaultStandaloneEmpiricalState, evaluateAllEmpiricalMethods, loadStandaloneEmpiricalState, saveStandaloneEmpiricalState };
 
@@ -60,6 +56,37 @@ export interface LinkedPipingContext {
   unitSystem?: EngineeringUnitSystem;
 }
 
+type Draft={
+  inputs:EmpiricalFieldMap; provenance:Record<string,EmpiricalFieldProvenance>; overrides:Record<string,boolean>;
+  model?:string; segment?:string; rev?:number; template:string;
+};
+const keys=Object.keys(WORKSPACE_CATALOG) as MethodKey[];
+function byTab<T>(read:(tab:MethodKey)=>T){
+  return Object.fromEntries(keys.map(k=>[k,read(k)])) as Record<MethodKey,T>;
+}
+const now=()=>new Date().toISOString();
+function physicalReference(network:PipingNetworkSpec|undefined|null,d:Draft){
+  const host=network?.segments.find(s=>s.id===d.segment);
+  if(!host||!network||network.id!==d.model)return;
+  const ports=[host.startNodeId,host.endNodeId].map(id=>network.nodes.find(n=>n.id===id));
+  const [a,b]=ports;
+  if(!a||!b)return;
+  const delta=b.positionM.map((v,j)=>v-a.positionM[j]);
+  const len=Math.hypot(...delta);
+  if(!len)return;
+  return {modelId:network.id,revision:d.rev??0,segmentId:host.id,start:a.id,end:b.id,
+    ports:[a,b].map(n=>({id:n.id,name:n.label,positionM:[...n.positionM],supports:n.supports??[]})),
+    axis:delta.map(n=>n/len),serviceInputs:network.assemblyInputs};
+}
+function readDraft(initial:PersistedEmpiricalState,k:MethodKey):Draft{
+  const inputs=k==="mechanical"||k==="multiphase_slug"?initial.mechanismInputs?.[k]??INITIAL_MECHANISM_INPUTS[k]:
+    initial.inputsByMethod?.[k]??INITIAL_EMPIRICAL_INPUTS[k];
+  const model=initial.linkModeByTab?.[k]?initial.linkIds?.[k]:undefined;
+  return {inputs,template:initial.activeTemplateByTab?.[k]??"starter_"+k,model,segment:initial.segmentIds?.[k]||undefined,
+    rev:initial.linkedModelRevisionByTab?.[k]??undefined,overrides:initial.fieldOverrides?.[k]??{},
+    provenance:initial.fieldSources?.[k]??buildProvenanceMap(inputs,"preset","Starter")};
+}
+
 export function useEmpiricalPersistence(
   engine: EmpiricalCalculatorPort | undefined,
   savedState: PersistedEmpiricalState | undefined,
@@ -67,358 +94,228 @@ export function useEmpiricalPersistence(
   onPersistState: ((state: PersistedEmpiricalState) => void) | undefined,
   linkedCtx?: LinkedPipingContext
 ) {
-  const initial = useMemo(() => savedState ?? loadStandaloneEmpiricalState(), [savedState]);
-  const [activeTab, setActiveTab] = useState<ActiveWorkspaceTab>(initial.activeWorkspaceTab ?? initial.activeMethod ?? "fit");
-  const [inputsByTab, setInputsByTab] = useState<Record<MethodKey, EmpiricalFieldMap>>(() => ({
-    ...cloneInputsRecord(),
-    ...(initial.inputsByMethod ?? {}),
-    mechanical: { ...INITIAL_MECHANISM_INPUTS.mechanical, ...(initial.mechanismInputs?.mechanical ?? {}) },
-    multiphase_slug: { ...INITIAL_MECHANISM_INPUTS.multiphase_slug, ...(initial.mechanismInputs?.multiphase_slug ?? {}) },
-  }));
-  const [templates, setTemplates] = useState<EmpiricalTemplateRecord[]>(() => seedInitialTemplates(initial.templates));
-  const [activeTemplateByTab, setActiveTemplateByTab] = useState<Partial<Record<MethodKey, string>>>(() => {
-    const map: Partial<Record<MethodKey, string>> = { ...(initial.activeTemplateByTab ?? {}) };
-    for (const k of Object.keys(WORKSPACE_CATALOG) as MethodKey[]) if (!map[k]) map[k] = `starter_${k}`;
-    return map;
-  });
-  const [provenanceByTab, setProvenanceByTab] = useState<Record<MethodKey, Record<string, EmpiricalFieldProvenance>>>(() => {
-    const out = {} as Record<MethodKey, Record<string, EmpiricalFieldProvenance>>;
-    for (const k of Object.keys(WORKSPACE_CATALOG) as MethodKey[]) {
-      const valMap = k === "mechanical" || k === "multiphase_slug"
-        ? (initial.mechanismInputs?.[k] ?? INITIAL_MECHANISM_INPUTS[k])
-        : (initial.inputsByMethod?.[k as Exclude<EmpiricalMethodId, "benchmarks">] ?? INITIAL_EMPIRICAL_INPUTS[k as Exclude<EmpiricalMethodId, "benchmarks">]);
-      out[k] = buildProvenanceMap(valMap, "preset", "Starter");
+  const [initial]=useState(()=>savedState??(linkedCtx?.network?buildDefaultStandaloneEmpiricalState():loadStandaloneEmpiricalState()));
+  const [activeTab,setActiveTab]=useState<ActiveWorkspaceTab>(initial.activeWorkspaceTab??initial.activeMethod??"fit");
+  const [drafts,setDrafts]=useState(()=>byTab(k=>readDraft(initial,k)));
+  const [templates,setTemplates]=useState(()=>seedInitialTemplates(initial.templates));
+  const [snapshotsByTab,setSnapshots]=useState(()=>initial.snapshotsByTab??{});
+  const [historyByTab,setHistory]=useState(()=>byTab<HistoryStack<Draft>>(()=>({past:[],future:[]})));
+  const [undoOpenByTab,setPrevious]=useState<Partial<Record<MethodKey,{draft:Draft;snaps:EmpiricalSignedSnapshot[]}>>>({});
+  const [batchReport,setBatch]=useState(initial.lastBatchReport);
+  const [receivedSeed,receive]=useState(initial.receivedSeed);
+  const [drag,setDrag]=useState<Draft>();
+  const [inputError,setInputError]=useState("");
+  const [storageError,notify]=useState("");
+  const network=linkedCtx?.network;
+  const inputsByTab=byTab(k=>drafts[k].inputs);
+  const linkedByTab=byTab(k=>!!drafts[k].model);
+  const provenanceByTab=byTab(k=>drafts[k].provenance);
+  const overridesByTab=byTab(k=>drafts[k].overrides);
+  const activeTemplateByTab=byTab(k=>drafts[k].template);
+  const digest=(k:MethodKey,d=drafts[k])=>computeInputDigest(k,d.inputs,d.model,d.rev);
+  function linkProblem(k:MethodKey){
+    const d=drafts[k];
+    if(!d.model)return "";
+    if(d.model!==network?.id||!network.segments.some(s=>s.id===d.segment))return "Source model or segment changed. Re-link or detach.";
+    if(d.rev!==(linkedCtx?.revision??0))return "3D model changed. Re-sync to use current geometry.";
+    return "";
+  }
+  function getTabStaleState(k:MethodKey){
+    const s=snapshotsByTab[k]?.[0];
+    const reason=linkProblem(k)||(!s?"Not run yet":s.stale?"Historical result. Recalculate.":
+      s.inputDigest!==digest(k)||s.segmentId!==drafts[k].segment?"Inputs changed since run":"");
+    return {stale:!!reason,reason:reason||"Calculated revision "+s?.revision};
+  }
+
+  function exportState():PersistedEmpiricalState{
+    const inputs=cloneInputsRecord();
+    const results:PersistedEmpiricalState["resultsByMethod"]={};
+    const valid=(k:MethodKey)=>getTabStaleState(k).stale?undefined:snapshotsByTab[k]?.[0]?.result;
+    for(const {id} of EMPIRICAL_METHODS){inputs[id]=inputsByTab[id];results[id]=valid(id);}
+    return {version:1,activeMethod:activeTab==="mechanical"||activeTab==="multiphase_slug"?"benchmarks":activeTab,
+      activeWorkspaceTab:activeTab,inputsByMethod:inputs,resultsByMethod:results,
+      mechanismInputs:{mechanical:inputsByTab.mechanical,multiphase_slug:inputsByTab.multiphase_slug},
+      mechanismResults:{mechanical:valid("mechanical"),multiphase_slug:valid("multiphase_slug")},
+      fieldSources:provenanceByTab,fieldOverrides:overridesByTab,activeTemplateByTab,linkModeByTab:linkedByTab,
+      linkIds:byTab(k=>drafts[k].model??""),segmentIds:byTab(k=>drafts[k].segment??""),
+      linkedModelRevisionByTab:byTab(k=>drafts[k].rev??null),templates:templates.filter(t=>!t.immutable),
+      snapshotsByTab:byTab(k=>(snapshotsByTab[k]??[]).map((s,i)=>({...s,stale:!!i||getTabStaleState(k).stale}))),
+      updatedIso:now(),lastBatchReport:batchReport,receivedSeed};
+  }
+  const mounted=useRef(false);
+  useEffect(()=>{
+    if(!mounted.current){mounted.current=true;return;}
+    if(drag)return;
+    const data=exportState();
+    notify((network||saveStandaloneEmpiricalState(data))?"":"Local storage full. Export JSON to retain changes.");
+    onPersistState?.(data);
+  },[drafts,templates,activeTab,snapshotsByTab,batchReport,drag,receivedSeed]);
+  useEffect(()=>{
+    if(!handoffSeed?.method||receivedSeed===handoffSeed.nonce)return;
+    receive(handoffSeed.nonce);const k=handoffSeed.method;setActiveTab(k);
+    if(k!=="benchmarks"&&handoffSeed.inputs)change(k,handoffSeed.inputs,true,"Piping handoff");
+  },[handoffSeed?.nonce]);
+
+  function saveUndo(k:MethodKey,d:Draft){
+    setHistory(h=>({...h,[k]:pushHistory(h[k],d)}));
+  }
+  function restore(k:MethodKey,redo=false){
+    const r=(redo?stepRedo:stepUndo)(historyByTab[k],drafts[k]);
+    if(r){setHistory({...historyByTab,[k]:r.stack});setDrafts({...drafts,[k]:r.value});}
+  }
+  function change(k:MethodKey,patch:EmpiricalFieldMap,undo=true,detail="Direct input"){
+    const prior=drafts[k];setInputError("");
+    const provenance={...prior.provenance},overrides={...prior.overrides};
+    let inputs=prior.inputs;
+    for(const [key,value] of Object.entries(patch)){
+      if(value===undefined)continue;
+      if(k==="fit"&&key==="units"&&engine&&(value==="SI"||value==="US")){
+        try{inputs=engine.convertFitUnits(inputs,value);}catch(e){setInputError(String(e));return;}
+      }else inputs=normalizeCoupledGeometry(k,inputs,key,value);
     }
-    return out;
-  });
-  const [overridesByTab, setOverridesByTab] = useState<Partial<Record<MethodKey, Record<string, boolean>>>>({});
-  const [linkedByTab, setLinkedByTab] = useState<Partial<Record<MethodKey, boolean>>>(() => initial.linkModeByTab ?? {});
-  const [linkedRevByTab, setLinkedRevByTab] = useState<Partial<Record<MethodKey, number | null>>>(() => initial.linkedModelRevisionByTab ?? {});
-  const [snapshotsByTab, setSnapshotsByTab] = useState<Partial<Record<MethodKey, EmpiricalSignedSnapshot[]>>>(() => initial.snapshotsByTab ?? {});
-  const [historyByTab, setHistoryByTab] = useState<Partial<Record<MethodKey, HistoryStack<EmpiricalFieldMap>>>>({});
-  const [undoOpenByTab, setUndoOpenByTab] = useState<Partial<Record<MethodKey, { templateId: string; inputs: EmpiricalFieldMap }>>>({});
-  const [batchReport, setBatchReport] = useState<EmpiricalBenchmarkReport | undefined>(initial.lastBatchReport);
-
-  useEffect(() => {
-    if (!handoffSeed || !handoffSeed.method) return;
-    setActiveTab(handoffSeed.method);
-    if (handoffSeed.inputs && handoffSeed.method !== "benchmarks") {
-      const m = handoffSeed.method;
-      setInputsByTab((p) => ({ ...p, [m]: { ...p[m], ...handoffSeed.inputs } }));
+    if(computeInputDigest(k,inputs)===computeInputDigest(k,prior.inputs))return;
+    for(const key of Object.keys(inputs))if(inputs[key]!==prior.inputs[key]){
+      if(k==="fit"&&patch.units&&key!=="units")continue;
+      provenance[key]={source:inputs[key]===""?"missing":prior.model?"override":"user",detail};
+      if(prior.model)overrides[key]=true;
     }
-  }, [handoffSeed?.nonce]);
-
-  const persistSnapshot = useCallback((
-    nextTab: ActiveWorkspaceTab,
-    nextInputs: Record<MethodKey, EmpiricalFieldMap>,
-    nextTpls: EmpiricalTemplateRecord[],
-    nextActiveTpl: Partial<Record<MethodKey, string>>,
-    nextLinked: Partial<Record<MethodKey, boolean>>,
-    nextLinkedRev: Partial<Record<MethodKey, number | null>>,
-    nextSnaps: Partial<Record<MethodKey, EmpiricalSignedSnapshot[]>>,
-    nextBatch?: EmpiricalBenchmarkReport
-  ) => {
-    const coreInputs = {} as Record<Exclude<EmpiricalMethodId, "benchmarks">, EmpiricalFieldMap>;
-    const coreResults: Partial<Record<Exclude<EmpiricalMethodId, "benchmarks">, EmpiricalResult>> = {};
-    for (const m of EMPIRICAL_METHODS) {
-      coreInputs[m.id] = nextInputs[m.id];
-      const latest = nextSnaps[m.id]?.[0]?.result;
-      if (latest) coreResults[m.id] = latest;
-    }
-    const persisted: PersistedEmpiricalState = {
-      version: 1,
-      activeMethod: nextTab === "mechanical" || nextTab === "multiphase_slug" ? "fit" : nextTab,
-      activeWorkspaceTab: nextTab,
-      inputsByMethod: coreInputs,
-      mechanismInputs: { mechanical: nextInputs.mechanical, multiphase_slug: nextInputs.multiphase_slug },
-      resultsByMethod: coreResults,
-      mechanismResults: { mechanical: nextSnaps.mechanical?.[0]?.result, multiphase_slug: nextSnaps.multiphase_slug?.[0]?.result },
-      templates: nextTpls.filter((t) => !t.immutable),
-      activeTemplateByTab: nextActiveTpl,
-      linkModeByTab: nextLinked,
-      linkedModelRevisionByTab: nextLinkedRev,
-      snapshotsByTab: nextSnaps,
-      lastBatchReport: nextBatch ?? batchReport,
-      updatedIso: new Date().toISOString(),
-    };
-    saveStandaloneEmpiricalState(persisted);
-    onPersistState?.(persisted);
-  }, [batchReport, onPersistState]);
-
-  const updateField = useCallback((tab: MethodKey, key: string, value: number | string | boolean, recordUndo = true) => {
-    setInputsByTab((prevAll) => {
-      const prev = prevAll[tab];
-      const normalized = normalizeCoupledGeometry(tab, prev, key, value);
-      if (recordUndo) setHistoryByTab((h) => ({ ...h, [tab]: pushHistory(h[tab] ?? { past: [], future: [] }, prev) }));
-      const nextAll = { ...prevAll, [tab]: normalized };
-      const isLinked = Boolean(linkedByTab[tab]);
-      setOverridesByTab((o) => (isLinked ? { ...o, [tab]: { ...(o[tab] ?? {}), [key]: true } } : o));
-      setProvenanceByTab((p) => ({
-        ...p,
-        [tab]: { ...p[tab], [key]: { source: isLinked ? "override" : "user", detail: isLinked ? "User override" : "Direct input" } },
-      }));
-      persistSnapshot(activeTab, nextAll, templates, activeTemplateByTab, linkedByTab, linkedRevByTab, snapshotsByTab);
-      return nextAll;
-    });
-  }, [activeTab, templates, activeTemplateByTab, linkedByTab, linkedRevByTab, snapshotsByTab, persistSnapshot]);
-
-  const applyDragPatch = useCallback((tab: MethodKey, patch: EmpiricalFieldMap) => {
-    setInputsByTab((prevAll) => {
-      let cur = prevAll[tab];
-      for (const [k, v] of Object.entries(patch)) {
-        if (v !== undefined) cur = normalizeCoupledGeometry(tab, cur, k, v);
-      }
-      const isLinked = Boolean(linkedByTab[tab]);
-      setProvenanceByTab((p) => {
-        const tp = { ...p[tab] };
-        for (const k of Object.keys(patch)) tp[k] = { source: isLinked ? "override" : "user", detail: "2D drag" };
-        return { ...p, [tab]: tp };
-      });
-      if (isLinked) {
-        setOverridesByTab((o) => {
-          const to = { ...(o[tab] ?? {}) };
-          for (const k of Object.keys(patch)) to[k] = true;
-          return { ...o, [tab]: to };
-        });
-      }
-      return { ...prevAll, [tab]: cur };
-    });
-  }, [linkedByTab]);
-
-  const commitDragGesture = useCallback((tab: MethodKey, before: EmpiricalFieldMap, after: EmpiricalFieldMap) => {
-    if (JSON.stringify(before) !== JSON.stringify(after)) {
-      setHistoryByTab((h) => ({ ...h, [tab]: pushHistory(h[tab] ?? { past: [], future: [] }, before) }));
-    }
-    persistSnapshot(activeTab, inputsByTab, templates, activeTemplateByTab, linkedByTab, linkedRevByTab, snapshotsByTab);
-  }, [activeTab, inputsByTab, templates, activeTemplateByTab, linkedByTab, linkedRevByTab, snapshotsByTab, persistSnapshot]);
-
-  const undoTab = useCallback((tab: MethodKey) => {
-    const res = stepUndo(historyByTab[tab] ?? { past: [], future: [] }, inputsByTab[tab]);
-    if (!res) return;
-    setHistoryByTab((h) => ({ ...h, [tab]: res.stack }));
-    const nextAll = { ...inputsByTab, [tab]: res.value };
-    setInputsByTab(nextAll);
-    persistSnapshot(activeTab, nextAll, templates, activeTemplateByTab, linkedByTab, linkedRevByTab, snapshotsByTab);
-  }, [historyByTab, inputsByTab, activeTab, templates, activeTemplateByTab, linkedByTab, linkedRevByTab, snapshotsByTab, persistSnapshot]);
-
-  const redoTab = useCallback((tab: MethodKey) => {
-    const res = stepRedo(historyByTab[tab] ?? { past: [], future: [] }, inputsByTab[tab]);
-    if (!res) return;
-    setHistoryByTab((h) => ({ ...h, [tab]: res.stack }));
-    const nextAll = { ...inputsByTab, [tab]: res.value };
-    setInputsByTab(nextAll);
-    persistSnapshot(activeTab, nextAll, templates, activeTemplateByTab, linkedByTab, linkedRevByTab, snapshotsByTab);
-  }, [historyByTab, inputsByTab, activeTab, templates, activeTemplateByTab, linkedByTab, linkedRevByTab, snapshotsByTab, persistSnapshot]);
-
-  const runTabCalculation = useCallback((tab: MethodKey) => {
-    const inp = inputsByTab[tab];
-    const result = evaluateWorkspaceMethod(tab, inp, engine);
-    const linked = Boolean(linkedByTab[tab]);
-    const rev = linked ? (linkedCtx?.revision ?? null) : null;
-    const modId = linked ? (linkedCtx?.network?.id ?? null) : null;
-    const prevList = snapshotsByTab[tab] ?? [];
-    const snap: EmpiricalSignedSnapshot = {
-      revision: (prevList[0]?.revision ?? 0) + 1,
-      inputDigest: computeInputDigest(tab, inp, modId, rev),
-      evaluatedAtIso: new Date().toISOString(),
-      linkedModelId: modId,
-      linkedModelRevision: rev,
-      stale: false,
-      result,
-    };
-    const nextSnaps = { ...snapshotsByTab, [tab]: [snap, ...prevList].slice(0, 20) };
-    setSnapshotsByTab(nextSnaps);
-    const tplId = activeTemplateByTab[tab];
-    const nextTpls = templates.map((t) => (t.id === tplId && !t.immutable ? saveSnapshotToTemplate({ ...t, parameters: { ...inp } }, snap) : t));
-    setTemplates(nextTpls);
-    persistSnapshot(activeTab, inputsByTab, nextTpls, activeTemplateByTab, linkedByTab, linkedRevByTab, nextSnaps);
+    if(undo)saveUndo(k,prior);
+    setDrafts({...drafts,[k]:{...prior,inputs,provenance,overrides}});
+  }
+  function commitDragGesture(k:MethodKey){
+    if(drag&&digest(k,drag)!==digest(k))saveUndo(k,drag);
+    setDrag(undefined);
+  }
+  function syncTabFromModel(k:MethodKey,segment?:string,resetKey?:string){
+    const d=drafts[k],target=segment??d.segment??network?.segments[0]?.id;
+    const selected=network?.segments.find(s=>s.id===target);
+    if(!network||!selected)return "Choose a model segment first.";
+    if(!physicalReference(network,{...d,model:network.id,segment:target}))return "Disconnected or zero-length host. No fields transferred.";
+    const overrides={...d.overrides};
+    if(resetKey)delete overrides[resetKey];
+    const si=k==="fit"&&engine?engine.convertFitUnits(d.inputs,"SI"):d.inputs;
+    const net={...network,segments:[selected,...network.segments.filter(s=>s!==selected)]};
+    const applied=applyLinkedModelToMethod(k,si,overrides,net,linkedCtx?.asmeMaterialId??"SA_106_B",
+      linkedCtx?.designTempC??20,"METRIC_BAR");
+    const inputs=k==="fit"&&engine&&d.inputs.units==="US"?engine.convertFitUnits({...applied.inputs,units:"SI"},"US"):applied.inputs;
+    const provenance={...applied.provenance};
+    for(const [key,p] of Object.entries(provenance))if(p.source==="preset"&&d.provenance[key])provenance[key]=d.provenance[key];
+    saveUndo(k,d);
+    setDrafts({...drafts,[k]:{...d,inputs,provenance,overrides,model:network.id,rev:linkedCtx?.revision??0,segment:target}});
+    return applied.summary+" · Remaining properties retain their displayed sources. Check pressure basis and service inputs.";
+  }
+  function detachTabFromModel(k:MethodKey){
+    const d=drafts[k];saveUndo(k,d);
+    setDrafts({...drafts,[k]:{...d,overrides:{},model:undefined,segment:undefined,rev:undefined}});
+  }
+  function runTabCalculation(k:MethodKey){
+    const d=drafts[k],old=snapshotsByTab[k]??[];
+    const result=evaluateWorkspaceMethod(k,d.inputs,engine);
+    const snap:EmpiricalSignedSnapshot={revision:(old[0]?.revision??0)+1,inputDigest:digest(k),inputs:{...d.inputs},
+      evaluatedAtIso:now(),linkedModelId:d.model??null,linkedModelRevision:d.rev??null,segmentId:d.segment,
+      stale:!!linkProblem(k),result};
+    setSnapshots({...snapshotsByTab,[k]:[snap,...old].slice(0,20)});
     return snap;
-  }, [inputsByTab, engine, linkedByTab, linkedCtx, snapshotsByTab, activeTemplateByTab, templates, activeTab, linkedRevByTab, persistSnapshot]);
-
-  const syncTabFromModel = useCallback((tab: MethodKey, keepOverrides = true) => {
-    const ov = keepOverrides ? (overridesByTab[tab] ?? {}) : {};
-    if (!keepOverrides) setOverridesByTab((p) => ({ ...p, [tab]: {} }));
-    const applied = applyLinkedModelToMethod(
-      tab, inputsByTab[tab], ov, linkedCtx?.network,
-      linkedCtx?.asmeMaterialId ?? "SA_106_B", linkedCtx?.designTempC ?? 20, linkedCtx?.unitSystem ?? "METRIC_BAR"
-    );
-    const nextAll = { ...inputsByTab, [tab]: applied.inputs };
-    const nextLinked = { ...linkedByTab, [tab]: true };
-    const nextRev = { ...linkedRevByTab, [tab]: linkedCtx?.revision ?? null };
-    setInputsByTab(nextAll);
-    setLinkedByTab(nextLinked);
-    setLinkedRevByTab(nextRev);
-    setProvenanceByTab((p) => ({ ...p, [tab]: applied.provenance }));
-    persistSnapshot(activeTab, nextAll, templates, activeTemplateByTab, nextLinked, nextRev, snapshotsByTab);
-    return applied.summary;
-  }, [linkedCtx, overridesByTab, inputsByTab, linkedByTab, linkedRevByTab, activeTab, templates, activeTemplateByTab, snapshotsByTab, persistSnapshot]);
-
-  const detachTabFromModel = useCallback((tab: MethodKey) => {
-    const nextLinked = { ...linkedByTab, [tab]: false };
-    const nextRev = { ...linkedRevByTab, [tab]: null };
-    setLinkedByTab(nextLinked);
-    setLinkedRevByTab(nextRev);
-    setOverridesByTab((p) => ({ ...p, [tab]: {} }));
-    persistSnapshot(activeTab, inputsByTab, templates, activeTemplateByTab, nextLinked, nextRev, snapshotsByTab);
-  }, [linkedByTab, activeTab, inputsByTab, templates, activeTemplateByTab, linkedRevByTab, snapshotsByTab, persistSnapshot]);
-
-  const openTemplate = useCallback((tplId: string) => {
-    const tpl = templates.find((t) => t.id === tplId);
-    if (!tpl) return;
-    const tab = tpl.method;
-    setUndoOpenByTab((u) => ({ ...u, [tab]: { templateId: activeTemplateByTab[tab] ?? "", inputs: inputsByTab[tab] } }));
-    const nextAll = { ...inputsByTab, [tab]: { ...tpl.parameters } };
-    const nextActive = { ...activeTemplateByTab, [tab]: tpl.id };
-    const nextLinked = { ...linkedByTab, [tab]: tpl.linkedToModel };
-    setInputsByTab(nextAll);
-    setActiveTemplateByTab(nextActive);
-    setLinkedByTab(nextLinked);
-    setProvenanceByTab((p) => ({
-      ...p,
-      [tab]: Object.keys(tpl.provenance).length ? tpl.provenance : buildProvenanceMap(tpl.parameters, tpl.immutable ? "preset" : "user"),
-    }));
-    setOverridesByTab((o) => ({ ...o, [tab]: { ...tpl.overrides } }));
-    if (tpl.latestSnapshot) setSnapshotsByTab((s) => ({ ...s, [tab]: tpl.history?.length ? tpl.history : [tpl.latestSnapshot!] }));
-    setActiveTab(tab);
-    persistSnapshot(tab, nextAll, templates, nextActive, nextLinked, linkedRevByTab, snapshotsByTab);
-  }, [templates, activeTemplateByTab, inputsByTab, linkedByTab, linkedRevByTab, snapshotsByTab, persistSnapshot]);
-
-  const startBlank = useCallback((tab: MethodKey) => {
-    const tpl = createBlankTemplate(tab);
-    const { inputs, provenance } = buildBlankInputsForMethod(tab);
-    tpl.parameters = inputs;
-    tpl.provenance = provenance;
-    const nextTpls = [...templates, tpl];
-    const nextAll = { ...inputsByTab, [tab]: inputs };
-    const nextActive = { ...activeTemplateByTab, [tab]: tpl.id };
-    const nextLinked = { ...linkedByTab, [tab]: false };
-    setTemplates(nextTpls);
-    setInputsByTab(nextAll);
-    setActiveTemplateByTab(nextActive);
-    setLinkedByTab(nextLinked);
-    setProvenanceByTab((p) => ({ ...p, [tab]: provenance }));
-    setOverridesByTab((o) => ({ ...o, [tab]: {} }));
-    persistSnapshot(activeTab, nextAll, nextTpls, nextActive, nextLinked, linkedRevByTab, snapshotsByTab);
-  }, [templates, inputsByTab, activeTemplateByTab, linkedByTab, activeTab, linkedRevByTab, snapshotsByTab, persistSnapshot]);
-
-  const saveTemplate = useCallback((tab: MethodKey, asNewName?: string) => {
-    const curId = activeTemplateByTab[tab];
-    const cur = templates.find((t) => t.id === curId);
-    const inp = inputsByTab[tab];
-    const prov = provenanceByTab[tab] ?? buildProvenanceMap(inp, "user");
-    const ov = overridesByTab[tab] ?? {};
-    const linked = Boolean(linkedByTab[tab]);
-    const digest = computeInputDigest(tab, inp, linked ? linkedCtx?.network?.id : null, linked ? linkedRevByTab[tab] : null);
-    let nextTpls: EmpiricalTemplateRecord[];
-    let nextId = curId;
-    if (!cur || cur.immutable || asNewName) {
-      const base = cur ?? createBlankTemplate(tab);
-      const created = cloneTemplateForEdit(
-        { ...base, parameters: { ...inp }, provenance: { ...prov }, overrides: { ...ov }, linkedToModel: linked, inputDigest: digest },
-        asNewName?.trim() || `${WORKSPACE_CATALOG[tab].shortLabel} Custom ${new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`
-      );
-      nextTpls = [...templates, created];
-      nextId = created.id;
-    } else {
-      nextTpls = templates.map((t) => (t.id === cur.id ? { ...t, parameters: { ...inp }, provenance: { ...prov }, overrides: { ...ov }, linkedToModel: linked, inputDigest: digest, updatedIso: new Date().toISOString() } : t));
+  }
+  function load(k:MethodKey,d:Draft,snaps:EmpiricalSignedSnapshot[]){
+    setPrevious({...undoOpenByTab,[k]:{draft:drafts[k],snaps:snapshotsByTab[k]??[]}});
+    setHistory({...historyByTab,[k]:{past:[],future:[]}});
+    setDrafts({...drafts,[k]:d});setSnapshots({...snapshotsByTab,[k]:snaps});setActiveTab(k);
+  }
+  function open(t:EmpiricalTemplateRecord,imported=false){
+    const model=t.linkedToModel?t.linkedModelId??undefined:undefined;
+    const snaps=t.history?.length?t.history:t.latestSnapshot?[t.latestSnapshot]:[];
+    load(t.method,{inputs:{...t.parameters},template:t.id,overrides:{...t.overrides},provenance:{...t.provenance},
+      segment:t.nodeOrSegmentRef??undefined,model,rev:t.linkedModelRevision??undefined},
+      imported?snaps.map(s=>({...s,stale:true})):snaps);
+  }
+  function startBlank(k:MethodKey){
+    const t=createBlankTemplate(k);setTemplates([...templates,t]);open(t);
+  }
+  function loadReference(k:MethodKey,inputs:EmpiricalFieldMap,label:string){
+    const t=createBlankTemplate(k);
+    const copy={...t,name:label,source:label,blank:false,parameters:{...inputs},
+      provenance:buildProvenanceMap(inputs,"preset",label),inputDigest:computeInputDigest(k,inputs)};
+    setTemplates([...templates,copy]);open(copy);
+  }
+  function draftTemplate(k:MethodKey){
+    const d=drafts[k],base=templates.find(t=>t.id===d.template)??createBlankTemplate(k);
+    const history=(snapshotsByTab[k]??[]).map((s,i)=>({...s,stale:!!i||getTabStaleState(k).stale}));
+    const latest=history[0];
+    const units:Record<string,string>={},bounds:NonNullable<EmpiricalTemplateRecord["parameterBounds"]>={};
+    for(const key of Object.keys(d.inputs)){
+      const b=PARAM_BOUNDS[key];
+      const us=k==="fit"&&d.inputs.units==="US"&&fitUsUnits[key];
+      if(us)units[key]=us;
+      else if(b){units[key]=b.unit;bounds[key]={min:b.min,max:b.max,step:b.step};}
     }
-    const nextActive = { ...activeTemplateByTab, [tab]: nextId };
-    setTemplates(nextTpls);
-    setActiveTemplateByTab(nextActive);
-    persistSnapshot(activeTab, inputsByTab, nextTpls, nextActive, linkedByTab, linkedRevByTab, snapshotsByTab);
-  }, [activeTemplateByTab, templates, inputsByTab, provenanceByTab, overridesByTab, linkedByTab, linkedRevByTab, linkedCtx, activeTab, snapshotsByTab, persistSnapshot]);
-
-  const makeMyOwn = useCallback((tab: MethodKey) => saveTemplate(tab, `${WORKSPACE_CATALOG[tab].shortLabel} My Custom`), [saveTemplate]);
-
-  const renameTemplate = useCallback((id: string, name: string) => {
-    const next = renameTemplateRecord(templates, id, name);
-    setTemplates(next);
-    persistSnapshot(activeTab, inputsByTab, next, activeTemplateByTab, linkedByTab, linkedRevByTab, snapshotsByTab);
-  }, [templates, activeTab, inputsByTab, activeTemplateByTab, linkedByTab, linkedRevByTab, snapshotsByTab, persistSnapshot]);
-
-  const duplicateTemplate = useCallback((id: string) => {
-    const src = templates.find((t) => t.id === id);
-    if (!src) return;
-    const copy = cloneTemplateForEdit(src);
-    const nextTpls = [...templates, copy];
-    const nextActive = { ...activeTemplateByTab, [src.method]: copy.id };
-    setTemplates(nextTpls);
-    setActiveTemplateByTab(nextActive);
-    persistSnapshot(activeTab, inputsByTab, nextTpls, nextActive, linkedByTab, linkedRevByTab, snapshotsByTab);
-  }, [templates, activeTemplateByTab, activeTab, inputsByTab, linkedByTab, linkedRevByTab, snapshotsByTab, persistSnapshot]);
-
-  const deleteTemplate = useCallback((id: string) => {
-    const victim = templates.find((t) => t.id === id);
-    if (!victim || victim.immutable) return;
-    const nextTpls = deleteTemplateRecord(templates, id);
-    const nextActive = activeTemplateByTab[victim.method] === id ? { ...activeTemplateByTab, [victim.method]: `starter_${victim.method}` } : activeTemplateByTab;
-    setTemplates(nextTpls);
-    setActiveTemplateByTab(nextActive);
-    persistSnapshot(activeTab, inputsByTab, nextTpls, nextActive, linkedByTab, linkedRevByTab, snapshotsByTab);
-  }, [templates, activeTemplateByTab, activeTab, inputsByTab, linkedByTab, linkedRevByTab, snapshotsByTab, persistSnapshot]);
-
-  const undoOpen = useCallback((tab: MethodKey) => {
-    const u = undoOpenByTab[tab];
-    if (!u) return;
-    const nextAll = { ...inputsByTab, [tab]: u.inputs };
-    const nextActive = u.templateId ? { ...activeTemplateByTab, [tab]: u.templateId } : activeTemplateByTab;
-    setInputsByTab(nextAll);
-    setActiveTemplateByTab(nextActive);
-    setUndoOpenByTab((p) => { const c = { ...p }; delete c[tab]; return c; });
-    persistSnapshot(activeTab, nextAll, templates, nextActive, linkedByTab, linkedRevByTab, snapshotsByTab);
-  }, [undoOpenByTab, inputsByTab, activeTemplateByTab, activeTab, templates, linkedByTab, linkedRevByTab, snapshotsByTab, persistSnapshot]);
-
-  const importJsonPayload = useCallback((rawText: string, fileName?: string) => {
-    const imported = parseImportedEmpiricalPayload(rawText, fileName?.replace(/\.json$/i, "") || "Imported");
-    const nextTpls = [...templates, ...imported.templates];
-    const targetTab = (imported.activeMethod && imported.activeMethod !== "benchmarks" ? imported.activeMethod : activeTab === "benchmarks" ? "fit" : activeTab) as MethodKey;
-    const matching = imported.templates.find((t) => t.method === targetTab) ?? imported.templates[0];
-    const nextAll = { ...inputsByTab };
-    const nextActive = { ...activeTemplateByTab };
-    const nextSnaps = { ...snapshotsByTab };
-    if (imported.inputsByMethod) {
-      for (const [m, inp] of Object.entries(imported.inputsByMethod)) if (inp && m in WORKSPACE_CATALOG) nextAll[m as MethodKey] = { ...inp };
+    return {...base,blank:false,updatedIso:now(),parameters:{...d.inputs},provenance:d.provenance,
+      sourceParameters:base.sourceParameters??base.parameters,
+      physicalReference:linkProblem(k)?base.physicalReference:physicalReference(network,d),
+      parameterUnits:units,parameterBounds:bounds,overrides:d.overrides,linkedToModel:!!d.model,
+      linkedModelId:d.model??null,linkedModelName:d.model?network?.name:null,linkedModelRevision:d.rev??null,
+      nodeOrSegmentRef:d.segment??null,inputDigest:digest(k),history,latestSnapshot:latest??null,
+      calculationRevision:latest?.revision??0};
+  }
+  function saveTemplate(k:MethodKey,name?:string){
+    const draft=draftTemplate(k),copy=!!name||draft.immutable||!templates.some(t=>t.id===draft.id);
+    const t=copy?{...draft,...identity(draft,name??WORKSPACE_CATALOG[k].shortLabel+" custom")}:draft;
+    setTemplates(copy?[...templates,t]:templates.map(v=>v.id===t.id?t:v));
+    setDrafts({...drafts,[k]:{...drafts[k],template:t.id}});
+  }
+  function identity(t:EmpiricalTemplateRecord,name:string){
+    const {createdIso,id,immutable}=cloneTemplateForEdit(t,name);
+    return {createdIso,id,immutable,name};
+  }
+  function duplicateTemplate(id:string){
+    const src=templates.find(t=>t.id===id);
+    if(!src)return;
+    const source=drafts[src.method].template===id?draftTemplate(src.method):src;
+    const copy={...source,...identity(source,src.name+" (Copy)")};
+    setTemplates([...templates,copy]);open(copy);
+  }
+  function deleteTemplate(id:string){
+    const t=templates.find(v=>v.id===id);
+    if(!t||t.immutable)return;
+    setTemplates(deleteTemplateRecord(templates,id));
+    if(drafts[t.method].template===id)open(templates.find(v=>v.id==="starter_"+t.method)!);
+    setPrevious({});
+  }
+  function kHasInvalidUnits(t:EmpiricalTemplateRecord){
+    if(t.method!=="fit")return false;
+    if(!["SI","US"].includes(String(t.parameters.units??"SI")))return true;
+    try{engine?.convertFitUnits(t.parameters,t.parameters.units==="US"?"SI":"US");return false;}catch{return true;}
+  }
+  function importJsonPayload(raw:string,name?:string){
+    const pack=parseImportedEmpiricalPayload(raw,name);
+    const selected=pack.templates.find(t=>t.method===pack.activeMethod)??pack.templates[0];
+    if(!selected)throw Error("No supported templates in this file.");
+    // A project file may contain all methods. Load only the requested tab into the current work.
+    const added=pack.kind==="persisted_v1"?[selected]:pack.templates;
+    for(const t of added){
+      if(!t.parameters||typeof t.parameters!=="object"||Array.isArray(t.parameters)||
+        Object.values(t.parameters).some(v=>!["number","string","boolean"].includes(typeof v)))throw Error("Invalid template inputs");
+      const snapshots=[...(t.history??[]),...(t.latestSnapshot?[t.latestSnapshot]:[])];
+      if(snapshots.some(s=>!s?.result||!Array.isArray(s.result.warnings)||!s.result.values||
+        typeof s.result.values!=="object"||s.result.lof!==null&&typeof s.result.lof!=="number"))throw Error("Invalid calculation history");
+      if(kHasInvalidUnits(t))throw Error("Invalid FIT unit system or numeric fields.");
+      t.history=t.history?.map(s=>({...s,stale:true}));
+      if(t.latestSnapshot)t.latestSnapshot={...t.latestSnapshot,stale:true};
     }
-    if (matching) {
-      nextAll[matching.method] = { ...matching.parameters };
-      nextActive[matching.method] = matching.id;
-      if (matching.latestSnapshot) nextSnaps[matching.method] = [matching.latestSnapshot];
-      setActiveTab(matching.method);
-    }
-    setTemplates(nextTpls);
-    setInputsByTab(nextAll);
-    setActiveTemplateByTab(nextActive);
-    setSnapshotsByTab(nextSnaps);
-    persistSnapshot(matching?.method ?? activeTab, nextAll, nextTpls, nextActive, linkedByTab, linkedRevByTab, nextSnaps);
-    return imported;
-  }, [templates, activeTab, inputsByTab, activeTemplateByTab, snapshotsByTab, linkedByTab, linkedRevByTab, persistSnapshot]);
-
-  const runBatch = useCallback(() => {
-    if (!engine) return undefined;
-    const rep = engine.runReferenceBatch();
-    setBatchReport(rep);
-    persistSnapshot(activeTab, inputsByTab, templates, activeTemplateByTab, linkedByTab, linkedRevByTab, snapshotsByTab, rep);
-    return rep;
-  }, [engine, activeTab, inputsByTab, templates, activeTemplateByTab, linkedByTab, linkedRevByTab, snapshotsByTab, persistSnapshot]);
-
-  const getTabStaleState = useCallback((tab: MethodKey) => {
-    const latest = (snapshotsByTab[tab] ?? [])[0] ?? null;
-    if (!latest) return { stale: true, reason: "Not run yet" };
-    const isLinked = Boolean(linkedByTab[tab]);
-    const digestNow = computeInputDigest(tab, inputsByTab[tab], isLinked ? linkedCtx?.network?.id : null, isLinked ? linkedRevByTab[tab] : null);
-    if (latest.inputDigest !== digestNow) return { stale: true, reason: "Inputs modified since signed run" };
-    if (isLinked && linkedCtx?.revision !== undefined && linkedRevByTab[tab] !== linkedCtx.revision) {
-      return { stale: true, reason: `3D Model updated to Rev ${linkedCtx.revision} (template at Rev ${linkedRevByTab[tab] ?? "—"})` };
-    }
-    return { stale: false, reason: `Signed Rev ${latest.revision}` };
-  }, [snapshotsByTab, linkedByTab, inputsByTab, linkedCtx, linkedRevByTab]);
-
-  return {
-    activeTab, setActiveTab, inputsByTab, provenanceByTab, overridesByTab, linkedByTab, linkedRevByTab,
-    snapshotsByTab, historyByTab, undoOpenByTab, templates, activeTemplateByTab, batchReport,
-    updateField, applyDragPatch, commitDragGesture, undoTab, redoTab, runTabCalculation,
-    syncTabFromModel, detachTabFromModel, openTemplate, startBlank, saveTemplate, makeMyOwn,
-    renameTemplate, duplicateTemplate, deleteTemplate, undoOpen, importJsonPayload,
-    exportLibraryJson: () => serializeTemplateLibrary(templates), runBatch, getTabStaleState,
-  };
+    setTemplates([...templates,...added]);open(selected,true);
+    return {summary:"Imported "+added.length+" template(s). Recalculate historical results."};
+  }
+  return {activeTab,setActiveTab,inputsByTab,provenanceByTab,overridesByTab,linkedByTab,snapshotsByTab,
+    historyByTab,undoOpenByTab,templates,activeTemplateByTab,batchReport,storageError:inputError||storageError,exportState,draftTemplate,
+    updateField:(k:MethodKey,key:string,value:number|string|boolean)=>change(k,{[key]:value}),
+    applyDragPatch:(k:MethodKey,patch:EmpiricalFieldMap)=>change(k,patch,false,"2D drag"),
+    beginGesture:(k:MethodKey)=>setDrag(drafts[k]),commitDragGesture,
+    undoTab:(k:MethodKey)=>restore(k),redoTab:(k:MethodKey)=>restore(k,true),runTabCalculation,
+    syncTabFromModel,detachTabFromModel,segment:(k:MethodKey)=>drafts[k].segment,linkProblem,loadReference,
+    openTemplate:(id:string)=>{const t=templates.find(x=>x.id===id);if(t)open(t);},startBlank,saveTemplate,
+    makeMyOwn:(k:MethodKey)=>saveTemplate(k,WORKSPACE_CATALOG[k].shortLabel+" custom"),
+    renameTemplate:(id:string,name:string)=>setTemplates(renameTemplateRecord(templates,id,name)),
+    duplicateTemplate,deleteTemplate,undoOpen:(k:MethodKey)=>{const last=undoOpenByTab[k];if(last)load(k,last.draft,last.snaps);},
+    importJsonPayload,exportLibraryJson:()=>serializeTemplateLibrary(templates),
+    runBatch:()=>{if(engine)setBatch(engine.runReferenceBatch());},getTabStaleState};
 }

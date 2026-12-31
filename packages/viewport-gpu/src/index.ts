@@ -80,3 +80,4 @@ export type { ComponentGraphicIR, SpanContinuityResult } from "./pipingComponent
 export { ShellSubmodelLayer } from "./shellSubmodelLayer";
 export type { ShellSubmodelRenderData } from "./shellSubmodelLayer";
 export { extractActiveCadMeshFromGroup, MultiPhysicsOverlayLayer } from "./multiPhysicsOverlayLayer";
+export { sectionViewer, type SectionScene, type SectionPoint } from "./sectionScene";

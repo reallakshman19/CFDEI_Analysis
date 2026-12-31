@@ -63,9 +63,10 @@ export function ComponentSectionEditor({
   const stepLenM = Math.max(0.02, Math.min(lenM * 0.85, Number(inputs.reduced_length_m ?? lenM * 0.45)));
   const effTipOdM = shape === "straight" ? rootOdM : Math.min(rootOdM, tipOdM);
 
-  const pxPerM = useMemo(() => Math.min(390 / Math.max(0.15, lenM), 1600), [lenM]);
-  const rScale = useMemo(() => Math.min(115 / Math.max(0.015, rootOdM * 0.5), 4200), [rootOdM]);
+  const autoScale = useMemo(() => Math.min(390 / Math.max(0.15, lenM), 1600), [lenM]);
+  const autoRadius = useMemo(() => Math.min(115 / Math.max(0.015, rootOdM * 0.5), 4200), [rootOdM]);
 
+  const pxPerM=dragRef.current?.pxPerM??autoScale,rScale=dragRef.current?.rScale??autoRadius;
   const tipX = ROOT_X + lenM * pxPerM;
   const rRootPx = Math.max(14, rootOdM * 0.5 * rScale);
   const rTipPx = Math.max(8, effTipOdM * 0.5 * rScale);
@@ -94,6 +95,7 @@ export function ComponentSectionEditor({
     e.stopPropagation();
     setActiveHandle(handle);
     setDimTarget(null);
+    svgRef.current?.focus();
     e.currentTarget.setPointerCapture(e.pointerId);
     onBeginGesture({ ...inputs });
     dragRef.current = { handle, snapshotBefore: { ...inputs }, pxPerM, rScale, unitDiaScale };
@@ -263,7 +265,7 @@ export function ComponentSectionEditor({
 
           <SvgClickDim testId="dim-length" x1={ROOT_X} y1={CL_Y + rRootPx + 14} x2={tipX} y2={CL_Y + rRootPx + 14} offsetPx={34} label={`L = ${formatDimValue(lenM, "m")}`} active={dimTarget?.key === lenKey} onClick={(pt) => openDimEditor(lenKey, PARAM_BOUNDS[lenKey].label, "m", pt)} />
           <SvgClickDim testId="dim-root_od" x1={ROOT_X} y1={CL_Y - rRootPx} x2={ROOT_X} y2={CL_Y + rRootPx} offsetPx={-32} vertical label={`Root ${formatDimValue(isPtc ? rootOdM * 1000 : rootOdM, isPtc ? "mm" : "m")}`} active={dimTarget?.key === rootKey} onClick={(pt) => openDimEditor(rootKey, PARAM_BOUNDS[rootKey].label, isPtc ? "mm" : "m", pt)} />
-          <SvgClickDim testId="dim-tip_od" x1={tipX} y1={CL_Y - rTipPx} x2={tipX} y2={CL_Y + rTipPx} offsetPx={42} vertical label={`${isSbc ? "ID" : "Tip"} ${formatDimValue(isPtc ? tipOdM * 1000 : tipOdM, isPtc ? "mm" : "m")}`} active={dimTarget?.key === tipKey} onClick={(pt) => openDimEditor(tipKey, PARAM_BOUNDS[tipKey].label, isPtc ? "mm" : "m", pt)} />
+          <SvgClickDim testId="dim-tip_od" x1={tipX} y1={CL_Y - rTipPx} x2={tipX} y2={CL_Y + rTipPx} offsetPx={69} vertical label={`${isSbc ? "ID" : "Tip"} ${formatDimValue(isPtc ? tipOdM * 1000 : tipOdM, isPtc ? "mm" : "m")}`} active={dimTarget?.key === tipKey} onClick={(pt) => openDimEditor(tipKey, PARAM_BOUNDS[tipKey].label, isPtc ? "mm" : "m", pt)} />
           {!isSbc && (
             <SvgClickDim testId="dim-bore" x1={ROOT_X + (tipX - ROOT_X) * 0.45} y1={CL_Y - rBorePx} x2={ROOT_X + (tipX - ROOT_X) * 0.45} y2={CL_Y + rBorePx} offsetPx={0} vertical label={`Bore ${formatDimValue(isPtc ? boreM * 1000 : boreM, isPtc ? "mm" : "m")}`} active={dimTarget?.key === boreKey} onClick={(pt) => openDimEditor(boreKey, PARAM_BOUNDS[boreKey].label, isPtc ? "mm" : "m", pt)} />
           )}

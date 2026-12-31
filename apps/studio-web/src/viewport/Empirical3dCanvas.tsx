@@ -1,77 +1,22 @@
-import type { PipingNetworkSpec, PipingScreeningReport } from "@g3d/core-contracts";
-import { ViewportEngine, type PipingPickHit, type StandardViewPreset } from "@g3d/viewport-gpu";
+import { sectionViewer, type SectionScene, type SectionPoint } from "@g3d/viewport-gpu";
 import { useEffect, useRef, useState } from "react";
-
-export interface Empirical3dCanvasProps {
-  network: PipingNetworkSpec;
-  report: PipingScreeningReport;
-  selectedId?: string | null;
-  onSelectPick?: (hit: PipingPickHit | null) => void;
-}
-
-export default function Empirical3dCanvas({
-  network,
-  report,
-  selectedId = null,
-  onSelectPick,
-}: Empirical3dCanvasProps) {
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const engineRef = useRef<ViewportEngine | null>(null);
-  const [ortho, setOrtho] = useState(false);
-
-  useEffect(() => {
-    const el = canvasRef.current;
-    if (!el) return;
-    let disposed = false;
-    let eng: ViewportEngine | null = null;
-    void ViewportEngine.create(el, {
-      onPipingPickClick: (hit) => onSelectPick?.(hit),
-    }).then((created) => {
-      if (disposed) {
-        created.dispose();
-        return;
-      }
-      eng = created;
-      engineRef.current = created;
-      created.setPipingNetwork(network, report, selectedId);
-      created.fitToScene();
-    });
-    return () => {
-      disposed = true;
-      eng?.dispose();
-      engineRef.current = null;
-    };
-  }, []);
-
-  useEffect(() => {
-    const eng = engineRef.current;
-    if (!eng) return;
-    eng.setPipingNetwork(network, report, selectedId);
-    eng.fitToScene();
-  }, [network, report, selectedId]);
-
-  const snap = (preset: StandardViewPreset) => engineRef.current?.snapToView(preset);
-
-  return (
-    <div className="relative h-full w-full overflow-hidden rounded border border-slate-800 bg-slate-950">
-      <canvas ref={canvasRef} className="block h-full w-full outline-none" />
-      <div className="absolute right-2 top-2 flex flex-wrap gap-1 rounded border border-slate-700/80 bg-slate-900/90 p-1 text-[10px] font-mono">
-        <button type="button" onClick={() => engineRef.current?.fitToScene()} className="rounded bg-slate-800 px-1.5 py-0.5 text-sky-300 hover:bg-slate-700">Fit</button>
-        {(["iso", "front", "top", "right"] as const).map((v) => (
-          <button key={v} type="button" onClick={() => snap(v)} className="rounded bg-slate-800 px-1.5 py-0.5 uppercase text-slate-300 hover:bg-slate-700">{v}</button>
-        ))}
-        <button
-          type="button"
-          onClick={() => {
-            const next = !ortho;
-            setOrtho(next);
-            engineRef.current?.setProjection(next ? "orthographic" : "perspective");
-          }}
-          className="rounded bg-slate-800 px-1.5 py-0.5 text-violet-300 hover:bg-slate-700"
-        >
-          {ortho ? "ORTHO" : "PERSP"}
-        </button>
-      </div>
+const views:Record<string,SectionPoint>={Iso:[1,0.65,1.8],Plan:[0,1,0],Elevation:[0,0,1],End:[1,0,0]};
+export default function Empirical3dCanvas({network}:{network:SectionScene}){
+  const canvas=useRef<HTMLCanvasElement>(null);
+  const viewer=useRef<ReturnType<typeof sectionViewer>>();
+  const [error,setError]=useState(false);
+  useEffect(()=>{
+    try{viewer.current=sectionViewer(canvas.current!);}
+    catch{setError(true);}
+    return ()=>{viewer.current?.dispose();viewer.current=undefined;};
+  },[]);
+  useEffect(()=>viewer.current?.draw(network),[network]);
+  return <div className="relative h-full w-full overflow-hidden rounded border border-slate-800">
+    <canvas aria-label="Parametric 3D geometry" ref={canvas} className="block h-full w-full"/>
+    {error&&<div className="absolute left-3 top-16 text-amber-300">WebGL unavailable. Use the 2D drawing.</div>}
+    <div className="absolute bottom-3 left-3 flex gap-1">
+      {Object.entries(views).map(([name,v])=><button key={name} className="rounded border border-slate-700 bg-slate-900 px-2 py-1 text-xs"
+        onClick={()=>viewer.current?.view(v)}>{name}</button>)}
     </div>
-  );
+  </div>;
 }

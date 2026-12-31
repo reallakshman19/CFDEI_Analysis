@@ -215,3 +215,72 @@ describe("Parametric 2D-to-3D EI Templates & Persistent Model Bridge", () => {
     }
   });
 });
+
+describe("Template integrity and signed controls",()=>{
+  const original=SAMPLE_LINKED_MODEL;
+  const control={...INITIAL_EMPIRICAL_INPUTS.fit,span_m:8,route_z_m:2,elev_y_m:0};
+  it("preserves a negative local X direction without changing service, IDs or restraints",()=>{
+    const net=structuredClone(original);
+    net.nodes[1].positionM[0]=-6;
+    const before=structuredClone(net);
+    const draft=syncPreviewIntoPipingNetwork(net,"fit",control,"s1");
+    expect(draft.nodes[1].positionM[0]).toBeCloseTo(-Math.sqrt(60));
+    expect(draft.segments[0].fluidDensityKgM3).toBe(before.segments[0].fluidDensityKgM3);
+    expect(draft.segments[0].operatingPressurePa).toBe(before.segments[0].operatingPressurePa);
+    expect(draft.nodes.map(n=>[n.id,n.supports])).toEqual(before.nodes.map(n=>[n.id,n.supports]));
+    expect(net).toEqual(before);
+  });
+  it("does not disconnect a branch or fabricate a missing segment",()=>{
+    const net=structuredClone(original);
+    net.segments.push({...net.segments[0],id:"branch",startNodeId:"n2",endNodeId:"n3"});
+    expect(syncPreviewIntoPipingNetwork(net,"fit",control,"s1")).toBe(net);
+    expect(syncPreviewIntoPipingNetwork(net,"fit",control,"absent")).toBe(net);
+    expect(syncPreviewIntoPipingNetwork(original,"fit",{...control,route_z_m:9})).toBe(original);
+    const empty={...original,segments:[]};
+    expect(syncPreviewIntoPipingNetwork(empty,"fit",control)).toBe(empty);
+  });
+  it("retains attachment and host identities",()=>{
+    const draft=syncPreviewIntoPipingNetwork(original,"thermowell_ptc193",{...INITIAL_EMPIRICAL_INPUTS.thermowell_ptc193,insertion_m:0.29});
+    expect(draft.nodes[3].thermowell?.lengthMm).toBeCloseTo(290);
+    expect(draft.nodes[3].thermowell?.hostSegmentId).toBe("s1");
+    expect(draft.nodes[2].deadLeg).toEqual(original.nodes[2].deadLeg);
+    expect(draft.segments).toEqual(original.segments);
+  });
+  it("keeps signed loading and unassessed mechanisms out of FIT",()=>{
+    const input=INITIAL_MECHANISM_INPUTS.mechanical;
+    const calc=(load_n:number)=>evaluateWorkspaceMethod("mechanical",{...input,load_n});
+    const a=calc(-5000),b=calc(5000);
+    expect(a.methodId).toBe("mechanical");
+    expect(a.lof).toBeNull();
+    expect(a.values.bending_stress_mpa).toBeLessThan(0);
+    expect(b.values.bending_stress_mpa).toBeGreaterThan(0);
+    const slug=evaluateWorkspaceMethod("multiphase_slug",{...INITIAL_MECHANISM_INPUTS.multiphase_slug,holdup:1.1});
+    expect(slug.values.elbow_slug_force_n).toBeUndefined();
+  });
+  it("respects bore, station, take-out, tangent plane and full hydraulic reach",()=>{
+    const p=buildEmpirical3dPreview("fip_t26",{span_m:6,length_m:0.32,station_frac:0.35,diameter_m:0.043,main_id_m:0.21});
+    expect(p.network.segments[2].a[0]).toBeCloseTo(2.1);
+    expect(p.network.segments[2].b[2]).toBeCloseTo(0.32);
+    expect(p.network.segments[2].od).toBe(0.043);
+    const t=buildEmpirical3dPreview("transient",{reach_m:100,pipe_id_m:0.25});
+    expect(t.network.segments[0].b[0]).toBe(100);
+    const e=buildEmpirical3dPreview("b313_elbow",{bend_plane:"XY",bend_angle_deg:90,bend_radius_m:0.32});
+    expect(e.network.segments[0].b[1]).toBeCloseTo(0.32);
+  });
+  it("retains reported dimensions, preserves user units and never guesses the missing diameter",()=>{
+    const engine=new EmpiricalEngine();
+    const input=INITIAL_EMPIRICAL_INPUTS.fit;
+    const us=engine.convertFitUnits(input,"US");
+    expect(us.span_m).toBeCloseTo(6.4/0.3048);
+    expect(engine.convertFitUnits(us,"SI").id_m).toBeCloseTo(0.1541);
+    expect(normalizeCoupledGeometry("fit",{},"span_m",3)).toEqual({span_m:3});
+  });
+  it("keeps signed evidence separate from fatigue amplitude",async()=>{
+    const {parseShearEvidence}=await import("../src/ui/empirical/ShearEvidence");
+    const header="case,key,shell,x6\n";
+    const rows=parseShearEvidence(header+"A,outer,-2,3\nB,inner,0,-1");
+    expect(rows.map(r=>r.opposite)).toEqual([true,false]);
+    expect(rows[0].shell).toBe(-2);
+    expect(()=>parseShearEvidence(header+"A,outer,,1")).toThrow();
+  });
+});

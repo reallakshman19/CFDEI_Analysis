@@ -1,3 +1,5 @@
+import { computeInputDigest } from "./empiricalModelBridge";
+import { ShearEvidence } from "./ShearEvidence";
 import type {
   EmpiricalCalculatorPort,
   EmpiricalFieldMap,
@@ -19,6 +21,7 @@ export interface EmpiricalSubtabViewsProps {
   linked: boolean;
   linkedModelName?: string | null;
   engine?: EmpiricalCalculatorPort;
+  onEvidence:(csv:string)=>void;
   onRunCalculation: () => void;
   onLoadReferenceInputs: (inputs: EmpiricalFieldMap, label: string) => void;
   onOpenDetailedTool?: (modal: string, focus?: string) => void;
@@ -40,7 +43,7 @@ export function EmpiricalSubtabViews(p: EmpiricalSubtabViewsProps) {
         <div>
           <div className="flex items-center gap-2 font-semibold">
             <span className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${p.staleState.stale ? "bg-amber-600 text-slate-950" : "bg-emerald-600 text-slate-950"}`}>
-              {p.staleState.stale ? "STALE / PENDING RUN" : "SIGNED RESULT"}
+              {p.staleState.stale ? "STALE / PENDING RUN" : res?.domainStatus==="in_domain" ? "CALCULATED" : "REVIEW REQUIRED"}
             </span>
             <span>{meta.label}</span>
           </div>
@@ -62,6 +65,7 @@ export function EmpiricalSubtabViews(p: EmpiricalSubtabViewsProps) {
         </div>
       </div>
 
+      {p.tab==="bs7608_fatigue"&&<ShearEvidence csv={String(p.inputs.signed_evidence_csv??"")} onChange={p.onEvidence}/>}
       <div className="grid grid-cols-1 gap-3 lg:grid-cols-12">
         <div className="rounded border border-slate-800 bg-slate-900/60 p-3 space-y-2 lg:col-span-7">
           <div className="flex items-center justify-between">
@@ -115,7 +119,7 @@ export function EmpiricalSubtabViews(p: EmpiricalSubtabViewsProps) {
                 <tr><th className="px-2 py-1">Field</th><th className="px-2 py-1">Value</th><th className="px-2 py-1">Source</th></tr>
               </thead>
               <tbody>
-                {Object.entries(p.inputs).map(([k, v]) => (
+                {Object.entries(p.inputs).filter(([k])=>k!=="signed_evidence_csv").map(([k, v]) => (
                   <tr key={k} className="border-t border-slate-800/70">
                     <td className="px-2 py-1 font-mono text-slate-300">{k}</td>
                     <td className="px-2 py-1 font-mono text-slate-100">{v === undefined || v === "" ? "—" : String(v)}</td>
@@ -134,7 +138,7 @@ export function EmpiricalSubtabViews(p: EmpiricalSubtabViewsProps) {
             Screening vs Detailed Analysis ({meta.screeningTier})
           </span>
           <span className="text-[10px] text-amber-300">
-            Screening results are first-pass checks only; escalate HIGH / EXCEEDS / REVIEW_REQUIRED items to Detailed Solvers.
+            Detailed tools open separately. Check their project inputs before solving.
           </span>
         </div>
         <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
@@ -147,7 +151,7 @@ export function EmpiricalSubtabViews(p: EmpiricalSubtabViewsProps) {
               {p.onOpenDetailedTool && (
                 <button
                   type="button"
-                  onClick={() => p.onOpenDetailedTool?.(tool.modal, tool.focus)}
+                  data-testid={"detail-"+(tool.focus??tool.modal)} onClick={() => p.onOpenDetailedTool?.(tool.modal, tool.focus)}
                   className="shrink-0 rounded bg-indigo-700 px-2.5 py-1 text-[11px] font-medium text-white hover:bg-indigo-600"
                 >
                   Open Detailed
@@ -169,7 +173,7 @@ export function EmpiricalSubtabViews(p: EmpiricalSubtabViewsProps) {
                 <tr>
                   <th className="px-2 py-1">Case ID</th>
                   <th className="px-2 py-1">Source / Locator</th>
-                  <th className="px-2 py-1">Expected / Published</th>
+                  <th className="px-2 py-1">Stored · published · current</th>
                   <th className="px-2 py-1">Action</th>
                 </tr>
               </thead>
@@ -179,7 +183,13 @@ export function EmpiricalSubtabViews(p: EmpiricalSubtabViewsProps) {
                     <td className="px-2 py-1 font-mono text-sky-300">{b.id}</td>
                     <td className="px-2 py-1 text-slate-300">{b.label} <span className="text-slate-500">({b.locator ?? b.source})</span></td>
                     <td className="px-2 py-1 font-mono text-emerald-300">
-                      {Object.entries(b.expected).map(([k, v]) => `${k}: ${v ?? "null"}`).join(", ")}
+                      {Object.entries(b.expected).map(([k,v])=>{
+                        const matches=computeInputDigest(p.tab,p.inputs)===computeInputDigest(p.tab,b.inputs);
+                        const value=matches&&!p.staleState.stale&&res?res.values[k]:undefined;
+                        const diff=typeof v==="number"&&v!==0&&typeof value==="number"?100*(value-v)/Math.abs(v):null;
+                        return <div key={k}>{k} · {v??"held"} · {b.published?.[k]??"—"} · {value===undefined?"—":value??"held"}
+                          {diff!==null?` (${diff.toPrecision(3)}%)`:""}</div>;
+                      })}
                     </td>
                     <td className="px-2 py-1">
                       <button

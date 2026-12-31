@@ -223,23 +223,25 @@ function makeImportedRecord(
 export function parseImportedEmpiricalPayload(rawJson: string, fallbackName = "Imported"): ImportedEmpiricalBundle {
   const raw = JSON.parse(rawJson) as Record<string, unknown>;
 
+  if (!raw || typeof raw !== "object") throw Error("Select an empirical project or template.");
   if (raw.schemaVersion === TEMPLATE_SCHEMA && typeof raw.method === "string") {
+    if (!Object.hasOwn(WORKSPACE_CATALOG,raw.method) || !raw.parameters || typeof raw.parameters !== "object") throw Error("Invalid template method or parameters.");
     const tpl = raw as unknown as EmpiricalTemplateRecord;
     const copy = cloneTemplateForEdit(tpl, tpl.name || fallbackName);
     return { kind: "templates", templates: [copy], activeMethod: copy.method, summary: `Imported template "${copy.name}"` };
   }
 
-  if (Array.isArray(raw.templates)) {
+  if (Array.isArray(raw.templates) && !raw.inputsByMethod) {
     const templates = (raw.templates as EmpiricalTemplateRecord[])
-      .filter((t) => t && typeof t.method === "string" && t.method in WORKSPACE_CATALOG)
+      .filter((t) => t && typeof t.method === "string" && Object.hasOwn(WORKSPACE_CATALOG,t.method))
       .map((t) => cloneTemplateForEdit({ ...t, parameters: t.parameters ?? {}, provenance: t.provenance ?? {}, overrides: t.overrides ?? {} }, t.name));
     return { kind: "templates", templates, activeMethod: templates[0]?.method, summary: `Imported ${templates.length} template(s)` };
   }
 
   if (raw.schema === "cfdei-empirical-benchmark-pack/1" && Array.isArray(raw.cases)) {
     const packCases = raw.cases as Array<{ id: string; label?: string; methodId: Exclude<EmpiricalMethodId, "benchmarks">; source?: string; inputs: EmpiricalFieldMap }>;
-    const valid = packCases.filter((c) => c && c.methodId in WORKSPACE_CATALOG && c.inputs);
-    const templates = valid.slice(0, 40).map((c) => makeImportedRecord(c.methodId, `${c.id}: ${c.label ?? c.methodId}`, c.inputs, c.source ?? "Benchmark Pack"));
+    const valid = packCases.filter((c) => c && Object.hasOwn(WORKSPACE_CATALOG,c.methodId) && c.inputs);
+    const templates = valid.map((c) => makeImportedRecord(c.methodId, `${c.id}: ${c.label ?? c.methodId}`, c.inputs, c.source ?? "Benchmark Pack"));
     return {
       kind: "benchmark_pack",
       templates,
@@ -259,7 +261,7 @@ export function parseImportedEmpiricalPayload(rawJson: string, fallbackName = "I
     const active = empCandidate.activeMethod && empCandidate.activeMethod !== "benchmarks" ? empCandidate.activeMethod : methods[0] ?? "fit";
     const templates: EmpiricalTemplateRecord[] = [];
     for (const m of methods) {
-      if (!(m in WORKSPACE_CATALOG)) continue;
+      if (!Object.hasOwn(WORKSPACE_CATALOG,m)) continue;
       const inp = empCandidate.inputsByMethod[m];
       if (!inp || typeof inp !== "object") continue;
       const prevRes = empCandidate.resultsByMethod?.[m];
@@ -277,8 +279,26 @@ export function parseImportedEmpiricalPayload(rawJson: string, fallbackName = "I
         : null;
       templates.push(makeImportedRecord(m, `${fallbackName} · ${WORKSPACE_CATALOG[m].shortLabel}`, inp, `v1 State (${fallbackName})`, snap));
     }
-    const existingTemplates = Array.isArray(empCandidate.templates) ? empCandidate.templates.map((t) => cloneTemplateForEdit(t, t.name)) : [];
-    const merged = [...existingTemplates, ...templates];
+    for (const m of ["mechanical","multiphase_slug"] as const) {
+      const inp=empCandidate.mechanismInputs?.[m];
+      if(inp)templates.push(makeImportedRecord(m,fallbackName,inp,"Imported mechanism",empCandidate.snapshotsByTab?.[m]?.[0]));
+    }
+    for(const rec of templates){
+      const k=rec.method;
+      const history=empCandidate.snapshotsByTab?.[k];
+      if(history?.length){
+        rec.history=history.map(s=>({...s,stale:true}));
+        rec.latestSnapshot=rec.history[0];
+      }
+      rec.provenance=empCandidate.fieldSources?.[k]??rec.provenance;
+      rec.overrides=empCandidate.fieldOverrides?.[k]??{};
+      rec.linkedToModel=!!empCandidate.linkModeByTab?.[k];
+      rec.linkedModelId=empCandidate.linkIds?.[k]||null;
+      rec.linkedModelRevision=empCandidate.linkedModelRevisionByTab?.[k]??null;
+      rec.nodeOrSegmentRef=empCandidate.segmentIds?.[k]||null;
+    }
+    const existingTemplates = (empCandidate.templates??[]).filter(t=>Object.hasOwn(WORKSPACE_CATALOG,t.method)).map(t=>cloneTemplateForEdit(t,t.name));
+    const merged = [...templates, ...existingTemplates];
     return {
       kind: "persisted_v1",
       templates: merged,
