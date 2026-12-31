@@ -78,11 +78,20 @@ export function CfdLbmModal({ open, caseName, seedFoamSpec, initialDomainMode, c
   const foamBundle=foamBuild.bundle;
 
   useEffect(() => {
-    if (open && seedFoamSpec && !initialDomainMode) {
+    if (!open) return;
+    if (initialDomainMode) {
+      setFoamSpec((prev) => ({
+        ...prev,
+        caseName: initialDomainMode === "cavitation_venturi" ? "venturi_control" : "slug_control",
+        domainMode: initialDomainMode,
+        ...(initialDomainMode === "cavitation_venturi" ? VENTURI_SPEC : WASP_SLUG_SETTINGS),
+      }));
+      setTab("openfoam");
+    } else if (seedFoamSpec) {
       setFoamSpec(seedFoamSpec);
       setTab("openfoam");
     }
-  }, [open, seedFoamSpec,initialDomainMode]);
+  }, [open, seedFoamSpec, initialDomainMode]);
 
   // Reset LBM grid when modal opens or geometry/physics changes
   useEffect(() => {

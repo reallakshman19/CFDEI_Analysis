@@ -94,11 +94,70 @@ export interface EmpiricalBenchmarkReport {
   rows: EmpiricalBenchmarkRow[];
 }
 
+export type EmpiricalCoreMethodId = Exclude<EmpiricalMethodId, "benchmarks">;
+export type EmpiricalWorkspaceTabId = EmpiricalMethodId | "mechanical" | "multiphase_slug";
+export type EmpiricalEditorFamily = "route_branch" | "appendage_section" | "joint_detail";
+export type EmpiricalFieldSource = "model" | "database" | "preset" | "override" | "user" | "missing";
+
+export interface EmpiricalFieldProvenance {
+  source: EmpiricalFieldSource;
+  detail?: string;
+  unit?: string;
+  refId?: string;
+}
+
+export interface EmpiricalSignedSnapshot {
+  revision: number;
+  inputDigest: string;
+  evaluatedAtIso: string;
+  linkedModelId: string | null;
+  linkedModelRevision: number | null;
+  stale?: boolean;
+  result: EmpiricalResult;
+}
+
+export interface EmpiricalTemplateRecord {
+  schemaVersion: "cfdei-template/1";
+  id: string;
+  name: string;
+  immutable: boolean;
+  blank?: boolean;
+  family: EmpiricalEditorFamily;
+  method: Exclude<EmpiricalWorkspaceTabId, "benchmarks">;
+  source: string;
+  edition?: string;
+  notes?: string;
+  createdIso: string;
+  updatedIso: string;
+  linkedToModel: boolean;
+  linkedModelId?: string | null;
+  linkedModelName?: string | null;
+  linkedModelRevision?: number | null;
+  nodeOrSegmentRef?: string | null;
+  parameters: EmpiricalFieldMap;
+  parameterUnits?: Record<string, string>;
+  provenance: Record<string, EmpiricalFieldProvenance>;
+  overrides: Record<string, boolean>;
+  geometrySeed?: Record<string, number | string | boolean>;
+  calculationRevision: number;
+  inputDigest: string;
+  latestSnapshot?: EmpiricalSignedSnapshot | null;
+  history?: EmpiricalSignedSnapshot[];
+}
+
 export interface PersistedEmpiricalState {
   version: 1;
   activeMethod: EmpiricalMethodId;
+  activeWorkspaceTab?: EmpiricalWorkspaceTabId;
   inputsByMethod: Record<Exclude<EmpiricalMethodId, "benchmarks">, EmpiricalFieldMap>;
+  mechanismInputs?: Partial<Record<"mechanical" | "multiphase_slug", EmpiricalFieldMap>>;
   resultsByMethod?: Partial<Record<Exclude<EmpiricalMethodId, "benchmarks">, EmpiricalResult>>;
+  mechanismResults?: Partial<Record<"mechanical" | "multiphase_slug", EmpiricalResult>>;
+  templates?: EmpiricalTemplateRecord[];
+  activeTemplateByTab?: Partial<Record<Exclude<EmpiricalWorkspaceTabId, "benchmarks">, string>>;
+  linkModeByTab?: Partial<Record<Exclude<EmpiricalWorkspaceTabId, "benchmarks">, boolean>>;
+  linkedModelRevisionByTab?: Partial<Record<Exclude<EmpiricalWorkspaceTabId, "benchmarks">, number | null>>;
+  snapshotsByTab?: Partial<Record<Exclude<EmpiricalWorkspaceTabId, "benchmarks">, EmpiricalSignedSnapshot[]>>;
   lastBatchReport?: EmpiricalBenchmarkReport;
   updatedIso: string;
 }

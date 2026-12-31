@@ -21,7 +21,6 @@ import type { FeaDisplayControls } from "./ui/FeaLegendHud";
 import { connectExistingNodes, createBlankAivFivNetwork, extrudePipeRun } from "./ui/piping/aivFivNetworkOps";
 import { applyCanvasNodeMove, applyCanvasPipingDraw, applyCanvasQuickAction,canvasSourceProtected } from "./ui/piping/pipingCanvasActions";
 import type { SimulationActions } from "./ui/SimulateInspector";
-import type {EiPrototypeTool} from "./ui/piping/eiPrototypeControlCatalog";
 import type { StudioModalFlags } from "./ui/StudioEngineeringModals";
 import { buildMeshPreviewOverlay, buildModalOverlay, buildStaticViewportStyle, extractActiveScalarArray } from "./ui/studioHelpers";
 import type { StudioWorkspaceMode } from "./ui/StudioRibbon";
@@ -91,7 +90,7 @@ export function App({
   const [rightWidthPx, setRightWidthPx] = useState(296);
   const [diagnosticsOpen, setDiagnosticsOpen] = useState(false);
   const [modals, setModals] = useState<StudioModalFlags>(INITIAL_MODALS);
-  const [eiFocus,setEiFocus]=useState<EiPrototypeTool|null>(null);
+  const [eiFocus,setEiFocus]=useState<string|null>(null);
   const [empiricalSeed, setEmpiricalSeed] = useState<EmpiricalHandoffSeed | null>(null);
   const [cfdSeed, setCfdSeed] = useState<OpenFoamCaseSpec | null>(null);
   const [eitProject, setEitProject] = useState<EitProjectData | null>(null);
@@ -129,7 +128,7 @@ export function App({
   const pipingReport = useMemo(() => (pipingEngine ? pipingEngine.evaluateNetwork(pipingNet) : null), [pipingEngine, pipingNet]);
   const aivPaths = useMemo(() => (pipingEngine?.traceAivPaths ? pipingEngine.traceAivPaths(pipingNet) : []), [pipingEngine, pipingNet]);
   const schedules = useMemo(() => (pipingEngine?.listPipeSchedules ? pipingEngine.listPipeSchedules() : []), [pipingEngine]);
-  const setModal = (key: keyof StudioModalFlags, open: boolean, focus?:EiPrototypeTool) => { if(open)setEiFocus(focus??null); if (open && key !== "licences" && key !== "sketch") void onEnsureEngineeringPorts?.(); setModals((m) => ({ ...m, [key]: open })); };
+  const setModal = (key: keyof StudioModalFlags, open: boolean, focus?: string) => { if(open)setEiFocus(focus??null); if (open && key !== "licences" && key !== "sketch") void onEnsureEngineeringPorts?.(); setModals((m) => ({ ...m, [key]: open })); };
   const crossOriginIsolated = typeof globalThis.crossOriginIsolated === "boolean" && globalThis.crossOriginIsolated;
   const persistence = useMemo(() => new PersistenceClient({ getBaseDocument: () => useSceneStore.getState().document }), []);
   useEffect(() => {
@@ -293,14 +292,10 @@ export function App({
       /></Suspense>}
       {workspace === "empirical" ? (
         <Suspense fallback={<div className="flex flex-1 items-center justify-center bg-slate-950 text-xs text-slate-400">Loading EI Empirical Workbench...</div>}>
-          <EmpiricalWorkspace
-            engine={empiricalEngine} savedState={doc.metadata?.empiricalState} handoffSeed={empiricalSeed}
-            onPersistState={persistEmpirical}
-            onSendNetworkToPiping={(net, label) => {
-              setPipingNet(net, label); setPipingSel(null); setWorkspace("piping");
-              setTimeout(() => viewportRef.current?.fitToScene(), 60); setStatus(label);
-            }}
-          />
+          <EmpiricalWorkspace engine={empiricalEngine} savedState={doc.metadata?.empiricalState} handoffSeed={empiricalSeed} onPersistState={persistEmpirical}
+            linkedNetwork={pipingNet} linkedRevision={doc.engineering?.pipingRevision} asmeMaterialId={doc.engineering?.asmeMaterialId} designTempC={doc.engineering?.designTempC} unitSystem={doc.engineering?.unitSystem}
+            onSyncEditsToPiping={(net, lbl) => { setPipingNet(net, lbl); setStatus(lbl); }} onOpenDetailedTool={(m, f) => setModal(m as keyof StudioModalFlags, true, f)}
+            onSendNetworkToPiping={(net, label) => { setPipingNet(net, label); setPipingSel(null); setWorkspace("piping"); setTimeout(() => viewportRef.current?.fitToScene(), 60); setStatus(label); }} />
         </Suspense>
       ) : (
         <div className={workbench?"relative flex min-h-0 flex-1 pt-[54px]":"flex min-h-0 flex-1"}>
@@ -318,7 +313,7 @@ export function App({
                   onDeleteNode={(id) => setSelectedNodeIds((ids) => ids.filter((x) => x !== id))}
                   onStudyChange={setStudy}
                   onSelectModeIndex={(idx) => { setActiveModeIndex(idx); if (activeMesh && activeModal) showModalMode(activeMesh, activeModal, idx); }}
-                  onSetPipingSel={setPipingSel} onSetPipingNet={setPipingNet} onNewBlankPiping={newBlankPiping} onOpenEiTool={tool=>{if(tool!=="review")setModal(tool==="branchedAcoustic"?"acousticNet":tool==="shellPsd"?"shellPsd":tool==="venturiFvm"||tool==="slugFvm"?"cfd":tool==="sbc"||tool==="thermowell"||tool==="fatigue"?"sbc":"fluid",true,tool);}}
+                  onSetPipingSel={setPipingSel} onSetPipingNet={setPipingNet} onNewBlankPiping={newBlankPiping} onOpenEiTool={tool=>{if(tool==="review")setModal("standardsDossier",true);else setModal(tool==="branchedAcoustic"?"acousticNet":tool==="shellPsd"?"shellPsd":tool==="venturiFvm"||tool==="slugFvm"?"cfd":tool==="sbc"||tool==="thermowell"||tool==="fatigue"?"sbc":"fluid",true,tool);}}
                   onTriggerPcfImport={() => pcfInputRef.current?.click()} onTriggerEitImport={() => eitInputRef.current?.click()} onTriggerUxmlImport={() => uxmlInputRef.current?.click()} onTriggerJsonNetImport={() => jsonNetInputRef.current?.click()}
                   onPushPipingToStress={(review) => { const receipt = handoffEiNetworkToPipeStress(doc, pipingNet, review); setStatus(receipt.message); if (receipt.ok) setModal("pipeStress", true); }} onPushPriorPipingToStress={(p,s)=>{const receipt=handoffPriorColdMechanicalReference(doc,p,s);setStatus(receipt.message);if(receipt.ok)setModal("pipeStress",true);}}
                   onFitViewport={() => setTimeout(() => viewportRef.current?.fitToScene(), 50)}

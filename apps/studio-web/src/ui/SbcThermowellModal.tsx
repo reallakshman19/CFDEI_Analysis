@@ -8,7 +8,7 @@ import type {
   SbcHarmonicInput,
   ThermowellSpec,
 } from "@g3d/core-contracts";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { buildParametricSbcDocument, buildParametricThermowellDocument } from "./sbcPresets";
 
 export interface SbcThermowellModalProps {
@@ -74,6 +74,7 @@ function FrfSvgPlot({
 
 export function SbcThermowellModal({ open, initialTab="sbc", dynamicsEngine, onClose, onBuild3dModel }: SbcThermowellModalProps) {
   const [tab, setTab] = useState<"sbc" | "thermowell" | "fatigue">(initialTab);
+  useEffect(() => { if (open && initialTab) setTab(initialTab); }, [open, initialTab]);
 
   const [sbcIn, setSbcIn] = useState<SbcHarmonicInput>({
     branchOdMm: 60.3,

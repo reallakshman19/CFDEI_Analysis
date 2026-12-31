@@ -11,7 +11,7 @@ import type {
   OutletAcousticBcKind,
   PipeSpanModalSpec,
 } from "@g3d/core-contracts";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { AcousticPulsationChart, WaterHammerChart } from "./FluidDynamicsCharts";
 
 export interface FluidDynamicsModalProps {
@@ -23,6 +23,7 @@ export interface FluidDynamicsModalProps {
 
 export function FluidDynamicsModal({ open, initialTab="tmm", fluidEngine, onClose }: FluidDynamicsModalProps) {
   const [tab, setTab] = useState<"tmm" | "moc" | "beam" | "plug" | "forceSpectrum" | "pressureField" | "surfaceTraction" | "weldGauge">(initialTab);
+  useEffect(() => { if (open && initialTab) setTab(initialTab); }, [open, initialTab]);
 
   // Tab 1: 1D Acoustic Pulsation TMM (API 618 / BPF / Dead-Leg)
   const [tmmLenM, setTmmLenM] = useState(12.0);
