@@ -1,0 +1,1 @@
+# Prebuilt Rust/WASM kernel artifacts are tracked intentionally so JS builds and tests run without local Rust nightly + wasm-pack.

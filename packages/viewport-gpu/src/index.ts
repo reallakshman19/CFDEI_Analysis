@@ -1,0 +1,57 @@
+export { ViewportEngine } from "./viewportEngine";
+export { CadCameraRig, getStandardViewVectors } from "./cameraRig";
+export { CadStudioEnvironment } from "./cadEnvironment";
+export { CadMeshLayer, extractTransformFromObject } from "./cadMeshLayer";
+export { CadGizmoController } from "./gizmoController";
+export { BcGlyphLayer } from "./bcGlyphLayer";
+export { FeaRenderLayer } from "./feaRenderLayer";
+export { extractFeaHotspots, projectFeaHotspots } from "./feaHotspots";
+export type { FeaHotspotAnchor, FeaHotspotPair } from "./feaHotspots";
+export { prepareMeshForGpu } from "./meshPrep";
+export { generateBenchmarkMeshOffThread } from "./benchmarkClient";
+export type { BenchmarkBuildResult } from "./benchmarkMeshWorker";
+export { buildFeaSkinBuffers, FEA_POST_WGSL } from "./feaPostProcess";
+export type { FeaPostProcessBuffers, FeaScalarFieldKind } from "./feaPostProcess";
+export {
+  computeRayTriangleBarycentric,
+  evaluateFeaProbeAtTriangle,
+  mat4Invert,
+  packTriIdRgba,
+  unpackTriIdRgba,
+  unprojectCursorRay,
+} from "./feaProbe";
+export type { FeaProbeHit } from "./feaProbe";
+export {
+  computeDeformedPinPosition,
+  createPinnedProbeFromHit,
+  exportPinnedProbesCsv,
+  projectPinnedProbes,
+  projectWorldToCss,
+} from "./feaPinnedProbes";
+export type { PinnedFeaProbe, ProjectedPinnedProbe } from "./feaPinnedProbes";
+export type {
+  BcGlyphSceneSpec,
+  FeaAnimationMode,
+  GizmoMode,
+  GizmoSpace,
+  PickFilterMode,
+  ProjectedHotspot,
+  StandardViewPreset,
+  ViewportBackendKind,
+  ViewportCallbacks,
+  ViewportClipPlane,
+  ViewportFeaStyle,
+  ViewportFrameStats,
+  ViewportMaterialVisual,
+  ViewportMeshOptions,
+  ViewportPickHit,
+  ViewportSelectionHighlight,
+} from "./types";
+
+export { parseStlBytes } from "./stlParser";
+export type { ParsedStlResult } from "./stlParser";
+export { PipingOverlayLayer } from "./pipingOverlayLayer";
+export type { PipingPickHit } from "./pipingOverlayLayer";
+export { ShellSubmodelLayer } from "./shellSubmodelLayer";
+export type { ShellSubmodelRenderData } from "./shellSubmodelLayer";
+export { extractActiveCadMeshFromGroup, MultiPhysicsOverlayLayer } from "./multiPhysicsOverlayLayer";

@@ -1,0 +1,31 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "jsx": "react-jsx",
+    "strict": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "noFallthroughCasesInSwitch": true,
+    "isolatedModules": true,
+    "resolveJsonModule": true,
+    "esModuleInterop": true,
+    "skipLibCheck": true,
+    "noEmit": true,
+    "baseUrl": ".",
+    "paths": {
+      "@g3d/core-contracts": ["./packages/core-contracts/src/index.ts"],
+      "@g3d/viewport-gpu": ["./packages/viewport-gpu/src/index.ts"],
+      "@g3d/kernel-occt": ["./packages/kernel-occt/src/index.ts"],
+      "@g3d/mesher-gmsh": ["./packages/mesher-gmsh/src/index.ts"],
+      "@g3d/solver-fea": ["./packages/solver-fea/src/index.ts"],
+      "@g3d/exporter-fea": ["./packages/exporter-fea/src/index.ts"],
+      "@g3d/ei-aviff": ["./packages/ei-aviff/src/index.ts"],
+      "@g3d/ei-empirical": ["./packages/ei-empirical/src/index.ts"],
+      "@g3d/exporter-cfd": ["./packages/exporter-cfd/src/index.ts"],
+      "@g3d/solver-cfd-lbm": ["./packages/solver-cfd-lbm/src/index.ts"]
+    }
+  }
+}

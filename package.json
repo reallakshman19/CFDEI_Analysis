@@ -1,0 +1,43 @@
+{
+  "name": "3d-modeller-monorepo",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "packages/core-contracts",
+    "packages/viewport-gpu",
+    "packages/kernel-occt",
+    "packages/mesher-gmsh",
+    "packages/solver-fea",
+    "packages/exporter-fea",
+    "packages/ei-aviff",
+    "packages/ei-empirical",
+    "packages/exporter-cfd",
+    "packages/solver-cfd-lbm",
+    "apps/studio-web"
+  ],
+  "scripts": {
+    "dev": "npm --workspace=@g3d/studio-web run dev",
+    "build": "npm --workspace=@g3d/studio-web run build",
+    "preview": "npm --workspace=@g3d/studio-web run preview",
+    "typecheck:src": "tsc -p tsconfig.json --noEmit",
+    "typecheck:test": "tsc -p tsconfig.test.json --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "check:dist": "node scripts/check_dist_gates.mjs"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.2",
+    "@types/react": "^18.3.12",
+    "@types/react-dom": "^18.3.1",
+    "@vitejs/plugin-react": "^4.3.4",
+    "@webgpu/types": "^0.1.50",
+    "autoprefixer": "^10.4.20",
+    "fake-indexeddb": "^6.0.0",
+    "postcss": "^8.4.49",
+    "tailwindcss": "^3.4.17",
+    "typescript": "^5.7.2",
+    "vite": "^6.0.6",
+    "vitest": "^2.1.8"
+  }
+}

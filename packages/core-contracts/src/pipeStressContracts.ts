@@ -1,0 +1,131 @@
+import type { Vec3 } from "./math3d";
+
+export type PipeFittingKind =
+  | "straight"
+  | "welding_elbow"
+  | "unreinforced_tee"
+  | "reinforced_tee"
+  | "forged_tee"
+  | "weldolet";
+
+export interface PipeStressElementSpec {
+  id: string;
+  startNode: number;
+  endNode: number;
+  outerDiameterMm: number;
+  wallThicknessMm: number;
+  corrosionAllowanceMm?: number;
+  fittingKind: PipeFittingKind;
+  bendRadiusM?: number;
+  padThicknessMm?: number;
+  branchOdMm?: number;
+  branchWallMm?: number;
+  pressurePa: number;
+  deltaTempC: number;
+  fluidDensityKgM3: number;
+  insulationMassKgM?: number;
+}
+
+export type NonlinearPipeSupportSpec =
+  | { kind: "anchor"; nodeIndex: number }
+  | { kind: "rest_y"; nodeIndex: number; gapM: number; frictionMu: number; stiffnessNm?: number }
+  | { kind: "guide_gap"; nodeIndex: number; direction: Vec3; gapM: number; stiffnessNm?: number }
+  | { kind: "limit_stop"; nodeIndex: number; direction: Vec3; posGapM: number; negGapM?: number; stiffnessNm?: number }
+  | { kind: "spring_hanger"; nodeIndex: number; coldLoadN: number; springRateNm: number };
+
+export interface OccasionalNodalForceSpec {
+  nodeIndex: number;
+  forceN: Vec3;
+}
+
+export interface NonlinearPipeStressSpec {
+  name?: string;
+  nodesM: Vec3[];
+  elements: PipeStressElementSpec[];
+  supports: NonlinearPipeSupportSpec[];
+  occasionalForces?: OccasionalNodalForceSpec[];
+  youngsModulusPa: number;
+  poissonsRatio: number;
+  metalDensityKgM3: number;
+  thermalAlphaPerK: number;
+  allowableScPa: number;
+  allowableShPa: number;
+  cyclicFactorF?: number;
+  useLiberalAllowable?: boolean;
+  numModes?: number;
+  seismicAccelG?: Vec3;
+  extraThermalScaleCases?: number[];
+}
+
+export interface B313FittingFactors {
+  characteristicH: number;
+  flexibilityK: number;
+  b31jKIb?: number;
+  b31jKOb?: number;
+  b31jKTb?: number;
+  sifInPlaneIi: number;
+  sifOutPlaneIo: number;
+}
+
+export interface PipeSupportReactionResult {
+  supportIndex: number;
+  nodeIndex: number;
+  kind: string;
+  susStatus: string;
+  opeStatus: string;
+  susReactionN: Vec3;
+  opeReactionN: Vec3;
+  opeMomentNm: Vec3;
+  opeFrictionN: number;
+  opeDispMm: Vec3;
+}
+
+export interface PipeElementStressResult {
+  elementId: string;
+  fittingKind: PipeFittingKind;
+  flexibilityK: number;
+  sifIi: number;
+  sifIo: number;
+  susStressMpa: number;
+  susAllowableMpa: number;
+  susRatio: number;
+  expStressMpa: number;
+  expAllowableMpa: number;
+  expRatio: number;
+  occStressMpa: number;
+  occAllowableMpa: number;
+  occRatio: number;
+}
+
+export interface NonlinearPipeStressResult {
+  dofCount: number;
+  susConverged: boolean;
+  opeConverged: boolean;
+  occConverged: boolean;
+  maxSusRatio: number;
+  maxExpRatio: number;
+  maxOccRatio: number;
+  passesB313: boolean;
+  liftedSupportCountOpe: number;
+  maxOpeDispMm: number;
+  coldModesHz: number[];
+  hotOperatingModesHz: number[];
+  supportReactions: PipeSupportReactionResult[];
+  elementStresses: PipeElementStressResult[];
+  opeDispM: Vec3[];
+}
+
+export interface PipeStressPort {
+  computeB313Factors(
+    fitting: PipeFittingKind,
+    odMm: number,
+    wallMm: number,
+    bendRadiusM?: number,
+    padMm?: number,
+    pressurePa?: number,
+    eModPa?: number
+  ): B313FittingFactors;
+  parseCaesarCii(ciiText: string, name?: string): NonlinearPipeStressSpec;
+  solvePipeStressFastTs(spec: NonlinearPipeStressSpec): NonlinearPipeStressResult;
+  solvePipeStressWasm(spec: NonlinearPipeStressSpec): Promise<NonlinearPipeStressResult>;
+}

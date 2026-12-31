@@ -1,0 +1,1092 @@
+use crate::frames::{cross3, dot3, norm3, normalize3};
+use faer::linalg::solvers::Solve;
+use faer::sparse::{SparseColMat, Triplet};
+use faer::{Col, Mat, Side};
+use serde::{Deserialize, Serialize};
+use std::f64::consts::PI;
+
+const G_ACCEL: f64 = 9.80665;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PipeFittingKind {
+    Straight,
+    WeldingElbow,
+    UnreinforcedTee,
+    ReinforcedTee,
+    ForgedTee,
+    Weldolet,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+pub struct PipeStressElementSpec {
+    pub id: String,
+    pub start_node: usize,
+    pub end_node: usize,
+    pub outer_diameter_mm: f64,
+    pub wall_thickness_mm: f64,
+    /// Corrosion / mill-tolerance allowance subtracted for stress section modulus (mm, default 0)
+    #[serde(default)]
+    pub corrosion_allowance_mm: Option<f64>,
+    #[serde(default = "default_fitting")]
+    pub fitting_kind: PipeFittingKind,
+    /// Bend radius R_b (m) for WeldingElbow (e.g. 1.5 * NPS)
+    #[serde(default)]
+    pub bend_radius_m: Option<f64>,
+    /// Reinforcing pad thickness t_e (mm) for ReinforcedTee
+    #[serde(default)]
+    pub pad_thickness_mm: Option<f64>,
+    /// Optional branch OD (mm) for ASME B31J branch-to-header flexibility matrix (k_ib, k_ob, k_tb)
+    #[serde(default)]
+    pub branch_od_mm: Option<f64>,
+    /// Optional branch wall thickness (mm) for ASME B31J branch flexibility
+    #[serde(default)]
+    pub branch_wall_mm: Option<f64>,
+    /// Operating internal pressure P (Pa)
+    pub pressure_pa: f64,
+    /// Thermal expansion delta_T = T_oper - T_install (K or deg C)
+    pub delta_temp_c: f64,
+    /// Process fluid density inside pipe (kg/m^3)
+    pub fluid_density_kg_m3: f64,
+    /// Insulation + cladding mass per unit length (kg/m)
+    #[serde(default)]
+    pub insulation_mass_kg_m: Option<f64>,
+}
+
+fn default_fitting() -> PipeFittingKind {
+    PipeFittingKind::Straight
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum NonlinearPipeSupport {
+    /// Rigid 6-DOF anchor (all translations and rotations fixed)
+    Anchor { node_index: usize },
+    /// Unilateral +Y resting rack shoe with optional initial gap g0 >= 0 (m) and Coulomb friction mu >= 0 in XZ
+    RestY {
+        node_index: usize,
+        gap_m: f64,
+        friction_mu: f64,
+        stiffness_n_m: Option<f64>,
+    },
+    /// Bilateral lateral guide with symmetric deadband [-gap_m, +gap_m] along unit `direction`
+    GuideGap {
+        node_index: usize,
+        direction: [f64; 3],
+        gap_m: f64,
+        stiffness_n_m: Option<f64>,
+    },
+    /// Unilateral or bilateral axial limit stop along `direction`
+    LimitStop {
+        node_index: usize,
+        direction: [f64; 3],
+        pos_gap_m: f64,
+        neg_gap_m: Option<f64>,
+        stiffness_n_m: Option<f64>,
+    },
+    /// Variable spring hanger with cold preset upward load F_cold (N) and spring rate k_s (N/m)
+    SpringHanger {
+        node_index: usize,
+        cold_load_n: f64,
+        spring_rate_n_m: f64,
+    },
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+pub struct OccasionalNodalForce {
+    pub node_index: usize,
+    /// Occasional external force vector [Fx, Fy, Fz] (N) e.g. from V1.1 pulsation or V1.2 surge thrust
+    pub force_n: [f64; 3],
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+pub struct NonlinearPipeStressConfig {
+    /// 3D coordinates [[x, y, z], ...] (m), with +Y vertical up
+    pub nodes_m: Vec<[f64; 3]>,
+    pub elements: Vec<PipeStressElementSpec>,
+    pub supports: Vec<NonlinearPipeSupport>,
+    #[serde(default)]
+    pub occasional_forces: Vec<OccasionalNodalForce>,
+    pub youngs_modulus_pa: f64,
+    pub poissons_ratio: f64,
+    pub metal_density_kg_m3: f64,
+    /// Thermal expansion coefficient alpha (1/K, e.g. 12e-6 carbon steel, 17e-6 stainless)
+    pub thermal_alpha_per_k: f64,
+    /// ASME B31.3 cold allowable stress S_c (Pa, e.g. 138e6 for A106 Gr.B)
+    pub allowable_sc_pa: f64,
+    /// ASME B31.3 hot allowable stress S_h (Pa, e.g. 138e6)
+    pub allowable_sh_pa: f64,
+    /// Cyclic stress range reduction factor f (ASME B31.3 Table 302.3.5, default 1.0 for <= 7000 cycles)
+    #[serde(default)]
+    pub cyclic_factor_f: Option<f64>,
+    /// Include ASME B31.3 liberal expansion allowable credit +(S_h - S_L) (default true)
+    #[serde(default = "default_true")]
+    pub use_liberal_allowable: bool,
+    /// Number of cold & hot operating natural modes to extract (default 4)
+    #[serde(default)]
+    pub num_modes: Option<usize>,
+    /// Optional seismic/wind uniform occasional acceleration [gx, gy, gz] in multiples of g (e.g. [0.25, 0, 0.25])
+    #[serde(default)]
+    pub seismic_accel_g: Option<[f64; 3]>,
+    /// Optional additional thermal envelope scale factors (e.g. [-0.5, 1.25] for cold shutdown / upset T2/T3)
+    #[serde(default)]
+    pub extra_thermal_scale_cases: Option<Vec<f64>>,
+}
+
+fn default_true() -> bool {
+    true
+}
+
+#[derive(Debug, Clone, Copy, Serialize)]
+pub struct B313FittingFactors {
+    pub characteristic_h: f64,
+    pub flexibility_k: f64,
+    /// ASME B31J branch in-plane / out-of-plane / torsional flexibility factors
+    pub b31j_k_ib: f64,
+    pub b31j_k_ob: f64,
+    pub b31j_k_tb: f64,
+    pub sif_in_plane_ii: f64,
+    pub sif_out_plane_io: f64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct PipeSupportReactionResult {
+    pub support_index: usize,
+    pub node_index: usize,
+    pub kind: String,
+    pub sus_status: String,
+    pub ope_status: String,
+    pub sus_reaction_n: [f64; 3],
+    pub ope_reaction_n: [f64; 3],
+    pub ope_moment_nm: [f64; 3],
+    pub ope_friction_n: f64,
+    pub ope_disp_mm: [f64; 3],
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct PipeElementStressResult {
+    pub element_id: String,
+    pub fitting_kind: PipeFittingKind,
+    pub flexibility_k: f64,
+    pub sif_ii: f64,
+    pub sif_io: f64,
+    pub sus_stress_mpa: f64,
+    pub sus_allowable_mpa: f64,
+    pub sus_ratio: f64,
+    pub exp_stress_mpa: f64,
+    pub exp_allowable_mpa: f64,
+    pub exp_ratio: f64,
+    pub occ_stress_mpa: f64,
+    pub occ_allowable_mpa: f64,
+    pub occ_ratio: f64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct NonlinearPipeStressResult {
+    pub dof_count: usize,
+    pub sus_converged: bool,
+    pub ope_converged: bool,
+    pub occ_converged: bool,
+    pub max_sus_ratio: f64,
+    pub max_exp_ratio: f64,
+    pub max_occ_ratio: f64,
+    pub passes_b313: bool,
+    pub lifted_support_count_ope: usize,
+    pub max_ope_disp_mm: f64,
+    pub cold_modes_hz: Vec<f64>,
+    pub hot_operating_modes_hz: Vec<f64>,
+    pub support_reactions: Vec<PipeSupportReactionResult>,
+    pub element_stresses: Vec<PipeElementStressResult>,
+    /// Operating nodal translations [ux, uy, uz, ...] in meters for 3D viewport display
+    pub ope_disp_m: Vec<[f64; 3]>,
+}
+
+/// Exact ASME B31.3 Appendix D / ASME B31J flexibility factor k (with Bourdon pressure stiffening)
+/// and in-plane / out-of-plane Stress Intensification Factors (i_i, i_o).
+pub fn asme_b313_b31j_factors(
+    fitting: PipeFittingKind,
+    od_mm: f64,
+    wall_mm: f64,
+    bend_radius_m: Option<f64>,
+    pad_mm: Option<f64>,
+    pressure_pa: f64,
+    e_mod: f64,
+) -> B313FittingFactors {
+    asme_b31j_full_factors(fitting, od_mm, wall_mm, None, None, bend_radius_m, pad_mm, pressure_pa, e_mod)
+}
+
+/// Full ASME B31.3 Appendix D + ASME B31J Table 1-1 flexibility factors (k_ib, k_ob, k_tb) & SIFs (i_i, i_o).
+pub fn asme_b31j_full_factors(
+    fitting: PipeFittingKind,
+    od_mm: f64,
+    wall_mm: f64,
+    branch_od_mm: Option<f64>,
+    branch_wall_mm: Option<f64>,
+    bend_radius_m: Option<f64>,
+    pad_mm: Option<f64>,
+    pressure_pa: f64,
+    e_mod: f64,
+) -> B313FittingFactors {
+    let t = (wall_mm * 0.001).max(1e-4);
+    let d_h = (od_mm * 0.001).max(0.01);
+    let rm = ((od_mm - wall_mm) * 0.001 * 0.5).max(1e-3);
+    let d_t = d_h / t;
+    let d_b = (branch_od_mm.unwrap_or(od_mm * 0.65) * 0.001).clamp(0.01, d_h);
+    let t_b = (branch_wall_mm.unwrap_or(wall_mm * 0.85) * 0.001).max(1e-4);
+    let d_ratio = (d_b / d_h).clamp(0.1, 1.0);
+    let t_ratio = (t_b / t).clamp(0.2, 1.5);
+
+    match fitting {
+        PipeFittingKind::Straight => B313FittingFactors {
+            characteristic_h: 1.0, flexibility_k: 1.0, b31j_k_ib: 1.0, b31j_k_ob: 1.0, b31j_k_tb: 1.0,
+            sif_in_plane_ii: 1.0, sif_out_plane_io: 1.0,
+        },
+        PipeFittingKind::WeldingElbow => {
+            let rb = bend_radius_m.unwrap_or(rm * 3.0).max(rm * 1.5);
+            let h = (t * rb) / (rm * rm);
+            let k0 = (1.65 / h).max(1.0);
+            let p_term = if pressure_pa > 0.0 && e_mod > 0.0 {
+                6.0 * (pressure_pa / e_mod) * (rm / t).powf(7.0 / 3.0) * (rb / rm).powf(1.0 / 3.0)
+            } else {
+                0.0
+            };
+            let k = (k0 / (1.0 + p_term)).max(1.0);
+            let ii = (0.9 / h.powf(2.0 / 3.0)).max(1.0);
+            let io = (0.75 / h.powf(2.0 / 3.0)).max(1.0);
+            B313FittingFactors {
+                characteristic_h: h, flexibility_k: k, b31j_k_ib: k, b31j_k_ob: k, b31j_k_tb: 1.0,
+                sif_in_plane_ii: ii, sif_out_plane_io: io,
+            }
+        }
+        PipeFittingKind::UnreinforcedTee => {
+            let h = t / rm;
+            let io = (0.9 / h.powf(2.0 / 3.0)).max(1.0);
+            let ii = (0.75 * io + 0.25).max(1.0);
+            // ASME B31J Table 1-1 unreinforced fabricated tee branch flexibility (strongly governed by D/T & d/D)
+            let k_ib = (0.15 * d_t.powf(1.1) * d_ratio.powf(0.5) * t_ratio).max(1.0);
+            let k_ob = (0.28 * d_t.powf(1.35) * d_ratio.powf(0.85) * t_ratio).max(1.0);
+            let k_tb = (0.12 * d_t.powf(1.0) * d_ratio.powf(0.5) * t_ratio).max(1.0);
+            let k_eff = if branch_od_mm.is_some() { 0.5 * (k_ib + k_ob) } else { 1.0 };
+            B313FittingFactors {
+                characteristic_h: h, flexibility_k: k_eff, b31j_k_ib: k_ib, b31j_k_ob: k_ob, b31j_k_tb: k_tb,
+                sif_in_plane_ii: ii, sif_out_plane_io: io,
+            }
+        }
+        PipeFittingKind::ReinforcedTee => {
+            let te = (pad_mm.unwrap_or(wall_mm) * 0.001).clamp(0.0, 1.5 * t);
+            let t_eff = t + 0.5 * te;
+            let h = t_eff.powf(2.5) / (t.powf(1.5) * rm);
+            let io = (0.9 / h.powf(2.0 / 3.0)).max(1.0);
+            let ii = (0.75 * io + 0.25).max(1.0);
+            let dt_eff = d_h / t_eff;
+            let k_ib = (0.12 * dt_eff.powf(1.05) * d_ratio.powf(0.5) * t_ratio).max(1.0);
+            let k_ob = (0.22 * dt_eff.powf(1.25) * d_ratio.powf(0.85) * t_ratio).max(1.0);
+            let k_tb = (0.10 * dt_eff.powf(0.95) * d_ratio.powf(0.5) * t_ratio).max(1.0);
+            let k_eff = if branch_od_mm.is_some() { 0.5 * (k_ib + k_ob) } else { 1.0 };
+            B313FittingFactors {
+                characteristic_h: h, flexibility_k: k_eff, b31j_k_ib: k_ib, b31j_k_ob: k_ob, b31j_k_tb: k_tb,
+                sif_in_plane_ii: ii, sif_out_plane_io: io,
+            }
+        }
+        PipeFittingKind::ForgedTee => {
+            let h = (4.4 * t) / rm;
+            let io = (0.9 / h.powf(2.0 / 3.0)).max(1.0);
+            let ii = (0.75 * io + 0.25).max(1.0);
+            let k_ob = (0.09 * d_t.powf(0.95) * d_ratio.powf(0.5)).max(1.0);
+            let k_ib = (0.06 * d_t.powf(0.85) * d_ratio.powf(0.4)).max(1.0);
+            B313FittingFactors {
+                characteristic_h: h, flexibility_k: 1.0, b31j_k_ib: k_ib, b31j_k_ob: k_ob, b31j_k_tb: 1.0,
+                sif_in_plane_ii: ii, sif_out_plane_io: io,
+            }
+        }
+        PipeFittingKind::Weldolet => {
+            let h = (3.3 * t) / rm;
+            let io = (0.9 / h.powf(2.0 / 3.0)).max(1.0);
+            let ii = (0.75 * io + 0.25).max(1.0);
+            let k_ob = (0.14 * d_t.powf(1.05) * d_ratio.powf(0.6)).max(1.0);
+            let k_ib = (0.08 * d_t.powf(0.90) * d_ratio.powf(0.45)).max(1.0);
+            B313FittingFactors {
+                characteristic_h: h, flexibility_k: 1.0, b31j_k_ib: k_ib, b31j_k_ob: k_ob, b31j_k_tb: 1.0,
+                sif_in_plane_ii: ii, sif_out_plane_io: io,
+            }
+        }
+    }
+}
+
+fn hollow_pipe_kappa(ri: f64, ro: f64, nu: f64) -> f64 {
+    let m = (ri / ro.max(1e-9)).clamp(0.0, 0.999);
+    let m2 = m * m;
+    let om2 = (1.0 + m2).powi(2);
+    let num = 6.0 * (1.0 + nu) * om2;
+    let den = (7.0 + 6.0 * nu) * om2 + (20.0 + 12.0 * nu) * m2;
+    (num / den).clamp(0.5, 0.95)
+}
+
+fn beam_frame(p0: [f64; 3], p1: [f64; 3]) -> Result<([[f64; 3]; 3], f64), String> {
+    let d = [p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]];
+    let len = norm3(d);
+    if len < 1e-6 { return Err("Zero-length pipe beam element.".into()); }
+    let ex = [d[0] / len, d[1] / len, d[2] / len];
+    let ref_up = if ex[1].abs() < 0.92 { [0.0, 1.0, 0.0] } else { [1.0, 0.0, 0.0] };
+    let ez = normalize3(cross3(ex, ref_up))?;
+    let ey = cross3(ez, ex);
+    Ok(([ex, ey, ez], len))
+}
+
+fn rotate_12x12(mat_loc: &[[f64; 12]; 12], r3: &[[f64; 3]; 3]) -> [[f64; 12]; 12] {
+    let mut tmp = [[0.0f64; 12]; 12];
+    for r in 0..12 {
+        for blk in 0..4 {
+            let off = blk * 3;
+            for c in 0..3 {
+                tmp[r][off + c] = mat_loc[r][off] * r3[0][c]
+                    + mat_loc[r][off + 1] * r3[1][c]
+                    + mat_loc[r][off + 2] * r3[2][c];
+            }
+        }
+    }
+    let mut out = [[0.0f64; 12]; 12];
+    for blk in 0..4 {
+        let off = blk * 3;
+        for r in 0..3 {
+            for c in 0..12 {
+                out[off + r][c] = r3[0][r] * tmp[off][c]
+                    + r3[1][r] * tmp[off + 1][c]
+                    + r3[2][r] * tmp[off + 2][c];
+            }
+        }
+    }
+    out
+}
+
+fn to_local_12(u_glob: &[f64; 12], r3: &[[f64; 3]; 3]) -> [f64; 12] {
+    let mut out = [0.0f64; 12];
+    for blk in 0..4 {
+        let off = blk * 3;
+        for r in 0..3 {
+            out[off + r] = r3[r][0] * u_glob[off] + r3[r][1] * u_glob[off + 1] + r3[r][2] * u_glob[off + 2];
+        }
+    }
+    out
+}
+
+fn to_global_12(f_loc: &[f64; 12], r3: &[[f64; 3]; 3]) -> [f64; 12] {
+    let mut out = [0.0f64; 12];
+    for blk in 0..4 {
+        let off = blk * 3;
+        for c in 0..3 {
+            out[off + c] = r3[0][c] * f_loc[off] + r3[1][c] * f_loc[off + 1] + r3[2][c] * f_loc[off + 2];
+        }
+    }
+    out
+}
+
+struct PreparedPipeElem {
+    start: usize,
+    end: usize,
+    len: f64,
+    r3: [[f64; 3]; 3],
+    a_metal: f64,
+    z_mod: f64,
+    od_m: f64,
+    t_eff_m: f64,
+    factors: B313FittingFactors,
+    k_loc: [[f64; 12]; 12],
+    k_glob: [[f64; 12]; 12],
+    m_glob: [[f64; 12]; 12],
+    f_grav_glob: [f64; 12],
+    f_therm_loc: [f64; 12],
+    f_therm_glob: [f64; 12],
+    f_press_loc: [f64; 12],
+    f_press_glob: [f64; 12],
+}
+
+fn build_prepared_elem(
+    cfg: &NonlinearPipeStressConfig,
+    el: &PipeStressElementSpec,
+) -> Result<PreparedPipeElem, String> {
+    let (r3, len) = beam_frame(cfg.nodes_m[el.start_node], cfg.nodes_m[el.end_node])?;
+    let od = (el.outer_diameter_mm * 0.001).max(0.01);
+    let t_nom = (el.wall_thickness_mm * 0.001).clamp(0.001, od * 0.45);
+    let corr = (el.corrosion_allowance_mm.unwrap_or(0.0) * 0.001).clamp(0.0, t_nom * 0.5);
+    let t_eff = (t_nom - corr).max(0.0005);
+    let ro = 0.5 * od;
+    let ri = (ro - t_nom).max(1e-4);
+    let ri_eff = (ro - t_eff).max(1e-4);
+
+    let a_metal = PI * (ro * ro - ri * ri);
+    let a_fluid = PI * ri * ri;
+    let i_bend = (PI / 4.0) * (ro.powi(4) - ri.powi(4));
+    let i_eff = (PI / 4.0) * (ro.powi(4) - ri_eff.powi(4));
+    let z_mod = i_eff / ro;
+    let j_tors = 2.0 * i_bend;
+
+    let e_mod = cfg.youngs_modulus_pa;
+    let nu = cfg.poissons_ratio;
+    let g_mod = e_mod / (2.0 * (1.0 + nu));
+
+    let factors = asme_b31j_full_factors(
+        el.fitting_kind, el.outer_diameter_mm, el.wall_thickness_mm,
+        el.branch_od_mm, el.branch_wall_mm, el.bend_radius_m, el.pad_thickness_mm, el.pressure_pa, e_mod,
+    );
+
+    let ei = (e_mod * i_bend) / factors.flexibility_k;
+    let ea = e_mod * a_metal;
+    let gj = g_mod * j_tors;
+    let kappa = hollow_pipe_kappa(ri, ro, nu);
+    let phi = (12.0 * ei) / (kappa * g_mod * a_metal * len * len).max(1e-18);
+    let den = 1.0 + phi;
+    let l2 = len * len;
+    let l3 = l2 * len;
+
+    let mut kl = [[0.0f64; 12]; 12];
+    let ka = ea / len;
+    kl[0][0] = ka; kl[0][6] = -ka; kl[6][0] = -ka; kl[6][6] = ka;
+    let kt = gj / len;
+    kl[3][3] = kt; kl[3][9] = -kt; kl[9][3] = -kt; kl[9][9] = kt;
+
+    let c12 = 12.0 * ei / (l3 * den);
+    let c6 = 6.0 * ei / (l2 * den);
+    let c4 = (4.0 + phi) * ei / (len * den);
+    let c2 = (2.0 - phi) * ei / (len * den);
+
+    kl[1][1] = c12;  kl[1][5] = c6;   kl[1][7] = -c12;  kl[1][11] = c6;
+    kl[5][1] = c6;   kl[5][5] = c4;   kl[5][7] = -c6;   kl[5][11] = c2;
+    kl[7][1] = -c12; kl[7][5] = -c6;  kl[7][7] = c12;   kl[7][11] = -c6;
+    kl[11][1] = c6;  kl[11][5] = c2;  kl[11][7] = -c6;  kl[11][11] = c4;
+
+    kl[2][2] = c12;  kl[2][4] = -c6;  kl[2][8] = -c12;  kl[2][10] = -c6;
+    kl[4][2] = -c6;  kl[4][4] = c4;   kl[4][8] = c6;    kl[4][10] = c2;
+    kl[8][2] = -c12; kl[8][4] = c6;   kl[8][8] = c12;   kl[8][10] = c6;
+    kl[10][2] = -c6; kl[10][4] = c2;  kl[10][8] = c6;   kl[10][10] = c4;
+
+    // Consistent mass matrix (metal + fluid + insulation)
+    let m_per_m = cfg.metal_density_kg_m3 * a_metal + el.fluid_density_kg_m3 * a_fluid + el.insulation_mass_kg_m.unwrap_or(0.0).max(0.0);
+    let tot_m = m_per_m * len;
+    let cm = tot_m / 420.0;
+    let mt = cfg.metal_density_kg_m3 * j_tors * len;
+    let mut ml = [[0.0f64; 12]; 12];
+    ml[0][0] = tot_m / 3.0; ml[0][6] = tot_m / 6.0; ml[6][0] = tot_m / 6.0; ml[6][6] = tot_m / 3.0;
+    ml[3][3] = mt / 3.0;    ml[3][9] = mt / 6.0;    ml[9][3] = mt / 6.0;    ml[9][9] = mt / 3.0;
+    ml[1][1] = 156.0 * cm; ml[1][5] = 22.0 * len * cm; ml[1][7] = 54.0 * cm; ml[1][11] = -13.0 * len * cm;
+    ml[5][1] = 22.0 * len * cm; ml[5][5] = 4.0 * l2 * cm; ml[5][7] = 13.0 * len * cm; ml[5][11] = -3.0 * l2 * cm;
+    ml[7][1] = 54.0 * cm; ml[7][5] = 13.0 * len * cm; ml[7][7] = 156.0 * cm; ml[7][11] = -22.0 * len * cm;
+    ml[11][1] = -13.0 * len * cm; ml[11][5] = -3.0 * l2 * cm; ml[11][7] = -22.0 * len * cm; ml[11][11] = 4.0 * l2 * cm;
+    ml[2][2] = 156.0 * cm; ml[2][4] = -22.0 * len * cm; ml[2][8] = 54.0 * cm; ml[2][10] = 13.0 * len * cm;
+    ml[4][2] = -22.0 * len * cm; ml[4][4] = 4.0 * l2 * cm; ml[4][8] = -13.0 * len * cm; ml[4][10] = -3.0 * l2 * cm;
+    ml[8][2] = 54.0 * cm; ml[8][4] = -13.0 * len * cm; ml[8][8] = 156.0 * cm; ml[8][10] = 22.0 * len * cm;
+    ml[10][2] = 13.0 * len * cm; ml[10][4] = -3.0 * l2 * cm; ml[10][8] = 22.0 * len * cm; ml[10][10] = 4.0 * l2 * cm;
+
+    // Consistent distributed gravity load (global -Y -> projected onto local beam axes)
+    let w_glob = [0.0, -m_per_m * G_ACCEL, 0.0];
+    let wx = dot3(w_glob, r3[0]);
+    let wy = dot3(w_glob, r3[1]);
+    let wz = dot3(w_glob, r3[2]);
+    let f_grav_loc = [
+        0.5 * wx * len, 0.5 * wy * len, 0.5 * wz * len, 0.0, -wz * l2 / 12.0, wy * l2 / 12.0,
+        0.5 * wx * len, 0.5 * wy * len, 0.5 * wz * len, 0.0, wz * l2 / 12.0, -wy * l2 / 12.0,
+    ];
+    let f_grav_glob = to_global_12(&f_grav_loc, &r3);
+
+    // Equivalent thermal expansion axial nodal forces: F_th = E*A*alpha*dT (pushes node 0 in -ex, node 1 in +ex)
+    let f_th_ax = ea * cfg.thermal_alpha_per_k * el.delta_temp_c;
+    let f_therm_loc = [-f_th_ax, 0.0, 0.0, 0.0, 0.0, 0.0, f_th_ax, 0.0, 0.0, 0.0, 0.0, 0.0];
+    let f_therm_glob = to_global_12(&f_therm_loc, &r3);
+
+    // Pressure axial Bourdon/Poisson elongation force: F_p = P * A_i * (1 - 2*nu)
+    let f_p_ax = el.pressure_pa * a_fluid * (1.0 - 2.0 * nu);
+    let f_press_loc = [-f_p_ax, 0.0, 0.0, 0.0, 0.0, 0.0, f_p_ax, 0.0, 0.0, 0.0, 0.0, 0.0];
+    let f_press_glob = to_global_12(&f_press_loc, &r3);
+
+    Ok(PreparedPipeElem {
+        start: el.start_node,
+        end: el.end_node,
+        len,
+        r3,
+        a_metal,
+        z_mod,
+        od_m: od,
+        t_eff_m: t_eff,
+        factors,
+        k_loc: kl,
+        k_glob: rotate_12x12(&kl, &r3),
+        m_glob: rotate_12x12(&ml, &r3),
+        f_grav_glob,
+        f_therm_loc,
+        f_therm_glob,
+        f_press_loc,
+        f_press_glob,
+    })
+}
+
+struct SupportEval {
+    status: String,
+    reaction_n: [f64; 3],
+    moment_nm: [f64; 3],
+    friction_n: f64,
+    lifted: bool,
+}
+
+fn invert_lower(l: &Mat<f64>) -> Mat<f64> {
+    let q = l.nrows();
+    let mut inv = Mat::<f64>::zeros(q, q);
+    for i in 0..q {
+        inv[(i, i)] = 1.0 / l[(i, i)];
+        for j in 0..i {
+            let mut s = 0.0;
+            for k in j..i { s += l[(i, k)] * inv[(k, j)]; }
+            inv[(i, j)] = -s / l[(i, i)];
+        }
+    }
+    inv
+}
+
+/// Evaluates nonlinear support forces & symmetric tangent stiffness contributions at current displacement vector `u`.
+fn eval_supports(
+    supports: &[NonlinearPipeSupport],
+    u: &[f64],
+    default_k: f64,
+    f_int: &mut [f64],
+    extra_trips: &mut Vec<Triplet<usize, usize, f64>>,
+    fixed_mask: &[bool],
+) -> Vec<SupportEval> {
+    let mut out = Vec::with_capacity(supports.len());
+    let mut add_k = |r: usize, c: usize, v: f64| {
+        if fixed_mask[r] || fixed_mask[c] || v.abs() <= 1e-24 { return; }
+        if r >= c { extra_trips.push(Triplet::new(r, c, v)); }
+        else { extra_trips.push(Triplet::new(c, r, v)); }
+    };
+
+    for sup in supports {
+        match sup {
+            NonlinearPipeSupport::Anchor { node_index } => {
+                out.push(SupportEval {
+                    status: "ANCHORED".into(),
+                    reaction_n: [0.0; 3],
+                    moment_nm: [0.0; 3],
+                    friction_n: 0.0,
+                    lifted: false,
+                });
+                let _ = node_index;
+            }
+            NonlinearPipeSupport::RestY { node_index, gap_m, friction_mu, stiffness_n_m } => {
+                let d0 = node_index * 6;
+                let ky = stiffness_n_m.unwrap_or(default_k).max(1e5);
+                let kt = ky;
+                let g0 = gap_m.max(0.0);
+                let uy = u[d0 + 1];
+                let pen = -g0 - uy; // > 0 when resting on shoe
+                if pen > 0.0 {
+                    let ny = ky * pen;
+                    f_int[d0 + 1] -= ny;
+                    add_k(d0 + 1, d0 + 1, ky);
+
+                    let mu = friction_mu.max(0.0);
+                    let mut rx = 0.0;
+                    let mut rz = 0.0;
+                    let mut fric_mag = 0.0;
+                    let mut st = "CLOSED";
+                    if mu > 1e-9 {
+                        let ux = u[d0];
+                        let uz = u[d0 + 2];
+                        let tx_tr = -kt * ux;
+                        let tz_tr = -kt * uz;
+                        let tn = tx_tr.hypot(tz_tr);
+                        let tmax = mu * ny;
+                        if tn <= tmax {
+                            rx = tx_tr; rz = tz_tr;
+                            fric_mag = tn;
+                            f_int[d0] -= rx; f_int[d0 + 2] -= rz;
+                            add_k(d0, d0, kt); add_k(d0 + 2, d0 + 2, kt);
+                            st = "STICK";
+                        } else {
+                            let inv = 1.0 / tn.max(1e-24);
+                            let sx = tx_tr * inv; let sz = tz_tr * inv;
+                            rx = tmax * sx; rz = tmax * sz;
+                            fric_mag = tmax;
+                            f_int[d0] -= rx; f_int[d0 + 2] -= rz;
+                            let ct = kt * (tmax * inv);
+                            add_k(d0, d0, ct * (1.0 - sx * sx));
+                            add_k(d0 + 2, d0 + 2, ct * (1.0 - sz * sz));
+                            add_k(d0 + 2, d0, -ct * sx * sz);
+                            st = "SLIDING";
+                        }
+                    }
+                    out.push(SupportEval { status: st.into(), reaction_n: [rx, ny, rz], moment_nm: [0.0; 3], friction_n: fric_mag, lifted: false });
+                } else {
+                    out.push(SupportEval { status: "LIFT_OFF".into(), reaction_n: [0.0; 3], moment_nm: [0.0; 3], friction_n: 0.0, lifted: true });
+                }
+            }
+            NonlinearPipeSupport::GuideGap { node_index, direction, gap_m, stiffness_n_m } => {
+                let d0 = node_index * 6;
+                let dir = normalize3(*direction).unwrap_or([0.0, 0.0, 1.0]);
+                let kg = stiffness_n_m.unwrap_or(default_k).max(1e5);
+                let g = gap_m.max(0.0);
+                let u_d = u[d0] * dir[0] + u[d0 + 1] * dir[1] + u[d0 + 2] * dir[2];
+                let excess = if u_d > g { u_d - g } else if u_d < -g { u_d + g } else { 0.0 };
+                if excess.abs() > 0.0 {
+                    let f_mag = -kg * excess; // reaction on pipe opposing displacement
+                    for c in 0..3 { f_int[d0 + c] -= f_mag * dir[c]; }
+                    for r in 0..3 {
+                        for c in r..3 { add_k(d0 + c, d0 + r, kg * dir[r] * dir[c]); }
+                    }
+                    out.push(SupportEval {
+                        status: "GAP_CLOSED".into(),
+                        reaction_n: [f_mag * dir[0], f_mag * dir[1], f_mag * dir[2]],
+                        moment_nm: [0.0; 3],
+                        friction_n: 0.0,
+                        lifted: false,
+                    });
+                } else {
+                    out.push(SupportEval { status: "GAP_OPEN".into(), reaction_n: [0.0; 3], moment_nm: [0.0; 3], friction_n: 0.0, lifted: false });
+                }
+            }
+            NonlinearPipeSupport::LimitStop { node_index, direction, pos_gap_m, neg_gap_m, stiffness_n_m } => {
+                let d0 = node_index * 6;
+                let dir = normalize3(*direction).unwrap_or([1.0, 0.0, 0.0]);
+                let ks = stiffness_n_m.unwrap_or(default_k).max(1e5);
+                let u_d = u[d0] * dir[0] + u[d0 + 1] * dir[1] + u[d0 + 2] * dir[2];
+                let excess = if u_d > pos_gap_m.max(0.0) {
+                    u_d - pos_gap_m.max(0.0)
+                } else if let Some(ng) = neg_gap_m {
+                    if u_d < -ng.max(0.0) { u_d + ng.max(0.0) } else { 0.0 }
+                } else {
+                    0.0
+                };
+                if excess.abs() > 0.0 {
+                    let f_mag = -ks * excess;
+                    for c in 0..3 { f_int[d0 + c] -= f_mag * dir[c]; }
+                    for r in 0..3 {
+                        for c in r..3 { add_k(d0 + c, d0 + r, ks * dir[r] * dir[c]); }
+                    }
+                    out.push(SupportEval {
+                        status: "STOP_ACTIVE".into(),
+                        reaction_n: [f_mag * dir[0], f_mag * dir[1], f_mag * dir[2]],
+                        moment_nm: [0.0; 3],
+                        friction_n: 0.0,
+                        lifted: false,
+                    });
+                } else {
+                    out.push(SupportEval { status: "STOP_OPEN".into(), reaction_n: [0.0; 3], moment_nm: [0.0; 3], friction_n: 0.0, lifted: false });
+                }
+            }
+            NonlinearPipeSupport::SpringHanger { node_index, cold_load_n, spring_rate_n_m } => {
+                let d0 = node_index * 6;
+                let ks = spring_rate_n_m.max(0.0);
+                let fy = *cold_load_n - ks * u[d0 + 1];
+                f_int[d0 + 1] -= fy;
+                add_k(d0 + 1, d0 + 1, ks);
+                out.push(SupportEval { status: "SPRING".into(), reaction_n: [0.0, fy, 0.0], moment_nm: [0.0; 3], friction_n: 0.0, lifted: false });
+            }
+        }
+    }
+    out
+}
+
+/// Extracts lowest `num_modes` natural frequencies at a linearized tangent matrix (K_base + K_supports_active).
+fn extract_linearized_modes(
+    dof_count: usize,
+    fixed_mask: &[bool],
+    k_base_lower: &[Triplet<usize, usize, f64>],
+    k_sup_trips: &[Triplet<usize, usize, f64>],
+    m_base_lower: &[Triplet<usize, usize, f64>],
+    num_modes: usize,
+) -> Vec<f64> {
+    let free_map: Vec<usize> = (0..dof_count).filter(|&d| !fixed_mask[d]).collect();
+    let n_free = free_map.len();
+    if n_free == 0 || n_free > 420 {
+        return vec![];
+    }
+    let mut g2f = vec![usize::MAX; dof_count];
+    for (fi, &gd) in free_map.iter().enumerate() { g2f[gd] = fi; }
+
+    let mut k_dense = Mat::<f64>::zeros(n_free, n_free);
+    let mut m_dense = Mat::<f64>::zeros(n_free, n_free);
+
+    for t in k_base_lower.iter().chain(k_sup_trips.iter()) {
+        let (fr, fc) = (g2f[t.row], g2f[t.col]);
+        if fr == usize::MAX || fc == usize::MAX { continue; }
+        k_dense[(fr, fc)] += t.val;
+        if fr != fc { k_dense[(fc, fr)] += t.val; }
+    }
+    for t in m_base_lower {
+        let (fr, fc) = (g2f[t.row], g2f[t.col]);
+        if fr == usize::MAX || fc == usize::MAX { continue; }
+        m_dense[(fr, fc)] += t.val;
+        if fr != fc { m_dense[(fc, fr)] += t.val; }
+    }
+
+    let Ok(m_chol) = m_dense.llt(Side::Lower) else { return vec![]; };
+    let l_inv = invert_lower(&m_chol.L().to_owned());
+    let mut a_std = &l_inv * &k_dense * l_inv.transpose();
+    for i in 0..n_free {
+        for j in (i + 1)..n_free {
+            let s = 0.5 * (a_std[(i, j)] + a_std[(j, i)]);
+            a_std[(i, j)] = s; a_std[(j, i)] = s;
+        }
+    }
+    let Ok(eig) = a_std.self_adjoint_eigen(Side::Lower) else { return vec![]; };
+    let s_vec = eig.S().column_vector();
+    let mut eigs: Vec<f64> = (0..n_free).map(|i| s_vec[i].max(0.0)).collect();
+    eigs.sort_by(|a, b| a.total_cmp(b));
+    let k_out = num_modes.clamp(1, n_free);
+    (0..k_out).map(|i| eigs[i].sqrt() / (2.0 * PI)).collect()
+}
+
+/// Solves a full 3D nonlinear piping system across ASME B31.3 Sustained (SUS), Operating (OPE),
+/// Expansion Range (EXP = OPE - SUS), and Occasional (OCC) cases, plus Cold & Hot Operating Modes.
+pub fn solve_nonlinear_pipe_stress(
+    cfg: &NonlinearPipeStressConfig,
+) -> Result<NonlinearPipeStressResult, String> {
+    let n_nodes = cfg.nodes_m.len();
+    if n_nodes < 2 || cfg.elements.is_empty() {
+        return Err("Pipe stress system requires >= 2 nodes and >= 1 element.".into());
+    }
+    let dof_count = n_nodes * 6;
+    let elems: Vec<PreparedPipeElem> = cfg
+        .elements
+        .iter()
+        .map(|el| build_prepared_elem(cfg, el))
+        .collect::<Result<Vec<_>, _>>()?;
+
+    let mut fixed_mask = vec![false; dof_count];
+    for sup in &cfg.supports {
+        if let NonlinearPipeSupport::Anchor { node_index } = sup {
+            if *node_index >= n_nodes { return Err("Anchor node out of bounds.".into()); }
+            for d in 0..6 { fixed_mask[node_index * 6 + d] = true; }
+        }
+    }
+
+    // Assemble linear pipe beam stiffness K_base, consistent mass M_base, and load vectors
+    let mut k_full_trips: Vec<Triplet<usize, usize, f64>> = Vec::with_capacity(elems.len() * 144);
+    let mut k_lower_base: Vec<Triplet<usize, usize, f64>> = Vec::with_capacity(elems.len() * 80);
+    let mut m_lower_base: Vec<Triplet<usize, usize, f64>> = Vec::with_capacity(elems.len() * 80);
+    let mut f_sus = vec![0.0f64; dof_count];
+    let mut f_ope = vec![0.0f64; dof_count];
+    let mut diag_sum = 0.0;
+    let mut diag_cnt = 0usize;
+
+    for pe in &elems {
+        let dofs = [
+            pe.start * 6, pe.start * 6 + 1, pe.start * 6 + 2, pe.start * 6 + 3, pe.start * 6 + 4, pe.start * 6 + 5,
+            pe.end * 6, pe.end * 6 + 1, pe.end * 6 + 2, pe.end * 6 + 3, pe.end * 6 + 4, pe.end * 6 + 5,
+        ];
+        for i in 0..12 {
+            let ri = dofs[i];
+            f_sus[ri] += pe.f_grav_glob[i] + pe.f_press_glob[i];
+            f_ope[ri] += pe.f_grav_glob[i] + pe.f_press_glob[i] + pe.f_therm_glob[i];
+            for j in 0..12 {
+                let cj = dofs[j];
+                let kv = pe.k_glob[i][j];
+                let mv = pe.m_glob[i][j];
+                if kv.abs() > 1e-24 {
+                    k_full_trips.push(Triplet::new(ri, cj, kv));
+                    if ri == cj { diag_sum += kv; diag_cnt += 1; }
+                    if !fixed_mask[ri] && !fixed_mask[cj] && ri >= cj {
+                        k_lower_base.push(Triplet::new(ri, cj, kv));
+                    }
+                }
+                if mv.abs() > 1e-24 && !fixed_mask[ri] && !fixed_mask[cj] && ri >= cj {
+                    m_lower_base.push(Triplet::new(ri, cj, mv));
+                }
+            }
+        }
+    }
+
+    let mut f_occ = f_sus.clone();
+    if let Some(sg) = cfg.seismic_accel_g {
+        for pe in &elems {
+            // Lumped nodal mass from vertical gravity load magnitude |f_grav_y| / g
+            let m_half = (pe.f_grav_glob[1].abs() + pe.f_grav_glob[7].abs()) * 0.5 / G_ACCEL;
+            for &nid in &[pe.start, pe.end] {
+                let d0 = nid * 6;
+                f_occ[d0] += m_half * sg[0] * G_ACCEL;
+                f_occ[d0 + 1] += m_half * sg[1] * G_ACCEL;
+                f_occ[d0 + 2] += m_half * sg[2] * G_ACCEL;
+            }
+        }
+    }
+    for of in &cfg.occasional_forces {
+        if of.node_index < n_nodes {
+            let d0 = of.node_index * 6;
+            f_occ[d0] += of.force_n[0];
+            f_occ[d0 + 1] += of.force_n[1];
+            f_occ[d0 + 2] += of.force_n[2];
+        }
+    }
+
+    let k_full = SparseColMat::<usize, f64>::try_new_from_triplets(dof_count, dof_count, &k_full_trips)
+        .map_err(|e| format!("Pipe K_full build failed: {e:?}"))?;
+    let default_sup_k = ((diag_sum / (diag_cnt.max(1) as f64)) * 20.0).clamp(1e8, 1e11);
+
+    // Nonlinear Newton-Raphson solver for a given load vector
+    let solve_case = |f_ext: &[f64], u_seed: Option<&[f64]>| -> Result<(Vec<f64>, bool, Vec<SupportEval>, Vec<Triplet<usize, usize, f64>>), String> {
+        let mut u = u_seed.map(|s| s.to_vec()).unwrap_or_else(|| vec![0.0; dof_count]);
+        for d in 0..dof_count { if fixed_mask[d] { u[d] = 0.0; } }
+        let mut f_ref_sq = 0.0;
+        for d in 0..dof_count { if !fixed_mask[d] { f_ref_sq += f_ext[d] * f_ext[d]; } }
+        let f_ref = f_ref_sq.sqrt().max(1.0);
+
+        let mut converged = false;
+        let mut last_evals = Vec::new();
+        let mut last_sup_trips = Vec::new();
+
+        for iter in 0..35 {
+            let u_col = Col::<f64>::from_fn(dof_count, |i| u[i]);
+            let fi_col = &k_full * &u_col;
+            let mut f_int = vec![0.0; dof_count];
+            for d in 0..dof_count { f_int[d] = fi_col[d]; }
+
+            let mut sup_trips = Vec::new();
+            let evals = eval_supports(&cfg.supports, &u, default_sup_k, &mut f_int, &mut sup_trips, &fixed_mask);
+            last_evals = evals;
+            last_sup_trips = sup_trips.clone();
+
+            let mut res = vec![0.0; dof_count];
+            let mut res_sq = 0.0;
+            for d in 0..dof_count {
+                if !fixed_mask[d] {
+                    let rv = f_ext[d] - f_int[d];
+                    res[d] = rv;
+                    res_sq += rv * rv;
+                }
+            }
+            if res_sq.sqrt() / f_ref <= 1e-6 && iter > 0 {
+                converged = true;
+                break;
+            }
+
+            let mut all_trips = Vec::with_capacity(k_lower_base.len() + sup_trips.len() + dof_count);
+            all_trips.extend_from_slice(&k_lower_base);
+            all_trips.extend_from_slice(&sup_trips);
+            for d in 0..dof_count { if fixed_mask[d] { all_trips.push(Triplet::new(d, d, 1.0)); } }
+
+            let k_sp = SparseColMat::<usize, f64>::try_new_from_triplets(dof_count, dof_count, &all_trips)
+                .map_err(|e| format!("Nonlinear pipe K build failed: {e:?}"))?;
+            let llt = k_sp.sp_cholesky(Side::Lower)
+                .map_err(|e| format!("Nonlinear pipe Cholesky failed (check supports/anchors): {e:?}"))?;
+            let rhs_col = Col::<f64>::from_fn(dof_count, |i| res[i]);
+            let du = llt.solve(&rhs_col);
+
+            let mut du_sq = 0.0_f64;
+            let mut u_sq = 0.0_f64;
+            for d in 0..dof_count {
+                if !fixed_mask[d] {
+                    u[d] += du[d];
+                    du_sq += du[d] * du[d];
+                    u_sq += u[d] * u[d];
+                }
+            }
+            if du_sq.sqrt() / u_sq.sqrt().max(1e-12) < 1e-7 && res_sq.sqrt() / f_ref < 1e-5 {
+                converged = true;
+                break;
+            }
+        }
+
+        // Fill anchor reactions from K*u - F_ext
+        let u_col = Col::<f64>::from_fn(dof_count, |i| u[i]);
+        let fi_col = &k_full * &u_col;
+        for (si, sup) in cfg.supports.iter().enumerate() {
+            if let NonlinearPipeSupport::Anchor { node_index } = sup {
+                let d0 = node_index * 6;
+                last_evals[si].reaction_n = [
+                    fi_col[d0] - f_ext[d0],
+                    fi_col[d0 + 1] - f_ext[d0 + 1],
+                    fi_col[d0 + 2] - f_ext[d0 + 2],
+                ];
+                last_evals[si].moment_nm = [
+                    fi_col[d0 + 3] - f_ext[d0 + 3],
+                    fi_col[d0 + 4] - f_ext[d0 + 4],
+                    fi_col[d0 + 5] - f_ext[d0 + 5],
+                ];
+            }
+        }
+
+        Ok((u, converged, last_evals, last_sup_trips))
+    };
+
+    let (u_sus, sus_ok, sus_sups, k_sup_cold) = solve_case(&f_sus, None)?;
+    let (u_ope, ope_ok, ope_sups, k_sup_hot) = solve_case(&f_ope, Some(&u_sus))?;
+    let (u_occ, occ_ok, _, _) = solve_case(&f_occ, Some(&u_sus))?;
+    let mut extra_ope_sols: Vec<(f64, Vec<f64>)> = Vec::new();
+    if let Some(scales) = &cfg.extra_thermal_scale_cases {
+        for &sc in scales {
+            let mut f_t = f_sus.clone();
+            for pe in &elems {
+                let dofs = [
+                    pe.start * 6, pe.start * 6 + 1, pe.start * 6 + 2, pe.start * 6 + 3, pe.start * 6 + 4, pe.start * 6 + 5,
+                    pe.end * 6, pe.end * 6 + 1, pe.end * 6 + 2, pe.end * 6 + 3, pe.end * 6 + 4, pe.end * 6 + 5,
+                ];
+                for i in 0..12 { f_t[dofs[i]] += sc * pe.f_therm_glob[i]; }
+            }
+            if let Ok((u_ex, true, _, _)) = solve_case(&f_t, Some(&u_sus)) {
+                extra_ope_sols.push((sc, u_ex));
+            }
+        }
+    }
+
+    // Extract Cold (SUS) and Hot Operating (OPE) active-support natural frequencies!
+    let n_modes = cfg.num_modes.unwrap_or(4);
+    let cold_modes_hz = extract_linearized_modes(dof_count, &fixed_mask, &k_lower_base, &k_sup_cold, &m_lower_base, n_modes);
+    let hot_operating_modes_hz = extract_linearized_modes(dof_count, &fixed_mask, &k_lower_base, &k_sup_hot, &m_lower_base, n_modes);
+
+    // Helper: recover local element end forces [Fx0, Fy0, Fz0, Mx0, My0, Mz0, Fx1, Fy1, Fz1, Mx1, My1, Mz1]
+    let elem_local_forces = |pe: &PreparedPipeElem, u_vec: &[f64], include_therm: bool, include_press: bool| -> [f64; 12] {
+        let mut ug = [0.0; 12];
+        for c in 0..6 {
+            ug[c] = u_vec[pe.start * 6 + c];
+            ug[6 + c] = u_vec[pe.end * 6 + c];
+        }
+        let ul = to_local_12(&ug, &pe.r3);
+        let mut fl = [0.0; 12];
+        for r in 0..12 {
+            let mut s = 0.0;
+            for c in 0..12 { s += pe.k_loc[r][c] * ul[c]; }
+            if include_therm { s -= pe.f_therm_loc[r]; }
+            if include_press { s -= pe.f_press_loc[r]; }
+            fl[r] = s;
+        }
+        fl
+    };
+
+    // Evaluate ASME B31.3 Sustained (SL), Expansion Range (SE = OPE - SUS), and Occasional (SOCC) stresses
+    let sc_mpa = cfg.allowable_sc_pa / 1e6;
+    let sh_mpa = cfg.allowable_sh_pa / 1e6;
+    let f_cyc = cfg.cyclic_factor_f.unwrap_or(1.0).clamp(0.1, 1.2);
+    let occ_allow_mpa = 1.33 * sh_mpa;
+
+    let mut element_stresses = Vec::with_capacity(elems.len());
+    let (mut max_sus_r, mut max_exp_r, mut max_occ_r) = (0.0f64, 0.0f64, 0.0f64);
+
+    for (ei, pe) in elems.iter().enumerate() {
+        let el_spec = &cfg.elements[ei];
+        let f_loc_sus = elem_local_forces(pe, &u_sus, false, true);
+        let f_loc_ope = elem_local_forces(pe, &u_ope, true, true);
+        let f_loc_occ = elem_local_forces(pe, &u_occ, false, true);
+
+        let ii = pe.factors.sif_in_plane_ii;
+        let io = pe.factors.sif_out_plane_io;
+        let ii_sus = (0.75 * ii).max(1.0);
+        let io_sus = (0.75 * io).max(1.0);
+        let s_p_long_mpa = ((el_spec.pressure_pa * pe.od_m) / (4.0 * pe.t_eff_m)) / 1e6;
+
+        let eval_b313_end = |fl: &[f64; 12], end_off: usize, s_p: f64, is_exp: bool| -> f64 {
+            let fax = fl[end_off].abs();
+            let mt = fl[end_off + 3].abs();
+            let mo = fl[end_off + 4].abs(); // local Y bending
+            let mi = fl[end_off + 5].abs(); // local Z bending
+            let (ci, co) = if is_exp { (ii, io) } else { (ii_sus, io_sus) };
+            let sb = ((ci * mi).hypot(co * mo) / pe.z_mod) / 1e6;
+            let st = (mt / (2.0 * pe.z_mod)) / 1e6;
+            if is_exp {
+                (sb * sb + 4.0 * st * st).sqrt()
+            } else {
+                let sa = s_p + (fax / pe.a_metal) / 1e6;
+                ((sa + sb).powi(2) + 4.0 * st * st).sqrt()
+            }
+        };
+
+        let sus_mpa = eval_b313_end(&f_loc_sus, 0, s_p_long_mpa, false)
+            .max(eval_b313_end(&f_loc_sus, 6, s_p_long_mpa, false));
+        let occ_mpa = eval_b313_end(&f_loc_occ, 0, s_p_long_mpa, false)
+            .max(eval_b313_end(&f_loc_occ, 6, s_p_long_mpa, false));
+
+        // Exact algebraic difference EXP = OPE - SUS for thermal expansion stress range!
+        let mut df_exp = [0.0; 12];
+        for k in 0..12 { df_exp[k] = f_loc_ope[k] - f_loc_sus[k]; }
+        let mut exp_mpa = eval_b313_end(&df_exp, 0, 0.0, true).max(eval_b313_end(&df_exp, 6, 0.0, true));
+        for (sc, u_ex) in &extra_ope_sols {
+            let mut f_ex = elem_local_forces(pe, u_ex, false, true);
+            for k in 0..12 { f_ex[k] -= (*sc) * pe.f_therm_loc[k]; }
+            let mut df_a = [0.0; 12];
+            let mut df_b = [0.0; 12];
+            for k in 0..12 { df_a[k] = f_ex[k] - f_loc_sus[k]; df_b[k] = f_loc_ope[k] - f_ex[k]; }
+            exp_mpa = exp_mpa
+                .max(eval_b313_end(&df_a, 0, 0.0, true).max(eval_b313_end(&df_a, 6, 0.0, true)))
+                .max(eval_b313_end(&df_b, 0, 0.0, true).max(eval_b313_end(&df_b, 6, 0.0, true)));
+        }
+
+        let sa_base = f_cyc * (1.25 * sc_mpa + 0.25 * sh_mpa);
+        let sa_allow = if cfg.use_liberal_allowable {
+            sa_base + f_cyc * (sh_mpa - sus_mpa).max(0.0)
+        } else {
+            sa_base
+        };
+
+        let r_sus = sus_mpa / sh_mpa.max(1e-3);
+        let r_exp = exp_mpa / sa_allow.max(1e-3);
+        let r_occ = occ_mpa / occ_allow_mpa.max(1e-3);
+        max_sus_r = max_sus_r.max(r_sus);
+        max_exp_r = max_exp_r.max(r_exp);
+        max_occ_r = max_occ_r.max(r_occ);
+
+        element_stresses.push(PipeElementStressResult {
+            element_id: el_spec.id.clone(),
+            fitting_kind: el_spec.fitting_kind,
+            flexibility_k: pe.factors.flexibility_k,
+            sif_ii: ii,
+            sif_io: io,
+            sus_stress_mpa: sus_mpa,
+            sus_allowable_mpa: sh_mpa,
+            sus_ratio: r_sus,
+            exp_stress_mpa: exp_mpa,
+            exp_allowable_mpa: sa_allow,
+            exp_ratio: r_exp,
+            occ_stress_mpa: occ_mpa,
+            occ_allowable_mpa: occ_allow_mpa,
+            occ_ratio: r_occ,
+        });
+    }
+
+    let mut support_reactions = Vec::with_capacity(cfg.supports.len());
+    let mut lifted_cnt = 0usize;
+    for (si, sup) in cfg.supports.iter().enumerate() {
+        let (nid, kind_str) = match sup {
+            NonlinearPipeSupport::Anchor { node_index } => (*node_index, "Anchor"),
+            NonlinearPipeSupport::RestY { node_index, .. } => (*node_index, "RestY (+Y Lift/Fric)"),
+            NonlinearPipeSupport::GuideGap { node_index, .. } => (*node_index, "GuideGap"),
+            NonlinearPipeSupport::LimitStop { node_index, .. } => (*node_index, "LimitStop"),
+            NonlinearPipeSupport::SpringHanger { node_index, .. } => (*node_index, "SpringHanger"),
+        };
+        if ope_sups[si].lifted { lifted_cnt += 1; }
+        let d0 = nid * 6;
+        support_reactions.push(PipeSupportReactionResult {
+            support_index: si,
+            node_index: nid,
+            kind: kind_str.into(),
+            sus_status: sus_sups[si].status.clone(),
+            ope_status: ope_sups[si].status.clone(),
+            sus_reaction_n: sus_sups[si].reaction_n,
+            ope_reaction_n: ope_sups[si].reaction_n,
+            ope_moment_nm: ope_sups[si].moment_nm,
+            ope_friction_n: ope_sups[si].friction_n,
+            ope_disp_mm: [u_ope[d0] * 1000.0, u_ope[d0 + 1] * 1000.0, u_ope[d0 + 2] * 1000.0],
+        });
+    }
+
+    let mut ope_disp_m = Vec::with_capacity(n_nodes);
+    let mut max_ope_disp_mm = 0.0f64;
+    for n in 0..n_nodes {
+        let d = [u_ope[n * 6], u_ope[n * 6 + 1], u_ope[n * 6 + 2]];
+        max_ope_disp_mm = max_ope_disp_mm.max(norm3(d) * 1000.0);
+        ope_disp_m.push(d);
+    }
+
+    Ok(NonlinearPipeStressResult {
+        dof_count,
+        sus_converged: sus_ok,
+        ope_converged: ope_ok,
+        occ_converged: occ_ok,
+        max_sus_ratio: max_sus_r,
+        max_exp_ratio: max_exp_r,
+        max_occ_ratio: max_occ_r,
+        passes_b313: max_sus_r <= 1.0 && max_exp_r <= 1.0 && max_occ_r <= 1.0,
+        lifted_support_count_ope: lifted_cnt,
+        max_ope_disp_mm,
+        cold_modes_hz,
+        hot_operating_modes_hz,
+        support_reactions,
+        element_stresses,
+        ope_disp_m,
+    })
+}
