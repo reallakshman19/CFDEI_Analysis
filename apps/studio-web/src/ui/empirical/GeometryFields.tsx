@@ -21,7 +21,7 @@ export function GeometryFields({method,inputs,commit,provenance}:{
     {geometryKeys[method].map(k=>{
       const bound=PARAM_BOUNDS[k],value=inputs[k];
       return <div key={k} className="min-w-24 max-w-44 flex-1">
-        <SizeField provenance={provenance[k]??{source:"missing"}} label={bound?.label??k.replaceAll("_"," ")} testId={"geometry-"+k} bound={bound}
+        <SizeField provenance={provenance[k]??((k==="route_z_m"||k==="elev_y_m")?{source:"preset",detail:"Coplanar 0 m"}:{source:"missing"})} label={bound?.label??k.replaceAll("_"," ")} testId={"geometry-"+k} bound={bound}
           value={typeof value==="number"?value:undefined} onClear={()=>commit(k,"")} onCommit={v=>commit(k,v)}/>
       </div>;
     })}

@@ -19,6 +19,7 @@ import {triggerTextDownload} from "../eiReportExporter";
 import "./workbench.css";
 
 import {StudyPanel} from "./StudyPanel";
+import {ValidateFixPanel} from "./ValidateFixPanel";
 import type {Engines} from "./meshStudies";
 type Props={
  engines:Engines;
@@ -193,7 +194,7 @@ export default function ModelWorkbench(p:Props) {
             const pos=[...start.positionM] as Vec3;pos[i]=v;
             commit({...net,nodes:net.nodes.map(n=>n.id===start.id?{...n,positionM:pos}:n)},"Move "+start.label);
           }}/></label>)}</div>
-        <PartEditor key={start.id+start.kind+JSON.stringify(start.installed)} node={start} layout={layout}
+        <PartEditor key={start.id+start.kind+JSON.stringify(start.installed)} node={start} layout={layout} net={net}
           update={(next,label)=>commit({...net,nodes:net.nodes.map(n=>n.id===next.id?next:n)},label)}/></>}
       <label>{span?"Override section":"Next section"} · ASME B36
         <select aria-label="Pipe section" value={nps?nps+"/"+sch:""} onChange={e=>selectSection(e.target.value)}>
@@ -237,10 +238,8 @@ export default function ModelWorkbench(p:Props) {
       </>}
     </div>}
     {tab==="Validate"&&<>
-      <h3>Model review</h3>
-      {!bound&&<><p>{layout.bodies.size} installed parts · {layout.issues.length} geometry warnings</p>
-        {layout.issues.map((i,k)=><button key={k} className="mf-issue"
-          onClick={()=>focus(selectedIds.has(i.id)?"node":"segment",i.id)}>{i.message}</button>)}</>}
+      <h3>Continuity &amp; Topology Review</h3>
+      {!bound&&<ValidateFixPanel net={net} commit={commit} focus={focus}/>}
       <p>{net.segments.length} spans · {anchorCount} restraint laws</p>
       {net.nodes.flatMap(n=>(n.supports??[]).filter(s=>s.family==="GUIDE"&&s.gapMm!==undefined&&net.structuralSource).map(s=>
         <label key={s.id}>{s.id} · guide gap (mm)

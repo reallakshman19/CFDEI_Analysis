@@ -141,37 +141,48 @@ export function StudioRibbon(props: StudioRibbonProps) {
           ))}
         </div>
       ) : props.workspace === "piping" ? (
-        <div className="flex flex-wrap items-center gap-1.5 font-mono text-[11px] text-amber-200">
-          <span>EI AVIFF AIV/FIV Network</span>
+        <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-amber-200">
+          <span className="font-medium">Piping &amp; Vibration</span>
           <span className="rounded bg-emerald-950 px-1.5 py-0.5 text-[10px] text-emerald-300">Low &lt;0.3</span>
           <span className="rounded bg-amber-950 px-1.5 py-0.5 text-[10px] text-amber-300">Med 0.3–0.5</span>
           <span className="rounded bg-rose-950 px-1.5 py-0.5 text-[10px] text-rose-300">High ≥0.5</span>
           {props.onNewBlankPiping && (
-            <button type="button" onClick={props.onNewBlankPiping} className={`${BTN} bg-amber-600 text-white hover:bg-amber-500`}>+ Blank</button>
+            <button type="button" onClick={props.onNewBlankPiping} className={`${BTN} bg-amber-600 text-white hover:bg-amber-500`}>+ Blank Model</button>
           )}
-          <button type="button" onClick={props.onOpenSbcAnalyzer} className={`${BTN} bg-sky-700 text-white hover:bg-sky-600`}>SBC / TW (M1)</button>
-          <button type="button" onClick={props.onOpenAcousticNet} className={`${BTN} bg-purple-700 text-white hover:bg-purple-600`}>Acoustic Net (V1.1)</button>
-          <button type="button" onClick={props.onOpenSurgeNet} className={`${BTN} bg-sky-700 text-white hover:bg-sky-600`}>Surge Net (V1.2)</button>
-          <button type="button" onClick={props.onOpenFluidDynamics} className={`${BTN} bg-indigo-700 text-white hover:bg-indigo-600`}>Surge / TMM</button>
-          <button type="button" onClick={props.onOpenPipeStress} className={`${BTN} bg-orange-700 text-white hover:bg-orange-600`}>B31.3 Stress (V1.3)</button>
-          <button type="button" onClick={props.onOpenShellPsd} className={`${BTN} bg-rose-700 text-white hover:bg-rose-600`}>AIV PSD (M4)</button>
-          <button type="button" onClick={props.onOpenTeeSubmodel} className={`${BTN} bg-emerald-700 text-white hover:bg-emerald-600`}>3D Tee (V2.2)</button>
-          <button type="button" onClick={props.onOpenPlasticity} className={`${BTN} bg-amber-700 text-white hover:bg-amber-600`}>J2 Limit (V2.3)</button>
-          <button type="button" onClick={props.onOpenContactMpc} className={`${BTN} bg-teal-700 text-white hover:bg-teal-600`}>Contact / Bolts (V2.4)</button>
-          <button type="button" onClick={props.onOpenFoamDaemon} className={`${BTN} bg-cyan-600 text-white hover:bg-cyan-500`}>OpenFOAM (V3)</button>
-          <button type="button" onClick={props.onOpenStandardsDossier} className={`${BTN} bg-emerald-600 text-white hover:bg-emerald-500`}>ASME / Dossier (P4)</button>
-          <button type="button" onClick={props.onOpenCfdLbm} className={`${BTN} bg-slate-800 text-cyan-300 hover:bg-slate-700`}>LBM</button>
+          <button type="button" onClick={props.onOpenPipeStress} className={`${BTN} bg-orange-700 text-white hover:bg-orange-600`}>Pipe Stress</button>
+          <button type="button" onClick={props.onOpenStandardsDossier} className={`${BTN} bg-emerald-700 text-white hover:bg-emerald-600`}>ASME DB &amp; Report</button>
+          <details className="relative">
+            <summary className={`${BTN} cursor-pointer list-none bg-slate-800 text-slate-200 hover:bg-slate-700`}>Detailed Solvers ▾</summary>
+            <div className="absolute right-0 top-full z-40 mt-1 grid w-64 grid-cols-2 gap-1 rounded-lg border border-slate-700 bg-slate-900 p-2 shadow-2xl">
+              <button type="button" onClick={props.onOpenSbcAnalyzer} className={`${BTN} bg-slate-800 text-sky-200 hover:bg-slate-700 text-left`}>SBC / Thermowell</button>
+              <button type="button" onClick={props.onOpenAcousticNet} className={`${BTN} bg-slate-800 text-purple-200 hover:bg-slate-700 text-left`}>Acoustic Network</button>
+              <button type="button" onClick={props.onOpenSurgeNet} className={`${BTN} bg-slate-800 text-sky-200 hover:bg-slate-700 text-left`}>Surge Network</button>
+              <button type="button" onClick={props.onOpenFluidDynamics} className={`${BTN} bg-slate-800 text-indigo-200 hover:bg-slate-700 text-left`}>Transient / TMM</button>
+              <button type="button" onClick={props.onOpenShellPsd} className={`${BTN} bg-slate-800 text-rose-200 hover:bg-slate-700 text-left`}>Shell AIV PSD</button>
+              <button type="button" onClick={props.onOpenTeeSubmodel} className={`${BTN} bg-slate-800 text-emerald-200 hover:bg-slate-700 text-left`}>3D Tee Shell</button>
+              <button type="button" onClick={props.onOpenPlasticity} className={`${BTN} bg-slate-800 text-amber-200 hover:bg-slate-700 text-left`}>Plasticity Limit</button>
+              <button type="button" onClick={props.onOpenContactMpc} className={`${BTN} bg-slate-800 text-teal-200 hover:bg-slate-700 text-left`}>Flange Bolts FEA</button>
+              <button type="button" onClick={props.onOpenFoamDaemon} className={`${BTN} bg-slate-800 text-cyan-200 hover:bg-slate-700 text-left`}>OpenFOAM CFD</button>
+              <button type="button" onClick={props.onOpenCfdLbm} className={`${BTN} bg-slate-800 text-cyan-200 hover:bg-slate-700 text-left`}>LBM Airflow</button>
+            </div>
+          </details>
         </div>
       ) : props.workspace === "empirical" ? (
-        <div className="flex flex-wrap items-center gap-1.5 font-mono text-[11px] text-violet-200">
-          <span>EI Empirical Stage 1 Screening · 10 Methods · 35 Benchmarks</span>
-          <button type="button" onClick={props.onOpenSbcAnalyzer} className={`${BTN} bg-sky-700 text-white hover:bg-sky-600`}>SBC / TW (M1)</button>
-          <button type="button" onClick={props.onOpenAcousticNet} className={`${BTN} bg-purple-700 text-white hover:bg-purple-600`}>Acoustic Net (V1.1)</button>
-          <button type="button" onClick={props.onOpenSurgeNet} className={`${BTN} bg-sky-700 text-white hover:bg-sky-600`}>Surge Net (V1.2)</button>
-          <button type="button" onClick={props.onOpenFluidDynamics} className={`${BTN} bg-indigo-700 text-white hover:bg-indigo-600`}>Surge / TMM</button>
-          <button type="button" onClick={props.onOpenFoamDaemon} className={`${BTN} bg-cyan-600 text-white hover:bg-cyan-500`}>OpenFOAM (V3)</button>
-          <button type="button" onClick={props.onOpenStandardsDossier} className={`${BTN} bg-emerald-600 text-white hover:bg-emerald-500`}>ASME / Dossier (P4)</button>
-          <button type="button" onClick={props.onOpenCfdLbm} className={`${BTN} bg-slate-800 text-cyan-300 hover:bg-slate-700`}>LBM CFD</button>
+        <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-200">
+          <span className="font-medium text-sky-200">2D-to-3D Component &amp; Screening Checks</span>
+          <button type="button" onClick={props.onOpenPipeStress} className={`${BTN} bg-orange-700 text-white hover:bg-orange-600`}>Pipe Stress</button>
+          <button type="button" onClick={props.onOpenStandardsDossier} className={`${BTN} bg-emerald-700 text-white hover:bg-emerald-600`}>ASME DB &amp; Report</button>
+          <details className="relative">
+            <summary className={`${BTN} cursor-pointer list-none bg-slate-800 text-slate-200 hover:bg-slate-700`}>Detailed Solvers ▾</summary>
+            <div className="absolute right-0 top-full z-40 mt-1 grid w-60 grid-cols-2 gap-1 rounded-lg border border-slate-700 bg-slate-900 p-2 shadow-2xl">
+              <button type="button" onClick={props.onOpenSbcAnalyzer} className={`${BTN} bg-slate-800 text-sky-200 hover:bg-slate-700 text-left`}>SBC / Thermowell</button>
+              <button type="button" onClick={props.onOpenAcousticNet} className={`${BTN} bg-slate-800 text-purple-200 hover:bg-slate-700 text-left`}>Acoustic Network</button>
+              <button type="button" onClick={props.onOpenSurgeNet} className={`${BTN} bg-slate-800 text-sky-200 hover:bg-slate-700 text-left`}>Surge Network</button>
+              <button type="button" onClick={props.onOpenFluidDynamics} className={`${BTN} bg-slate-800 text-indigo-200 hover:bg-slate-700 text-left`}>Transient / TMM</button>
+              <button type="button" onClick={props.onOpenFoamDaemon} className={`${BTN} bg-slate-800 text-cyan-200 hover:bg-slate-700 text-left`}>OpenFOAM CFD</button>
+              <button type="button" onClick={props.onOpenCfdLbm} className={`${BTN} bg-slate-800 text-cyan-200 hover:bg-slate-700 text-left`}>LBM CFD</button>
+            </div>
+          </details>
         </div>
       ) : (
         <div className="flex flex-wrap items-center gap-1.5">

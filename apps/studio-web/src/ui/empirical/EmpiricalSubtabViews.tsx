@@ -43,18 +43,18 @@ export function EmpiricalSubtabViews(p: EmpiricalSubtabViewsProps) {
         <div>
           <div className="flex items-center gap-2 font-semibold">
             <span className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${p.staleState.stale ? "bg-amber-600 text-slate-950" : "bg-emerald-600 text-slate-950"}`}>
-              {p.staleState.stale ? "STALE / PENDING RUN" : res?.domainStatus==="in_domain" ? "CALCULATED" : "REVIEW REQUIRED"}
+              {p.staleState.stale ? "MODIFIED — RECALCULATE" : res?.domainStatus==="in_domain" ? "WITHIN LIMITS" : "REVIEW NEEDED"}
             </span>
             <span>{meta.label}</span>
           </div>
           <div className="mt-0.5 text-[11px] opacity-90">
             Standard: <span className="font-mono">{meta.standardRef} ({meta.edition})</span> · {p.staleState.reason}
-            {p.linked ? ` · Linked to ${p.linkedModelName ?? "3D Model"}` : " · Detached custom inputs"}
+            {p.linked ? ` · Linked to ${p.linkedModelName ?? "3D Model"}` : " · Standalone Draft"}
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-1.5">
           <button type="button" data-testid="run-calc-btn" onClick={p.onRunCalculation} className="rounded bg-sky-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-sky-500">
-            Run Calculation
+            Run Check
           </button>
           <button type="button" onClick={p.onExportMarkdown} className="rounded border border-slate-700 bg-slate-900 px-2.5 py-1 text-[11px] hover:bg-slate-800">
             Export Receipt (.md)

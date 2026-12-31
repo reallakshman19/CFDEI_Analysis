@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import type {
   EmpiricalCalculatorPort,
   EmpiricalFieldMap,
+  EmpiricalResult,
   EngineeringUnitSystem,
   PersistedEmpiricalState,
   PipingNetworkSpec,
@@ -14,9 +15,11 @@ import { EmpiricalSubtabViews } from "./EmpiricalSubtabViews";
 import { EmpiricalTemplatesPanel } from "./EmpiricalTemplatesPanel";
 import { computeInputDigest, WORKSPACE_CATALOG } from "./empiricalModelBridge";
 import { exportEmpiricalJsonFile, exportMarkdownReceiptFile, exportTemplateJsonFile } from "./empiricalReportExport";
-import { buildEmpirical3dPreview, syncPreviewIntoPipingNetwork } from "./empiricalToPipingPreview";
+import { buildEmpirical3dPreview, insertEmpiricalIntoPipingNetwork, syncPreviewIntoPipingNetwork } from "./empiricalToPipingPreview";
 import { GeometryFields, geometryKeys } from "./GeometryFields";
+import { SpecBar } from "./SpecBar";
 import { fitUsUnits, formatDimValue, PARAM_BOUNDS, ProvenanceBadge } from "./parametric2dCore";
+import { CadIcon, METHOD_ICON } from "../EngineeringIcons";
 import { useEmpiricalPersistence, type EmpiricalHandoffSeed } from "./useEmpiricalPersistence";
 
 export type SubtabViewMode = "2d" | "split" | "3d" | "results" | "templates";
@@ -33,6 +36,15 @@ export interface EmpiricalWorkspaceProps {
   unitSystem?: EngineeringUnitSystem;
   onSyncEditsToPiping?: (net: PipingNetworkSpec, label: string) => void;
   onOpenDetailedTool?: (modal: string, focus?: string) => void;
+}
+
+function formatPlainStatus(snap: { revision: number; result: EmpiricalResult } | null, stale: boolean): string {
+  if (!snap) return "Ready to Check";
+  if (stale) return "Modified · Recalc";
+  const st = snap.result.domainStatus;
+  if (st === "in_domain") return `Within Limits · ${snap.result.band}`;
+  if (st === "out_of_domain") return "Out of Range · Check Limits";
+  return "Review Needed";
 }
 
 export function EmpiricalWorkspace({
@@ -61,24 +73,22 @@ export function EmpiricalWorkspace({
   const latestSnap = curSnaps[0] ?? null;
   const staleState = method ? p.getTabStaleState(method) : { stale: false, reason: "" };
 
-  const [target,setTarget]=useState("");
-  const segment=method&&curLinked?p.segment(method):target||linkedNetwork?.segments[0]?.id;
-  const us=method==="fit"&&curInputs.units==="US"&&engine;
-  const drawing=useMemo(()=>us?us.convertFitUnits(curInputs,"SI"):curInputs,[curInputs,us]);
-  const toDraft=(patch:EmpiricalFieldMap)=>{
-    if(!us)return patch;
-    const result=us.convertFitUnits({...patch,units:"SI"},"US");
+  const [target, setTarget] = useState("");
+  const segment = method && curLinked ? p.segment(method) : target || linkedNetwork?.segments[0]?.id;
+  const us = method === "fit" && curInputs.units === "US" && engine;
+  const drawing = useMemo(() => (us ? us.convertFitUnits(curInputs, "SI") : curInputs), [curInputs, us]);
+  const toDraft = (patch: EmpiricalFieldMap) => {
+    if (!us) return patch;
+    const result = us.convertFitUnits({ ...patch, units: "SI" }, "US");
     delete result.units;
     return result;
   };
-  const commit=(key:string,value:number|string|boolean)=>{
-    if(method)p.updateField(method,key,toDraft({[key]:value})[key]??"");
+  const commit = (key: string, value: number | string | boolean) => {
+    if (method) p.updateField(method, key, toDraft({ [key]: value })[key] ?? "");
   };
-  const ready=method&&geometryKeys[method].some(k=>typeof drawing[k]==="number"&&Number(drawing[k])>0);
-  const canApply=method&&method!=="cavitation"&&method!=="transient";
-  const scope=method==="fip_t26"?"dead-leg length and bore":method==="sbc"||method?.startsWith("thermowell")?"attachment dimensions":
-    method==="aiv_t27"||method==="b313_elbow"||method==="bs7608_fatigue"?"host OD and wall":"host section and free end";
-  const preview3d = useMemo(() => method&&ready ? buildEmpirical3dPreview(method,drawing) : null,[method,drawing,ready]);
+  const ready = method && geometryKeys[method].some((k) => typeof drawing[k] === "number" && Number(drawing[k]) > 0);
+  const canApply = method && method !== "cavitation" && method !== "transient";
+  const preview3d = useMemo(() => (method && ready ? buildEmpirical3dPreview(method, drawing) : null), [method, drawing, ready]);
 
   const staleByTab = useMemo(() => {
     const map: Partial<Record<Exclude<typeof p.activeTab, "benchmarks">, boolean>> = {};
@@ -92,33 +102,53 @@ export function EmpiricalWorkspace({
     if (!method) return;
     if (curLinked) {
       p.detachTabFromModel(method);
-      setStatusBanner(`Detached ${meta?.shortLabel} from 3D model (keeping current parameters as editable user copy).`);
+      setStatusBanner(`Detached ${meta?.shortLabel} from 3D model (kept as custom copy).`);
     } else {
-      if(!linkedNetwork?.segments.length){setStatusBanner("Open a project or draw a segment in 3D Piping first.");return;}
-      const msg = p.syncTabFromModel(method, segment);
-      setStatusBanner(msg);
+      if (!linkedNetwork?.segments.length) {
+        setStatusBanner("Open a piping project or draw a segment in 3D Piping first.");
+        return;
+      }
+      setStatusBanner(p.syncTabFromModel(method, segment));
     }
   };
 
   const handlePushToModel = () => {
     if (!method) return;
-    if (!curLinked||!linkedNetwork||!segment||!onSyncEditsToPiping||p.linkProblem(method)){
-      setStatusBanner(p.linkProblem(method)||"Link a segment before applying geometry.");return;
+    if (!curLinked || !linkedNetwork || !segment || !onSyncEditsToPiping || p.linkProblem(method)) {
+      setStatusBanner(p.linkProblem(method) || "Link a 3D pipe segment before updating.");
+      return;
     }
-    const updated = syncPreviewIntoPipingNetwork(linkedNetwork,method,drawing,segment);
-    if(updated===linkedNetwork){setStatusBanner("No compatible edits. Check dimensions, attachment and end connectivity.");return;}
-    onSyncEditsToPiping(updated, `Synced ${meta?.shortLabel} geometry into 3D Model`);
-    setStatusBanner("Applied geometry to "+segment+". Re-sync before calculating.");
+    const updated = syncPreviewIntoPipingNetwork(linkedNetwork, method, drawing, segment);
+    if (updated === linkedNetwork) {
+      setStatusBanner("Pipe ends are connected to downstream fittings — OD/Wall updated where compatible; use Insert in 3D to add a new span.");
+      return;
+    }
+    onSyncEditsToPiping(updated, `Updated ${meta?.shortLabel} geometry in 3D Piping`);
+    setStatusBanner("Updated 3D Pipe — click Refresh from 3D before re-checking.");
+  };
+
+  const handleInsertTo3d = () => {
+    if (!method || !onSyncEditsToPiping) return;
+    const baseNet: PipingNetworkSpec = linkedNetwork ?? { id: "piping_3d_custom", name: "3D Piping Model", nodes: [], segments: [] };
+    const inserted = insertEmpiricalIntoPipingNetwork(baseNet, method, drawing);
+    if (!inserted) {
+      setStatusBanner("Check dimensions or switch out of read-only imported models before inserting.");
+      return;
+    }
+    onSyncEditsToPiping(inserted.network, inserted.summary);
+    setStatusBanner(inserted.summary + " — click 3D Piping above to inspect.");
   };
 
   const activeTpl = method ? p.templates.find((t) => t.id === p.activeTemplateByTab[method]) : undefined;
   const hist = method ? p.historyByTab[method] : undefined;
+  const currentOdMm = typeof drawing.od_mm === "number" ? drawing.od_mm : typeof drawing.main_od_mm === "number" ? drawing.main_od_mm : typeof drawing.od_m === "number" ? drawing.od_m * 1000 : undefined;
+  const pressureBar = Number(drawing.pressure_bar ?? drawing.pressure_barg ?? 20) || 20;
 
   return (
-    <div onKeyDownCapture={e=>{
-      if(!method||!(e.ctrlKey||e.metaKey)||/INPUT|TEXTAREA|SELECT/.test((e.target as HTMLElement).tagName))return;
-      const key=e.key.toLowerCase();
-      if(key==="z"||key==="y"){e.preventDefault();e.stopPropagation();if(key==="y"||e.shiftKey)p.redoTab(method);else p.undoTab(method);}
+    <div onKeyDownCapture={(e) => {
+      if (!method || !(e.ctrlKey || e.metaKey) || /INPUT|TEXTAREA|SELECT/.test((e.target as HTMLElement).tagName)) return;
+      const key = e.key.toLowerCase();
+      if (key === "z" || key === "y") { e.preventDefault(); e.stopPropagation(); if (key === "y" || e.shiftKey) p.redoTab(method); else p.undoTab(method); }
     }} className="flex h-full min-h-0 flex-1 overflow-hidden bg-slate-950 text-slate-100">
       <EmpiricalBrowser
         activeMethod={p.activeTab}
@@ -136,9 +166,9 @@ export function EmpiricalWorkspace({
             onLoadCase={(caseId) => {
               const found = engine?.listBenchmarks().find((b) => b.id === caseId);
               if (!found) return;
-              p.loadReference(found.methodId,found.inputs,found.id);
+              p.loadReference(found.methodId, found.inputs, found.id);
               setSubtab("results");
-              setStatusBanner(`Copied ${found.id} into editable draft — Run Calculation to sign.`);
+              setStatusBanner(`Loaded ${found.id} into editable draft.`);
             }}
           />
         ) : (
@@ -146,53 +176,74 @@ export function EmpiricalWorkspace({
             <header className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 bg-slate-900/90 px-3 py-2 text-xs">
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-sky-400"><CadIcon id={METHOD_ICON[method]} size={16} /></span>
                   <span className="font-semibold text-white">{meta.label}</span>
-                  <span className="text-slate-400">{curLinked?linkedNetwork?.name:"Detached"}</span>
-                  <span className="rounded border border-sky-800 bg-sky-950/60 px-1.5 py-0.5 font-mono text-[10px] text-sky-300">
-                    {meta.standardRef} ({meta.edition})
+                  <span className="rounded border border-slate-700 bg-slate-950/70 px-1.5 py-0.5 text-[10px] text-slate-300">
+                    {curLinked ? `${linkedNetwork?.name} (Linked)` : "Standalone Draft"}
                   </span>
-                  <span className={`rounded px-1.5 py-0.5 font-mono text-[10px] font-semibold ${staleState.stale ? "bg-amber-600 text-slate-950" : "bg-emerald-700 text-white"}`}>
-                    {!latestSnap?"NOT RUN":staleState.stale?"STALE":`Rev ${latestSnap.revision} · ${latestSnap.result.domainStatus}`}
+                  <span className={`rounded px-2 py-0.5 text-[10px] font-semibold ${staleState.stale ? "bg-amber-600 text-slate-950" : "bg-emerald-700 text-white"}`}>
+                    {formatPlainStatus(latestSnap, staleState.stale)}
                   </span>
                 </div>
-                {(p.storageError||p.linkProblem(method))&&<div className="text-amber-300">{p.storageError||p.linkProblem(method)}</div>}
+                {(p.storageError || p.linkProblem(method)) && <div className="text-amber-300">{p.storageError || p.linkProblem(method)}</div>}
                 {statusBanner && <div className="mt-0.5 text-[11px] text-sky-300">{statusBanner}</div>}
               </div>
 
               <div className="flex flex-wrap items-center gap-1.5">
-                {linkedNetwork&&<select aria-label="Source segment" className="max-w-36 bg-slate-950 p-1" disabled={curLinked} value={segment??""} onChange={e=>setTarget(e.target.value)}>
-                  {linkedNetwork.segments.map(s=><option key={s.id} value={s.id}>{s.label} · {s.id}</option>)}
-                </select>}
+                {linkedNetwork && (
+                  <select aria-label="Source segment" className="max-w-40 rounded border border-slate-700 bg-slate-950 px-1.5 py-1 text-[11px]" disabled={curLinked} value={segment ?? ""} onChange={(e) => setTarget(e.target.value)}>
+                    {linkedNetwork.segments.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
+                  </select>
+                )}
                 <button
                   type="button"
                   data-testid="link-model-btn"
                   onClick={handleLinkToggle}
-                  className={`rounded border px-2 py-1 text-[11px] font-medium ${curLinked ? "border-emerald-600 bg-emerald-950/70 text-emerald-200" : "border-slate-700 bg-slate-800 text-slate-200"}`}
+                  className={`inline-flex items-center gap-1 rounded border px-2 py-1 text-[11px] font-medium ${curLinked ? "border-emerald-600 bg-emerald-950/70 text-emerald-200" : "border-slate-700 bg-slate-800 text-slate-200 hover:bg-slate-700"}`}
                 >
-                  {curLinked ? `Linked Rev ${linkedRevision ?? 0} (Detach)` : "Link to 3D Model"}
+                  <CadIcon id="link" size={13} />
+                  {curLinked ? "Linked · Detach" : "Link 3D Pipe"}
                 </button>
                 {curLinked && (
-                  <button type="button" onClick={() => { setStatusBanner(p.syncTabFromModel(method, segment)); }} className="rounded border border-emerald-700 bg-slate-900 px-2 py-1 text-[11px] text-emerald-300">
-                    Re-Sync Model
+                  <button type="button" onClick={() => { setStatusBanner(p.syncTabFromModel(method, segment)); }}
+                    className="rounded border border-emerald-700 bg-slate-900 px-2 py-1 text-[11px] text-emerald-300 hover:bg-slate-800">
+                    Refresh
                   </button>
                 )}
                 {activeTpl?.immutable ? (
-                  <button type="button" data-testid="make-own-btn" onClick={() => { p.makeMyOwn(method); setStatusBanner("Created editable custom template copy."); }} className="rounded border border-sky-600 bg-sky-900/60 px-2 py-1 text-[11px] text-sky-100">
-                    Make It My Own
+                  <button type="button" data-testid="make-own-btn" onClick={() => { p.makeMyOwn(method); setStatusBanner("Created editable custom template copy."); }}
+                    className="inline-flex items-center gap-1 rounded border border-sky-600 bg-sky-900/60 px-2 py-1 text-[11px] text-sky-100 hover:bg-sky-800/70">
+                    <CadIcon id="copy" size={13} />
+                    Save Copy
                   </button>
                 ) : (
-                  <button type="button" data-testid="save-tpl-btn" onClick={() => { p.saveTemplate(method); setStatusBanner(`Saved template "${activeTpl?.name}".`); }} className="rounded border border-emerald-700 bg-emerald-900/50 px-2 py-1 text-[11px] text-emerald-100">
+                  <button type="button" data-testid="save-tpl-btn" onClick={() => { p.saveTemplate(method); setStatusBanner(`Saved "${activeTpl?.name}".`); }}
+                    className="inline-flex items-center gap-1 rounded border border-emerald-700 bg-emerald-900/50 px-2 py-1 text-[11px] text-emerald-100">
+                    <CadIcon id="ok" size={13} />
                     Save Template
                   </button>
                 )}
-                <button type="button" data-testid="start-blank-btn" onClick={() => { p.startBlank(method); setStatusBanner("Started blank editable template."); }} className="rounded border border-slate-700 bg-slate-800 px-2 py-1 text-[11px]">
-                  Start Blank
+                <button type="button" data-testid="start-blank-btn" onClick={() => { p.startBlank(method); setStatusBanner("Started blank draft."); }}
+                  className="rounded border border-slate-700 bg-slate-800 px-2 py-1 text-[11px] hover:bg-slate-700">
+                  Blank
                 </button>
-                {curLinked&&canApply&&<button type="button" data-testid="push-3d-btn" onClick={handlePushToModel} className="rounded border border-amber-700 bg-amber-950/60 px-2 py-1 text-[11px] text-amber-200">
-                  Apply {scope}
-                </button>}
-                <button type="button" data-testid="run-calc-header-btn" onClick={() => { const s = p.runTabCalculation(method); setStatusBanner(`Revision ${s.revision} · ${s.result.domainStatus} · See Results & Checks`); }} className="rounded bg-sky-600 px-3 py-1 font-semibold text-white hover:bg-sky-500">
-                  Run Calculation
+                {curLinked && canApply && (
+                  <button type="button" data-testid="push-3d-btn" onClick={handlePushToModel}
+                    className="rounded border border-amber-700 bg-amber-950/60 px-2 py-1 text-[11px] text-amber-200 hover:bg-amber-900/60">
+                    Update 3D Pipe
+                  </button>
+                )}
+                {onSyncEditsToPiping && (
+                  <button type="button" data-testid="insert-3d-btn" onClick={handleInsertTo3d}
+                    className="inline-flex items-center gap-1 rounded border border-emerald-700 bg-emerald-950/70 px-2 py-1 text-[11px] text-emerald-200 hover:bg-emerald-900/70">
+                    <CadIcon id="insert" size={13} />
+                    Insert in 3D
+                  </button>
+                )}
+                <button type="button" data-testid="run-calc-header-btn" onClick={() => { const s = p.runTabCalculation(method); setStatusBanner(`Checked · ${s.result.band} (${s.result.lof !== null ? `LOF ${s.result.lof.toFixed(3)}` : "See Results"})`); }}
+                  className="inline-flex items-center gap-1 rounded bg-sky-600 px-3 py-1 font-semibold text-white hover:bg-sky-500">
+                  <CadIcon id="run" size={13} />
+                  Run Check
                 </button>
               </div>
             </header>
@@ -200,11 +251,11 @@ export function EmpiricalWorkspace({
             <nav className="flex items-center justify-between border-b border-slate-800 bg-slate-950 px-3 py-1 text-[11px]">
               <div className="flex items-center gap-1">
                 {([
-                  ["2d", "2D Parametric"],
+                  ["2d", "2D Drawing"],
                   ["split", "Split 2D + 3D"],
-                  ["3d", "3D Synchronized"],
+                  ["3d", "3D View"],
                   ["results", "Results & Checks"],
-                  ["templates", "Inputs & Templates"],
+                  ["templates", "Properties & Templates"],
                 ] as Array<[SubtabViewMode, string]>).map(([k, lbl]) => (
                   <button
                     key={k}
@@ -217,15 +268,24 @@ export function EmpiricalWorkspace({
                   </button>
                 ))}
               </div>
-              <div className="hidden items-center gap-3 font-mono text-[10px] text-slate-400 md:flex">
+              <div className="hidden items-center gap-3 text-[11px] text-slate-400 md:flex">
+                <span>Standard: <strong className="text-slate-200">{meta.standardRef} ({meta.edition})</strong></span>
                 <span>Template: <strong className="text-slate-200">{activeTpl?.name ?? "Custom"}</strong></span>
-                {latestSnap && <span>Last Run: <strong className={staleState.stale ? "text-amber-300" : "text-emerald-300"}>{latestSnap.result.band}</strong></span>}
               </div>
             </nav>
 
-            {["2d","split","3d"].includes(subtab)&&<GeometryFields key={method} method={method} inputs={drawing} provenance={curProv} commit={commit}/>}
+            {["2d", "split", "3d"].includes(subtab) && (
+              <>
+                <SpecBar method={method} currentOdMm={currentOdMm} designTempC={designTempC} pressureBar={pressureBar}
+                  onApplySpec={(patch, detail) => { p.applySpecPatch(method, toDraft(patch), detail); setStatusBanner(`Applied ${detail}`); }} />
+                <GeometryFields key={method} method={method} inputs={drawing} provenance={curProv} commit={commit} />
+              </>
+            )}
+
             <div className="flex min-h-0 flex-1 overflow-hidden">
-              {!ready&&["2d","split","3d"].includes(subtab)&&<div className="m-auto p-4 text-sm text-slate-400">Enter dimensions above to draw. Missing dimensions have no calculation value.</div>}
+              {!ready && ["2d", "split", "3d"].includes(subtab) && (
+                <div className="m-auto p-4 text-sm text-slate-400">Enter dimensions above to draw. Required values are never auto-guessed.</div>
+              )}
               {ready && (subtab === "2d" || subtab === "split") && (
                 <div className={`min-h-0 overflow-hidden ${subtab === "split" ? "w-1/2 border-r border-slate-800" : "flex-1"}`}>
                   <EmpiricalMethodCanvas key={method}
@@ -236,8 +296,8 @@ export function EmpiricalWorkspace({
                     canRedo={Boolean(hist?.future.length)}
                     onUndo={() => p.undoTab(method)}
                     onRedo={() => p.redoTab(method)}
-                    onBeginGesture={()=>p.beginGesture(method)}
-                    onDragChange={(patch) => p.applyDragPatch(method,toDraft(patch))}
+                    onBeginGesture={() => p.beginGesture(method)}
+                    onDragChange={(patch) => p.applyDragPatch(method, toDraft(patch))}
                     onCommitGesture={() => p.commitDragGesture(method)}
                     onCommitField={commit}
                   />
@@ -247,8 +307,8 @@ export function EmpiricalWorkspace({
               {(subtab === "3d" || subtab === "split") && preview3d && (
                 <div className={`relative min-h-0 overflow-hidden ${subtab === "split" ? "w-1/2" : "flex-1"}`}>
                   <Empirical3dCanvas network={preview3d.network} />
-                  <div className="pointer-events-none absolute left-2 top-2 rounded border border-slate-700/80 bg-slate-950/85 px-2 py-1 text-[10px] text-slate-200">
-                    {preview3d.missing.length?"Illustrative sizes · "+preview3d.missing.join(", ").replaceAll("_"," "):"Local geometry · metres"}
+                  <div className="pointer-events-none absolute left-2 top-2 rounded border border-slate-700/80 bg-slate-950/85 px-2 py-1 text-[11px] text-slate-200">
+                    {preview3d.missing.length ? `Preview scale only — missing: ${preview3d.missing.map((m) => PARAM_BOUNDS[m]?.label ?? m).join(", ")}` : "Live 3D Component & Hardware Preview"}
                   </div>
                 </div>
               )}
@@ -264,11 +324,11 @@ export function EmpiricalWorkspace({
                     linked={curLinked}
                     linkedModelName={linkedNetwork?.name}
                     engine={engine}
-                    onEvidence={csv=>p.updateField(method,"signed_evidence_csv",csv)}
+                    onEvidence={(csv) => p.updateField(method, "signed_evidence_csv", csv)}
                     onRunCalculation={() => { p.runTabCalculation(method); }}
                     onLoadReferenceInputs={(refInputs, label) => {
-                      p.loadReference(method,refInputs,label);
-                      setStatusBanner(`Copied ${label} into editable draft — Run Calculation to evaluate.`);
+                      p.loadReference(method, refInputs, label);
+                      setStatusBanner(`Copied ${label} into editable draft — Run Check to evaluate.`);
                     }}
                     onOpenDetailedTool={onOpenDetailedTool}
                     onExportJson={() => {
@@ -303,33 +363,33 @@ export function EmpiricalWorkspace({
                     onRename={(id, name) => p.renameTemplate(id, name)}
                     onDelete={(id) => p.deleteTemplate(id)}
                     onUndoOpen={() => p.undoOpen(method)}
-                    onImportJson={(raw, fn) => { try{setStatusBanner(p.importJsonPayload(raw,fn).summary);}catch(e){setStatusBanner(String(e));} }}
+                    onImportJson={(raw, fn) => { try { setStatusBanner(p.importJsonPayload(raw, fn).summary); } catch (e) { setStatusBanner(String(e)); } }}
                     onExportActive={() => exportTemplateJsonFile(p.draftTemplate(method), staleState.stale, staleState.reason)}
                     onExportLibrary={() => { const blob = new Blob([p.exportLibraryJson()], { type: "application/json" }); const u = URL.createObjectURL(blob); const a = document.createElement("a"); a.href = u; a.download = "cfdei_templates_library.json"; a.click(); setTimeout(() => URL.revokeObjectURL(u), 1000); }}
                     onChangeField={(k, v) => p.updateField(method, k, v)}
-                    onResetOverride={curLinked ? (k) => { p.syncTabFromModel(method, undefined,k); setStatusBanner(`Reset overrides for ${k} back to linked model.`); } : undefined}
+                    onResetOverride={curLinked ? (k) => { p.syncTabFromModel(method, undefined, k); setStatusBanner(`Reset ${PARAM_BOUNDS[k]?.label ?? k} back to 3D model.`); } : undefined}
                   />
                 </div>
               )}
             </div>
 
-            <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-800 bg-slate-900/70 px-3 py-1 text-[11px] font-mono">
+            <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-800 bg-slate-900/75 px-3 py-1 text-[11px]">
               <div className="flex flex-wrap items-center gap-3 text-slate-300">
                 {meta.requiredKeys.slice(0, 4).map((k) => (
                   <span key={k} className="inline-flex items-center gap-1">
-                    <span className="text-slate-400">{k}:</span>
-                    <span>{typeof curInputs[k] === "number" ? formatDimValue(Number(curInputs[k]), (us&&fitUsUnits[k])||PARAM_BOUNDS[k]?.unit||"") : String(curInputs[k] ?? "—")}</span>
+                    <span className="text-slate-400">{PARAM_BOUNDS[k]?.label ?? k.replaceAll("_", " ")}:</span>
+                    <span className="font-mono">{typeof curInputs[k] === "number" ? formatDimValue(Number(curInputs[k]), (us && fitUsUnits[k]) || PARAM_BOUNDS[k]?.unit || "") : String(curInputs[k] ?? "—")}</span>
                     <ProvenanceBadge entry={curProv[k]} />
                   </span>
                 ))}
               </div>
               <div className="text-slate-300">
                 {latestSnap ? (
-                  <span>
-                    Rev {latestSnap.revision} · {latestSnap.result.band} · LOF={latestSnap.result.lof !== null ? latestSnap.result.lof.toFixed(4) : "HELD"} {staleState.stale ? "(STALE)" : ""}
+                  <span className="font-mono">
+                    {latestSnap.result.band} · {latestSnap.result.lof !== null ? `LOF ${latestSnap.result.lof.toFixed(4)}` : "Review"} {staleState.stale ? "(Modified)" : `(Rev ${latestSnap.revision})`}
                   </span>
                 ) : (
-                  <span className="text-amber-300">Not evaluated yet — click Run Calculation</span>
+                  <span className="text-amber-300">Click Run Check to evaluate</span>
                 )}
               </div>
             </footer>

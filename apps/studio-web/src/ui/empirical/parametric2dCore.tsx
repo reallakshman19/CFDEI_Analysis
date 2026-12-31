@@ -152,15 +152,20 @@ export const PARAM_BOUNDS: Record<string, ParamBound> = {
   v_sg_m_s: { min: 0.1, max: 60, step: 0.5, unit: "m/s", label: "Gas Superficial vSG" },
   outlet_m:{min:0.01,max:2000,step:0.1,unit:"m",label:"Outlet length"},
   station_frac: { min: 0.1, max: 0.9, step: 0.05, unit: "", label: "Station fraction" },
+  density_kg_m3: { min: 0.1, max: 20000, step: 1, unit: "kg/m³", label: "Fluid Density" },
+  velocity_m_s: { min: 0, max: 500, step: 0.5, unit: "m/s", label: "Flow Velocity" },
+  up_pa: { min: 10000, max: 1e8, step: 10000, unit: "Pa", label: "Upstream Pressure" },
+  down_pa: { min: 10000, max: 1e8, step: 10000, unit: "Pa", label: "Downstream Pressure" },
+  mass_kg_s: { min: 0, max: 5000, step: 0.5, unit: "kg/s", label: "Mass Flow" },
 };
 
 const SOURCE_STYLE: Record<EmpiricalFieldSource, { label: string; cls: string }> = {
-  model: { label: "Model", cls: "border-emerald-700/80 bg-emerald-950/70 text-emerald-300" },
-  database: { label: "DB", cls: "border-cyan-700/80 bg-cyan-950/70 text-cyan-300" },
-  preset: { label: "Preset", cls: "border-indigo-700/80 bg-indigo-950/70 text-indigo-300" },
-  override: { label: "Override", cls: "border-amber-700/80 bg-amber-950/70 text-amber-300" },
-  user: { label: "User", cls: "border-sky-700/80 bg-sky-950/70 text-sky-300" },
-  missing: { label: "Missing", cls: "border-rose-700/80 bg-rose-950/70 text-rose-300" },
+  model: { label: "3D Model", cls: "border-emerald-700/80 bg-emerald-950/70 text-emerald-300" },
+  database: { label: "ASME DB", cls: "border-cyan-700/80 bg-cyan-950/70 text-cyan-300" },
+  preset: { label: "Starter", cls: "border-indigo-700/80 bg-indigo-950/70 text-indigo-300" },
+  override: { label: "Edited", cls: "border-amber-700/80 bg-amber-950/70 text-amber-300" },
+  user: { label: "Custom", cls: "border-sky-700/80 bg-sky-950/70 text-sky-300" },
+  missing: { label: "Required", cls: "border-rose-700/80 bg-rose-950/70 text-rose-300" },
 };
 
 export function ProvenanceBadge({ entry }: { entry?: EmpiricalFieldProvenance }) {
@@ -194,7 +199,7 @@ export interface SizeFieldProps {
 
 /** Buffered numeric dimension field (FlangeSection pattern: commits on Enter or blur). */
 export function SizeField({ onClear, label, value, bound, unit, provenance, disabled, onCommit, testId }: SizeFieldProps) {
-  const fmt = (v: number | undefined) => (typeof v === "number" && Number.isFinite(v) ? String(v) : "");
+  const fmt = (v: number | undefined) => (typeof v === "number" && Number.isFinite(v) ? String(Number(v.toPrecision(7))) : "");
   const [draft, setDraft] = useState(fmt(value));
   const [err, setErr] = useState<string | null>(null);
 
