@@ -30,6 +30,7 @@ export type OpenFoamDomainMode =
 export interface OpenFoamCaseSpec {
   /** Three internal pressure planes, ordered in the installed solver frame. */
   pressurePlanesM?: number[];
+  inletRampS?: number;
   caseName: string;
   solver: OpenFoamSolverKind;
   turbulence: OpenFoamTurbulenceModel;

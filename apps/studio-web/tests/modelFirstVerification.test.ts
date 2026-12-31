@@ -1,0 +1,44 @@
+import {expect,it} from "vitest";
+import {Color,Raycaster,Vector3} from "three";
+import {pickInstance,spanBatch} from "../../../packages/viewport-gpu/src/installedGraphic";
+import {serviceSteps} from "../src/ui/piping/supportSweep";
+import {verifyCoordinates} from "../src/ui/piping/independentStations";
+import type {Tee} from "../src/ui/piping/toeDistance";
+
+it("groups exact straight display runs without joining changes in size, direction or band",()=>{
+ const a=spanBatch(6,true),b=spanBatch(6),red=new Color("red"),green=new Color("green");
+ for(const group of [a,b]){
+   group.add([0,0,0],[1,0,0],.1,"a",green);
+   group.add([1,0,0],[2,0,0],.1,"b",green);
+   group.add([2,0,0],[3,0,0],.1,"c",red);
+   group.add([3,0,0],[4,0,0],.2,"d",red);
+   group.add([4,0,0],[4,1,0],.2,"e",red);
+   group.add([4,1,0],[4,0,0],.2,"f",red);
+   group.finish();
+ }
+ expect(a.mesh.count).toBe(5);expect(a.lines.geometry.attributes.position.count).toBe(10);
+ expect(b.mesh.count).toBe(6);
+ b.mesh.visible=false;
+ for(const [i,id] of ["a","b","c","d"].entries()){
+   const ray=new Raycaster(new Vector3(i+.5,0,2),new Vector3(0,0,-1));
+   expect(pickInstance(ray.intersectObject(b.mesh)[0])?.id).toBe(id);
+ }
+});
+it("retains repeated load positions and reversals in user order",()=>{
+ const settings={servicePath:"sweep",thrust:"closed",temperatures:"0",pressures:"0,1,2",
+   sequencePort:"port",sequence:"0,0,0\n0,-1,2\n0,1,-2\n0,0,0",sequenceFactors:"1,2"};
+ const steps=serviceSteps(settings);
+ expect(steps).toHaveLength(24);expect(steps[5].point?.forceN).toEqual([0,-2,4]);
+ expect(steps[6].point?.forceN).toEqual([0,2,-4]);
+ for(const sequence of ["0,0,0","0,0,0\n1,2","0,0,0\n1,,3","0,0,0\nNaN,0,0"])
+   expect(()=>serviceSteps({...settings,sequence})).toThrow();
+});
+it("binds station locations by physical position instead of a node number",()=>{
+ const deck:Tee["deck"]={mesh:{headerOdMm:210,headerWallMm:10,branchOdMm:86,branchWallMm:6,
+   headerLengthM:1,branchLengthM:.5},internalPressurePa:1e6,branchMomentNm:[0,0,0],youngsModulusPa:2e11,poissonsRatio:.3,densityKgM3:7850};
+ const s={angle:0,side:"header" as const,positionsM:[[.044,.1,0],[.05,.1,0]],rawMPa:[1,2]};
+ expect(()=>verifyCoordinates(deck,s)).not.toThrow();
+ expect(()=>verifyCoordinates(deck,{...s,angle:45})).toThrow();
+ expect(()=>verifyCoordinates(deck,{...s,side:"branch"})).toThrow();
+ expect(()=>verifyCoordinates(deck,{...s,positionsM:s.positionsM.slice().reverse()})).toThrow();
+});

@@ -1,16 +1,22 @@
+import {physicalDeck,verifyCoordinates,type StationPair} from "./independentStations";
 import {useRef,useState} from "react";
 import {toeDistance,type Tee} from "./toeDistance";
 import {triggerTextDownload} from "../eiReportExporter";
 
 
-type Sample={angle:number;side:"header"|"branch";s04:number;s10:number;mpa:number};
+type Sample=StationPair&{angle:number;side:"header"|"branch";s04:number;s10:number;mpa:number};
 type Signed={point:number;element:number;facetAxes:number[][];membraneMPa:number[];outerBendingMPa:number[]};
-type Reference={signed?:Signed[];basis?:"mesh-edges";deck:Tee["deck"];method:string;digest:string;rows:Sample[]};
+type Reference={independent?:boolean;meshHash?:string;points?:number;faces?:number;signed?:Signed[];basis?:"mesh-edges";deck:Tee["deck"];method:string;digest:string;rows:Sample[]};
 export const normalized=(value:unknown)=>JSON.stringify(value,(_,o)=>o&&typeof o==="object"&&!Array.isArray(o)?
  Object.fromEntries(Object.keys(o).sort().map(k=>[k,o[k]])):o);
 
 export function compareTee(l:Tee,file:Reference){
- if(!file.method?.trim()||!(/^[0-9a-f]{64}$/i.test(file.digest))||normalized(l.deck)!==normalized(file.deck))
+ const other=file.independent===true;
+ if(other&&(!/^[0-9a-f]{64}$/i.test(file.meshHash??"")||file.signed||file.basis!=="mesh-edges"||
+   ![file.points,file.faces,file.deck.mesh.nCirc].every(n=>Number.isSafeInteger(n)&&n!>0)))
+   throw Error("Check independent mesh and sampling basis.");
+ const key=(d:Tee["deck"])=>normalized(other?physicalDeck(d):d);
+ if(!file.method?.trim()||!(/^[0-9a-f]{64}$/i.test(file.digest))||key(l.deck)!==key(file.deck))
    throw Error("Check source, shell geometry, material and pressure.");
  if(file.basis!==undefined&&file.basis!=="mesh-edges")throw Error("Unknown sampling basis.");
  const distances=toeDistance(l);
@@ -24,7 +30,9 @@ export function compareTee(l:Tee,file:Reference){
  }
  const seen=new Set<string>();
  if(file.rows.length!==16)throw Error("Supply eight angles per side.");
- return file.rows.map(({side,angle,s04,s10,mpa})=>{
+ return file.rows.map(sample=>{
+   const {side,angle,s04,s10,mpa}=sample;
+   if(other)verifyCoordinates(l.deck,sample);
    const id=side+" "+angle;
    const h=l.result.polarHotspots.find(x=>Math.abs(x.angleDeg-angle)<1e-5);
    if(!h||!["header","branch"].includes(side)||seen.has(id)||![angle,s04,s10,mpa].every(Number.isFinite)||
@@ -35,7 +43,8 @@ export function compareTee(l:Tee,file:Reference){
    const [ui04,ui10,ui]=file.basis==="mesh-edges"?[measured.s04,measured.s10,measured.mpa]:side==="header"?[h.header04tMpa,h.header10tMpa,h.headerHotspotMpa]:
      [h.branch04tMpa,h.branch10tMpa,h.branchHotspotMpa];
    if(![ui04,ui10,ui].every(Number.isFinite))throw Error("Missing shell samples.");
-   return {angle,side,s04,s10,mpa,measured,ui04,ui10,ui,errorPct:100*(ui-mpa)/mpa};
+   const stationErrors=[s04,s10].map((s,i)=>s>0?100*((i?ui10:ui04)/s-1):null);
+   return {angle,side,s04,s10,mpa,measured,stationErrors,rawMPa:sample.rawMPa,ui04,ui10,ui,errorPct:100*(ui-mpa)/mpa};
  });
 }
 
@@ -77,6 +86,12 @@ export function TeeReference({level}:{level:Tee}){
    <p role="status">{issue}</p>
    {rows&&report&&<>
     <p>{report.file.basis?"Interpolated":"Raw rings"} · {report.file.method} · {rows.filter(r=>Math.abs(r.errorPct)<=5).length}/16 within 5% · hotspot MPa</p>
+    {report.file.independent&&<details open>
+      <summary>Independent mesh · {report.file.points} nodes · {report.file.faces} faces</summary>
+      <p>{rows.flatMap(r=>r.stationErrors).filter(x=>x!=null&&Math.abs(x)<=5).length}/32 station values within 5% · coordinates checked to 1%</p>
+      <p>0.4t / 1.0t · corner MPa on reference mesh · change from reconstructed reference to UI</p>
+      {rows.map(r=><p key={r.side+r.angle}>{r.side} {r.angle}° · {r.rawMPa?.map(v=>v.toFixed(2)).join(" / ")} · {r.stationErrors.map(v=>v==null?"n/a":v.toFixed(2)+"%").join(" / ")}</p>)}
+    </details>}
     <button onClick={()=>triggerTextDownload("paths.json",JSON.stringify({reference:report.file,rows}),"application/json")}>Export path comparison</button>
     {report.file.signed&&<details>
       <summary>Signed reference components · MPa</summary>

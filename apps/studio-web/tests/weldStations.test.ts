@@ -48,3 +48,13 @@ it("preserves linear pressure scaling and reverses motion under moment reversal"
  expect(c.nodalDispF32.every((u,i)=>Math.abs(u+d.nodalDispF32[i])<1e-10)).toBe(true);
  expect(moment(0).maxDispMm).toBe(0);
 });
+
+it("applies a physical right-hand couple and recovers native surface envelopes",()=>{
+ const {result}=run({branchMomentNm:[350,-220,110],rightHand:true});
+ expect(result.recoveryIssue).toBeUndefined();
+ const {forceN,momentNm}=result.appliedCap!;
+ [350,-220,110].forEach((m,i)=>expect(momentNm[i]).toBeCloseTo(m,7));
+ expect(forceN[1]).toBeCloseTo(Math.PI*54.14**2,6);
+ expect(result.signed?.stations).toHaveLength(96);
+ expect(result.signed!.maxDifferenceMPa).toBeLessThan(.01);
+});

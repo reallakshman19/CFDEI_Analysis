@@ -42,6 +42,11 @@ export function bindFlow(d:Domain,k:CFDKind,v:Record<string,string>,revision:num
  }else spec.stratifiedSlugControl={...mesh,diameterM:diameter,lengthM:d.lengthM,superficialGasMs:number("jg"),
    superficialLiquidMs:number("jl"),gasDensityKgM3:number("air"),gasNuM2s:number("gasNu"),
    surfaceTensionNm:number("tension"),perturbationMs:number("seed")};
+ if(v.ramp?.trim()){
+   const t=number("ramp");
+   if(!(t>0&&t<mesh.durationS))throw Error("Ramp must lie inside the run duration.");
+   spec.inletRampS=t;
+ }
  let s=0;
  if(v.stations?.trim()){
    const locations=v.stations.split(",").map(x=>x.trim()?Number(x):NaN);

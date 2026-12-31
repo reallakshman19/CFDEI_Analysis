@@ -24,7 +24,7 @@ export const methods:Record<Method,{title:string;scope:string;levels:string}>={
 export const settings={
   added:["Lagging · kg/m",4],allowable:["Sc = Sh · MPa",138],alpha:["Expansion · µm/m/K",12.8],modes:["Modes",4],
   young:["E · GPa",192.4],nu:["Poisson ratio",.3],rho:["Metal · kg/m³",7850],contents:["Contents · kg/m³",18],
-  header:["Header cut · m",1],branch:["Branch cut · m",.5],pressure:["Internal · MPa",1],moment:["Local Mx · N m",0],
+  header:["Header cut · m",1],branch:["Branch cut · m",.5],pressure:["Internal · MPa",1],moment:["Local Mx · N m",0],my:["Local My · N m",0],mz:["Local Mz · N m",0],
   lo:["Start · Hz",5],hi:["Stop · Hz",150],samples:["Frequencies",291],source:["Flow · m³/s",.001],
   damping:["Damping factor",.012],viscosity:["Viscosity · m²/s",.000012],
   gap:["Channel gap · m",.1],speed:["Mean · m/s",.1],kinematic:["Viscosity · m²/s",.001],
@@ -32,7 +32,7 @@ export const settings={
 } as const;
 export type Param=keyof typeof settings;
 export const params:Record<Method,Param[]>={
-  beam:["contents","added"],branch:["young","nu","rho","contents","allowable","alpha","modes"],tee:["header","branch","pressure","moment","young","nu","rho"],
+  beam:["contents","added"],branch:["young","nu","rho","contents","allowable","alpha","modes"],tee:["header","branch","pressure","moment","my","mz","young","nu","rho"],
   acoustic:["lo","hi","samples","source","damping","viscosity"],channel:["gap","speed","kinematic","columns","depth","steps","stride","temp"]
 };
 
@@ -55,7 +55,7 @@ export function cancelStudy(engines:Engines,method:Method){
   if(method==="tee")engines.tee?.cancelAdvancedWasm?.();
 }
 export async function runLevel(method:Method,state:EngineeringWorkspaceState,layout:InstalledLayout,
-  engines:Engines,id:string,n:number,p:Record<Param,number>,signal:AbortSignal,stationLayout?:TeeSubmodelStaticRequest["stationLayout"]):Promise<Level>{
+  engines:Engines,id:string,n:number,p:Record<Param,number>,signal:AbortSignal,stationLayout?:TeeSubmodelStaticRequest["stationLayout"],rightHand=false):Promise<Level>{
   const start=performance.now(),stamp=()=>({n,elapsedMs:performance.now()-start});
   if(signal.aborted)throw Error("Cancelled");
   const net=state.pipingNetwork;
@@ -81,7 +81,9 @@ export async function runLevel(method:Method,state:EngineeringWorkspaceState,lay
   if(method==="tee"){
     if(!engines.tee)throw Error("Shell WASM unavailable");
     const deck=localTee(layout,id,n,material,p.header,p.branch,p.pressure*1e6,p.moment);
+    deck.branchMomentNm=[p.moment,p.my,p.mz];
     if(stationLayout)deck.stationLayout=stationLayout;
+    if(rightHand)deck.rightHand=true;
     const result=await engines.tee.solveStaticSubmodel(deck);
     return {kind:method,deck,result,...stamp()};
   }

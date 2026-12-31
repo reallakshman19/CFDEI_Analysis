@@ -3,6 +3,7 @@ on:
   pull_request:
     paths:
       - 'apps/studio-web/src/app/phaseMonitors.ts'
+      - 'apps/studio-web/src/app/inletRamp.ts'
       - 'apps/studio-web/tests/installedVerification.test.ts'
       - 'scripts/read-installed-flow.py'
       - '.github/workflows/installed-verification.yml'
@@ -18,6 +19,7 @@ jobs:
         tag: [insert-64, insert-72, insert-80, stratified-80, stratified-96, stratified-120, insert-64-half, insert-72-half, insert-80-half, stratified-80-half, stratified-96-half, stratified-120-half]
     env:
       INSTALLED_FLOW_DIR: ${{ github.workspace }}/cases
+      RAMP_STUDY: "1"
       TAG: ${{ matrix.tag }}
     steps:
       - uses: actions/checkout@v4

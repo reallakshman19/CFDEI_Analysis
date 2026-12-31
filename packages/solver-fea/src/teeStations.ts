@@ -1,12 +1,14 @@
+import {signedStations} from "./teeSigned";
+import {cross3,minus,plus,type Vec3} from "@g3d/core-contracts";
 import type {TeeSubmodelStaticRequest as Request,TeeSubmodelStaticResult as Result} from "@g3d/core-contracts";
-type Mesh={
+export type Mesh={
  node_coords:number[];quad_conn:number[];elem_thickness_m:number[];elem_region:number[];
  supports:{node_index:number;fixed_dofs:boolean[]}[];
  weld_toe_ring:number[];header_04t_ring:number[];header_10t_ring:number[];
  branch_04t_ring:number[];branch_10t_ring:number[];branch_top_ring:number[];
  header_mean_radius_m:number;branch_mean_radius_m:number;
 };
-type Static={nodal_von_mises_f32:number[];nodal_disp_f32:number[];max_disp_m:number;max_von_mises_pa:number;dof_count:number};
+export type Static={nodal_von_mises_f32:number[];nodal_disp_f32:number[];max_disp_m:number;max_von_mises_pa:number;dof_count:number};
 
 function coordinates(length:number,t:number,n:number,graded:boolean){
  if(!(length>t&&t>0&&n>=3))throw Error("Insufficient length beyond the second weld station.");
@@ -79,11 +81,19 @@ export function positionStations(mesh:Mesh,req:Request){
 export function stationSolve(mesh:Mesh,req:Request,solve:(input:object)=>Static):Result{
  positionStations(mesh,req);
  const n=mesh.weld_toe_ring.length,p=req.internalPressurePa,r=mesh.branch_mean_radius_m;
- const [mx,my,mz]=req.branchMomentNm,arm=n*r/2;
+ const [mx,my,mz]=req.branchMomentNm.map(v=>req.rightHand?-v:v),arm=n*r/2;
  const nodal_loads=mesh.branch_top_ring.map((node_index,i)=>{
    const a=2*Math.PI*i/n,s=Math.sin(a),c=Math.cos(a);
    return {node_index,load_6dof:[-my*s/(n*r),p*Math.PI*r*r/n+(mx*s-mz*c)/arm,my*c/(n*r),0,0,0]};
  });
+ const originM:Vec3=[0,mesh.node_coords[3*mesh.branch_top_ring[0]+1],0];
+ const forcesN=nodal_loads.map(v=>v.load_6dof.slice(0,3) as Vec3);
+ const forceN=forcesN.reduce(plus,[0,0,0] as Vec3);
+ const momentNm=nodal_loads.reduce((a,v,i)=>{
+   const j=3*v.node_index,x=mesh.node_coords;
+   return plus(a,cross3(minus([x[j],x[j+1],x[j+2]],originM),forcesN[i]));
+ },[0,0,0] as Vec3);
+ const appliedCap={forceN,momentNm,originM,forcesN,nodes:Array.from(mesh.branch_top_ring)};
  const s=solve({node_coords:mesh.node_coords,quad_conn:mesh.quad_conn,elem_thickness_m:mesh.elem_thickness_m,
    thickness_m:req.mesh.headerWallMm/1000,youngs_modulus_pa:req.youngsModulusPa,poissons_ratio:req.poissonsRatio,
    density_kg_m3:req.densityKgM3,supports:mesh.supports,uniform_pressure_pa:p,nodal_loads});
@@ -98,7 +108,11 @@ export function stationSolve(mesh:Mesh,req:Request,solve:(input:object)=>Static)
  const h=Math.max(...polarHotspots.map(t=>t.headerHotspotMpa)),b=Math.max(...polarHotspots.map(t=>t.branchHotspotMpa));
  const peak=(i:number)=>Math.max(polarHotspots[i].headerHotspotMpa,polarHotspots[i].branchHotspotMpa);
  const hoop=p*mesh.header_mean_radius_m/(req.mesh.headerWallMm*1000);
- return {nodeCount:mesh.node_coords.length/3,quadCount:mesh.quad_conn.length/4,dofCount:s.dof_count,
+ let signed:Result["signed"],recoveryIssue:string|undefined;
+ if(req.rightHand){
+   try{signed=signedStations(mesh,req,s);}catch(err){recoveryIssue=String(err);}
+ }
+ return {appliedCap,signed,recoveryIssue,nodeCount:mesh.node_coords.length/3,quadCount:mesh.quad_conn.length/4,dofCount:s.dof_count,
    barlowHoopMpa:hoop,maxDispMm:s.max_disp_m*1000,maxVonMisesMpa:s.max_von_mises_pa/1e6,
    maxHeaderHotspotMpa:h,maxBranchHotspotMpa:b,governingScf:hoop>1e-4?Math.max(h,b)/hoop:1,
    saddleHotspotMpa:Math.max(peak(0),peak(n/2)),crotchHotspotMpa:Math.max(peak(n/4),peak(3*n/4)),

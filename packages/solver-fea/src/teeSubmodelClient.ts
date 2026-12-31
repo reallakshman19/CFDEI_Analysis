@@ -250,7 +250,7 @@ export class TeeSubmodelClient implements TeeSubmodelPort {
       poissons_ratio: req.poissonsRatio,
       density_kg_m3: req.densityKgM3,
       internal_pressure_pa: req.internalPressurePa,
-      branch_moment_nm: req.branchMomentNm,
+      branch_moment_nm: req.rightHand?req.branchMomentNm.map(x=>-x):req.branchMomentNm,
     });
 
     const polarHotspots: TeeWeldHotspotAngle[] = (raw.polar_hotspots ?? []).map((p: Record<string, number>) => ({

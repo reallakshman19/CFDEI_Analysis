@@ -84,6 +84,9 @@ export function InstalledFlow({model,revision,stored,store}:Props){
      </label>)}</div>
      {!insert&&2*Math.max(+v.jg,+v.jl)*+v.step*+v.axial/model.lengthM>.5&&<p className="mf-alert">Inlet Courant number exceeds 0.5. Set maximum step to {Math.floor(2.5e8*model.lengthM/(+v.axial*Math.max(+v.jg,+v.jl)))/1e9} s or less.</p>}
      <p>Local +X · {model.axis.join(" / ")}<br/>{insert?"inlet":"inletAir + inletWater"} → {model.inlet}<br/>outlet → {model.outlet}<br/>walls · {model.walls.length} host spans</p>
+     <label>Linear inlet ramp · s<input aria-label="Inlet ramp" type="number" step="any" placeholder="Blank keeps original inlet"
+       value={v.ramp??""} onChange={e=>edit("ramp",e.target.value)}/></label>
+     {v.ramp?.trim()&&<p>OpenFOAM starts at rest and ramps both inlet velocities to their specified values. Reduced and empirical checks use the plateau only.</p>}
      <label>Pressure stations from inlet · m<input aria-label="Pressure stations" value={v.stations??""}
        placeholder="Three distances, optional" onChange={e=>edit("stations",e.target.value)}/></label>
      <button onClick={()=>store(v)}>Store CFD inputs</button>

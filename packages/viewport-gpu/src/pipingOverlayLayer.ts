@@ -68,10 +68,16 @@ export class PipingOverlayLayer {
   private markers=new Map<string,{pos:THREE.Vector3;r:number;axis:Vec3Tuple}>();
   private marker?:THREE.Mesh;
   private batch?:ReturnType<typeof spanBatch>;
+  private merged?:ReturnType<typeof spanBatch>;
+  private combine=false;
   private lightweight=false;
-  centerlines(enable:boolean){
+  centerlines(enable:boolean,combine=false){
     this.lightweight=enable;
-    if(this.batch){this.batch.mesh.visible=!enable;this.batch.lines.visible=enable;}
+    this.combine=combine;
+    if(this.batch){
+      this.batch.mesh.visible=!enable&&!combine;this.batch.lines.visible=enable&&!combine;
+      if(this.merged){this.merged.mesh.visible=!enable&&combine;this.merged.lines.visible=enable&&combine;}
+    }
   }
 
   private highlight(id:string|null){
@@ -102,6 +108,7 @@ export class PipingOverlayLayer {
 
     const layout=spec.nodes.some(n=>n.installed)?installPiping(spec):null;
     const batch=spec.segments.length>=500?spanBatch(spec.segments.length):null;
+    const merged=batch?spanBatch(spec.segments.length,true):null;
     const nodeMap = new Map<string, PipingNodeSpec>(spec.nodes.map((n) => [n.id, n]));
     const incSegsByNode = new Map<string, PipingSegmentSpec[]>();
     const maxRadiusByNode = new Map<string, number>();
@@ -164,6 +171,7 @@ export class PipingOverlayLayer {
         }, this.pickTargets);
         this.root.add(grp);
       } else if(batch){
+        merged!.add(a.positionM,b.positionM,radiusM,seg.id,this.bandMaterials[band].color);
         batch.add(a.positionM,b.positionM,radiusM,seg.id,this.bandMaterials[band].color);
       } else {
         const mesh = new THREE.Mesh(new THREE.CylinderGeometry(radiusM, radiusM, lenM, 20), this.bandMaterials[band]);
@@ -180,7 +188,9 @@ export class PipingOverlayLayer {
     this.batch=batch??undefined;
     if(batch){
       this.root.add(batch.mesh,batch.lines);this.pickTargets.push(batch.mesh);
-      batch.finish();this.centerlines(this.lightweight);
+      this.merged=merged!;
+      this.root.add(merged!.mesh,merged!.lines);
+      batch.finish();merged!.finish();this.centerlines(this.lightweight,this.combine);
     }
 
     // 2. Render junctions, inline node valves/flanges, protocol supports, attachments, and rings
@@ -358,7 +368,7 @@ export class PipingOverlayLayer {
   }
 
   private clearMeshes(): void {
-    this.batch=undefined;this.pickTargets.length = 0;this.marker=undefined;this.markers.clear();
+    this.merged=undefined;this.batch=undefined;this.pickTargets.length = 0;this.marker=undefined;this.markers.clear();
     const keep = new Set<THREE.Material>([
       this.bandMaterials.low,
       this.bandMaterials.medium,

@@ -88,3 +88,26 @@ export async function contactTrial({page,click,choose,fill,download,shot,checks}
  }
  assert.equal(checks.filter(q=>q.solved===12).length,2,JSON.stringify(checks));
 }
+
+export async function sweepTrial(args,out){
+ const {page,click,choose,fill,download,shot,checks}=args;
+ await reopenService({...args,paths:async()=>{}},out+"/P-1366-1-with-inputs.g3d.json");
+ await click("Analysis");await choose("Study type","assembly");
+ await fill("Load & mass reference","Endpoint load cycles, frictionless elastic study");
+ await choose("Assembly grade","SA_106_B");await fill("Table temperature · °C",200);
+ await choose("Assembly study","service");await choose("Pressure transfer","cut");await page.getByLabel("External N-7").check();
+ await fill("Gauges · MPa","0,1,2");await fill("Temperature rises · K","0,110");
+ await choose("Service boundaries","both");await choose("Load path","sweep");
+ await page.getByLabel("Sweep port").selectOption({label:"N-7"});
+ await fill("Scale factors","1,1.25");await fill("Rest friction μ",0);
+ await fill("Fx, Fy, Fz per step · N",["0,0,0","0,3500,0","0,3500,900","0,0,900","0,-500,0","0,-500,-900","0,3500,-900","0,0,0"].join("\n"));
+ await page.getByRole("checkbox",{name:/I reviewed the service/}).check();
+ await shot("sweep-input");await click("Run service combinations");
+ await page.getByRole("button",{name:"Export service matrix"}).waitFor({timeout:300000});
+ const m=JSON.parse(await download("Export service matrix","sequence.json"));
+ assert.equal(m.rows.length,192);
+ const failures=m.rows.filter(x=>!x.service);
+ checks.push({cases:m.rows.length,failed:failures.length,issues:[...new Set(failures.map(x=>x.issue))]});
+ assert.equal(failures.length,0,JSON.stringify(checks));
+ for(const i of [2,3,5,191]){await choose("Service case",String(i));await shot("sweep-"+i);}
+}

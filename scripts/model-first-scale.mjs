@@ -37,12 +37,12 @@ async function run(n,source,i){
      if(now!==last){last=now;window.frames.push(performance.now());}
    };
    gl.drawElementsInstanced=function(...args){
-     if(args[4]>=500)record();
+     if(args[4]>0){window.instances=args[4];record();}
      return draw.apply(this,args);
    };
    const lines=gl.drawArrays;
    gl.drawArrays=function(...args){
-     if(args[0]===this.LINES&&args[2]>=1000)record();
+     if(args[0]===this.LINES&&args[2]===2*window.instances)record();
      return lines.apply(this,args);
    };
    document.addEventListener("click",e=>{
@@ -66,6 +66,9 @@ async function run(n,source,i){
    await button("Tree ("+net.nodes.length+")").waitFor();
    await button("Fit").click();await page.waitForFunction(()=>window.frames.length>0);
    const loaded=performance.now();
+   const joined=!!process.env.JOIN_RUNS;
+   if(joined)await button("Join straight runs").click();
+   if(!source)await page.waitForFunction(count=>window.instances===count,joined?n/50:n);
    async function orbit(mode){
    const c=page.locator("canvas").first(),b=await c.boundingBox(),x=b.x+b.width*.48,y=b.y+b.height*.44;
    await page.screenshot({path:key+"-"+mode+".png"});
@@ -77,7 +80,7 @@ async function run(n,source,i){
    const totalMs=performance.now()-t;
    const stats=await page.evaluate(()=>{
      const gl=document.querySelector("canvas").getContext("webgl2"),ext=gl.getExtension("WEBGL_debug_renderer_info");
-     return {frames:window.frames,heapBytes:performance.memory.usedJSHeapSize,gpu:ext&&gl.getParameter(ext.UNMASKED_RENDERER_WEBGL)};
+     return {frames:window.frames,instances:window.instances,heapBytes:performance.memory.usedJSHeapSize,gpu:ext&&gl.getParameter(ext.UNMASKED_RENDERER_WEBGL)};
    });
    assert.ok(stats.frames.length>0);
    return {...stats,totalMs,frameRate:stats.frames.length*1000/totalMs};
@@ -116,7 +119,7 @@ async function run(n,source,i){
    const reopened=JSON.parse(await readFile(await again.path(),"utf8"));
    assert.deepEqual(reopened,net);assert.deepEqual(errors,[]);
    assert.equal(new Set(chosen).size,100);
-   const row={n,chosen,generated:!source,view:"centerlines",initMs:ready-start,loadFitMs:loaded-ready,times,p95:times.slice().sort((a,b)=>a-b)[94],...stats,full,ratio,errors,exact:true,version:browser.version()};
+   const row={n,joined,chosen,generated:!source,view:"centerlines",initMs:ready-start,loadFitMs:loaded-ready,times,p95:times.slice().sort((a,b)=>a-b)[94],...stats,full,ratio,errors,exact:true,version:browser.version()};
    await writeFile(key+".json",JSON.stringify(row));console.log(n,row.p95,row.frameRate,row.gpu);
  }catch(e){await page.screenshot({path:key+"-error.png"});console.log(errors,String(e).slice(0,500));process.exitCode=1;}
  finally{await page.close();}

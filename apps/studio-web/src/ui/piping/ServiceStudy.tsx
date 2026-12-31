@@ -2,15 +2,16 @@ import {useEffect,useRef,useState} from "react";
 import type {NonlinearPipeStressResult} from "@g3d/core-contracts";
 import {simultaneous,recoverSimultaneous} from "./simultaneous";
 import {assembly} from "./assembly";
-import {combinations,serviceCase} from "./serviceCases";
+import {serviceSteps,type Scenario} from "./supportSweep";
+import {serviceCase} from "./serviceCases";
 import {LevelResult} from "./LevelResult";
 import type {StudyProps} from "./studyProps";
 import {triggerTextDownload} from "../eiReportExporter";
 
 type Props=StudyProps&{v:Record<string,string>;edit:(patch:Record<string,string>)=>void};
-type Trial={case:ReturnType<typeof combinations>[number];input?:ReturnType<typeof assembly>;
+type Trial={case:Scenario;input?:ReturnType<typeof assembly>;
  loads?:ReturnType<typeof simultaneous>;native?:NonlinearPipeStressResult;service?:ReturnType<typeof serviceCase>;issue?:string};
-const label=(r:Trial)=>r.case.thrust+" · "+r.case.gauge+" MPa · ΔT "+r.case.temperature+" K";
+const label=(r:Trial)=>r.case.thrust+" · "+r.case.gauge+" MPa · ΔT "+r.case.temperature+" K"+(r.case.point?" · ×"+r.case.point.factor+" · step "+r.case.point.step:"");
 export function ServiceStudy({state,layout,engines,v,edit,show,results,viewport,selected,pick}:Props){
  const net=state.pipingNetwork!,revision=state.pipingRevision??0;
  const [rows,save]=useState<Trial[]>([]),[index,select]=useState(0),[message,say]=useState("");
@@ -19,7 +20,7 @@ export function ServiceStudy({state,layout,engines,v,edit,show,results,viewport,
  const stop=()=>{job.current++;if(active.current)engine?.cancelPipeStressWasm?.();active.current=false;};
  useEffect(()=>stop,[engine]);
  useEffect(()=>{stop();save([]);busy(false);accept(false);say("");},[v]);
- const direct=v.servicePath==="combined";
+ const sweep=v.servicePath==="sweep",direct=sweep||v.servicePath==="combined";
  const row=rows[index],solution=row?.service;
  const viewing=results&&!!rows.length;
  useEffect(()=>{
@@ -32,15 +33,15 @@ export function ServiceStudy({state,layout,engines,v,edit,show,results,viewport,
    const ticket=++job.current;
    const done:Trial[]=[];save([]);active.current=true;busy(true);
    try{
-     const cases=combinations(v);
+     const cases=serviceSteps(v);
      for(const spec of cases){
        const trial:Trial={case:spec};say("Running "+(done.length+1)+" / "+cases.length+" · "+label(trial));
        try{
          // Separate solves, never import the user's additional OCC loads into service.
          const input=assembly(net,layout,{...v,thrust:spec.thrust,gauge:String(spec.gauge),temperature:String(spec.temperature),
-           fx:"0",fy:"0",fz:"0",patches:"",load:net.nodes.find(n=>!n.installed)?.id??""});
+           fx:String(spec.point?.forceN[0]??0),fy:String(spec.point?.forceN[1]??0),fz:String(spec.point?.forceN[2]??0),patches:"",load:spec.point?.port??net.nodes.find(n=>!n.installed)?.id??""});
          trial.input=input;
-         if(direct)trial.loads=simultaneous(input);
+         if(direct)trial.loads=simultaneous(input,spec.point);
          const native=await engine.solvePipeStressWasm(trial.loads?.combined??input.deck);
          if(ticket!==job.current)return;
          trial.native=native;trial.service=trial.loads?recoverSimultaneous(input,native,trial.loads):serviceCase(input,native);
@@ -67,7 +68,17 @@ export function ServiceStudy({state,layout,engines,v,edit,show,results,viewport,
      </select></label>
      <label>Load path<select aria-label="Load path" value={v.servicePath??"derived"} onChange={e=>edit({servicePath:e.target.value})}>
        <option value="derived">Derived · frictionless</option><option value="combined">Simultaneous · pressure and expansion</option>
+       <option value="sweep">Support sweep · frictionless</option>
      </select></label>
+     {sweep&&<>
+       <p>Each row is a separate equilibrium from gravity. No slip history or inertial forces. Use a frictionless rest.</p>
+       <label>Sweep port<select aria-label="Sweep port" value={v.sequencePort??""} onChange={e=>edit({sequencePort:e.target.value})}>
+         <option value="">Select a port</option>
+         {net.nodes.filter(n=>!n.installed).map(n=><option key={n.id} value={n.id}>{n.label}</option>)}
+       </select></label>
+       <label>Scale factors<input value={v.sequenceFactors??""} onChange={e=>edit({sequenceFactors:e.target.value})}/></label>
+       <label>Fx, Fy, Fz per step · N<textarea rows={6} value={v.sequence??""} onChange={e=>edit({sequence:e.target.value})}/></label>
+     </>}
      {direct?<p>Preload by gravity. Apply thrust and equivalent thermal forces together with native contact and friction. A heated bend requires a free subtree. Each row starts from gravity.</p>:<p>Choose external equipment above to mark cut ends. A service row uses OPE + pressure-only OCC − SUS and checks each combined gap and reaction. Friction and incompatible contact changes require a coupled analysis.</p>}
      <label><input type="checkbox" checked={review} onChange={e=>accept(e.target.checked)}/>I reviewed the service combinations, pressure ends, rigid mass and restraint laws.</label>
      <button className="mf-primary" onClick={solve}>Run service combinations</button>
@@ -80,6 +91,15 @@ export function ServiceStudy({state,layout,engines,v,edit,show,results,viewport,
      <label>Service case<select aria-label="Service case" value={index} onChange={e=>select(+e.target.value)}>
        {rows.map((r,i)=><option key={i} value={i}>{label(r)}{r.issue?" · review":""}</option>)}
      </select></label>
+     {row.case.point&&<details open>
+       <summary>Contact transitions · force on pipe</summary>
+       {rows.map((a,i)=>({a,i})).filter(({a})=>a.case.point?.factor===row.case.point?.factor&&a.case.gauge===row.case.gauge&&
+         a.case.temperature===row.case.temperature&&a.case.thrust===row.case.thrust).map(({a,i})=>
+         <button key={i} aria-pressed={index===i} onClick={()=>select(i)}>
+           {a.case.point?.step} · {a.case.point?.forceN.join(" / ")} N · {a.issue?"Review":a.service?.response.supportReactions
+           .filter(r=>a.input?.deck.supports[r.supportIndex].kind!=="anchor").map(r=>r.status).join(" · ")}
+         </button>)}
+     </details>}
      {row.issue&&<p className="mf-alert">{row.issue}</p>}
      {solution&&row.native&&row.input&&<>
        <p>{solution.formula} · {solution.scope}</p>

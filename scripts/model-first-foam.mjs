@@ -77,13 +77,14 @@ export async function phaseTrial({page,click,choose,fill,download,shot,summary,c
    await page.getByRole("button",{name:"Tree (2)",exact:true}).waitFor();
    await click("Analysis");await choose("Study type","flow");await summary("3D flow · OpenFOAM");
    await choose("3D flow case",kind);
+   if(process.env.RAMP_STUDY)await fill("Inlet ramp",insert?.01:.5);
    if(process.env.PAIR)await fill("Pressure stations",insert?".125,.205,.32":"1.57,3.93,6.27");
    for(const n of insert?[64,72,80]:[80,96,120]){
      const tag=kind+"-"+n;
      const file=process.env.PHASE_DIR+"/"+tag+"/phase-series.json";
      const data=JSON.parse(await readFile(file,"utf8"));
      const opts=insert?data.spec.cavitationVenturi:data.spec.stratifiedSlugControl;
-     for(const [key,value] of Object.entries({axial:n,section:8,radial:2,duration:insert?.02:1,step:opts.maxDtS}))
+     for(const [key,value] of Object.entries({axial:n,section:8,radial:2,duration:opts.durationS,step:opts.maxDtS}))
        await fill("CFD "+key,value);
      await summary("Phase mass and boundary pressure");
      const input=page.getByLabel("Boundary series JSON");
@@ -99,7 +100,8 @@ export async function phaseTrial({page,click,choose,fill,download,shot,summary,c
      await shot(tag+"-mass");
      if(process.env.PAIR){
        await summary("Pressure stability · three sections");
-       await fill("Window start · s",insert?.016:.8);
+       await fill("Window start · s",opts.durationS*.8);
+       if(process.env.RAMP_STUDY)await page.getByLabel("Subtract outlet pressure at each step").check();
        const fine=page.getByLabel("Smaller step JSON");
        await fine.setInputFiles(file);
        await page.getByText(/Choose a distinct smaller step/).waitFor();

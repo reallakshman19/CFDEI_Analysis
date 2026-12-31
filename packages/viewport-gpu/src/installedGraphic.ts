@@ -69,19 +69,32 @@ export function installedGraphic(f:InstalledBody,picks:T.Object3D[]){
   return group;
 }
 
-export function spanBatch(count:number){
+type Run={a:V;b:V;r:number;color:T.Color};
+function extendsRun(last:Run,a:V,b:V,r:number,color:T.Color){
+  if(last.r!==r||!last.color.equals(color)||last.b.some((x,i)=>x!==a[i]))return false;
+  const u=vec(a).sub(vec(last.a)),v=vec(b).sub(vec(a));
+  return u.dot(v)>0&&u.cross(v).lengthSq()===0;
+}
+export function spanBatch(count:number,coalesce=false){
   const mesh=new T.InstancedMesh(new T.CylinderGeometry(1,1,1,10,1,true),new T.MeshStandardMaterial({roughness:.5}),count);
   const ids:string[]=[];
   mesh.userData.spanIds=ids;mesh.count=0;
-  const positions:number[]=[],colors:number[]=[];
+  const positions:number[]=[],colors:number[]=[],runs:Run[]=[];
   const lines=new T.LineSegments(new T.BufferGeometry(),new T.LineBasicMaterial({vertexColors:true}));
+  function put(a:V,b:V,r:number,color:T.Color){
+    positions.push(...a,...b);colors.push(...color.toArray(),...color.toArray());
+    mesh.setMatrixAt(mesh.count,pose(vec(a),vec(b),r));mesh.setColorAt(mesh.count++,color);
+  }
   return {mesh,lines,finish(){
+    for(const row of runs)put(row.a,row.b,row.r,row.color);
     lines.geometry.setAttribute("position",new T.Float32BufferAttribute(positions,3));
     lines.geometry.setAttribute("color",new T.Float32BufferAttribute(colors,3));
   },add(a:V,b:V,r:number,id:string,color:T.Color){
-    positions.push(...a,...b);colors.push(...color.toArray(),...color.toArray());
-    mesh.setMatrixAt(ids.length,pose(vec(a),vec(b),r));mesh.setColorAt(ids.length,color);
-    ids.push(id);mesh.count=ids.length;
+    if(!coalesce){put(a,b,r,color);ids.push(id);return;}
+    // Display only. Original cylinders remain the ray targets for every span ID.
+    const last=runs.at(-1);
+    if(last&&extendsRun(last,a,b,r,color))last.b=b;
+    else runs.push({a,b,r,color});
   }};
 }
 export function pickInstance(hit:T.Intersection):PipingPickHit|undefined{

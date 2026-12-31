@@ -44,7 +44,13 @@ export interface TeeWeldHotspotAngle {
   branchHotspotMpa: number;
 }
 
+export interface TeeSignedStation {
+  side:"header"|"branch";angle:number;offset:number;node:number;element:number;axes:Vec3[];
+  membrane:Vec3;bending:Vec3;outer:Vec3;inner:Vec3;envelope:number;
+}
 export interface TeeSubmodelStaticRequest {
+  /** Physical moment about the branch cap. Absent preserves the native port signs. */
+  rightHand?:boolean;
   stationLayout?: "relocated" | "graded";
   mesh: TeeSubmodelMeshSpec;
   youngsModulusPa: number;
@@ -55,6 +61,9 @@ export interface TeeSubmodelStaticRequest {
 }
 
 export interface TeeSubmodelStaticResult {
+  appliedCap?:{originM:Vec3;forceN:Vec3;momentNm:Vec3;forcesN:Vec3[];nodes:number[]};
+  signed?:{stations:TeeSignedStation[];iterations:number;residual:number;peakMPa:number;maxDifferenceMPa:number};
+  recoveryIssue?:string;
   nodeCount: number;
   quadCount: number;
   dofCount: number;

@@ -1,9 +1,11 @@
+import {rampFields} from "./inletRamp";
 import type {OpenFoamCaseSpec} from "@g3d/core-contracts";
 import {generateOpenFoamCaseBundle} from "@g3d/exporter-cfd";
 
 // Monitor the exported solution without changing the momentum or phase equations.
 export function monitored(spec:OpenFoamCaseSpec){
  const bundle=generateOpenFoamCaseBundle(spec);
+ rampFields(bundle.files,spec);
  const control=bundle.files.find(f=>f.path==="system/controlDict");
  if(!control||!(/functions\s*\{/.test(control.content)))throw Error("Missing function dictionary.");
  const opts='libs ("libfieldFunctionObjects.so"); writeFields false; log false; executeControl timeStep; writeControl timeStep; writeInterval 1; writePrecision 14;';

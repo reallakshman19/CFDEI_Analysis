@@ -1,3 +1,4 @@
+import {SignedTee} from "./SignedTee";
 import {TeeReference} from "./TeeReference";
 import {useEffect,useState,type MutableRefObject} from "react";
 import {type PipeStressCaseResult,type Vec3,plus,times} from "@g3d/core-contracts";
@@ -114,6 +115,7 @@ export function LevelResult(props:Props){
   },[l,viewport]);
   if(l.kind==="tee")return <><h3>Local shell · MPa</h3>
     <p>Header hoop {fmt(l.result.barlowHoopMpa)} · header hotspot {fmt(l.result.maxHeaderHotspotMpa)} · branch hotspot {fmt(l.result.maxBranchHotspotMpa)}</p>
+    <SignedTee key={JSON.stringify(l.deck)} level={l} view={viewport}/>
     <TeeReference key={JSON.stringify(l.deck)} level={l}/>
     <details><summary>Weld toe paths · {l.result.polarHotspots.length} stations</summary>
       <p>Each row shows the two raw mesh rings then the hotspot in MPa. The extrapolation retains a minimum of the first ring stress. H = header, B = branch.</p>

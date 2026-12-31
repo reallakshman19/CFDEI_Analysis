@@ -10,17 +10,23 @@ describe("installed phase monitoring",()=>{
  for(const kind of ["insert","stratified"] as const){
    const insert=kind==="insert",d1=insert?.05:.078,lengthM=insert?insertLength:8;
    for(const half of [false,true])for(const axial of insert?[64,72,80]:[80,96,120]){
+     const ramp=process.env.RAMP_STUDY==="1";
      const tag=kind+"-"+axial+(half?"-half":"");
      it(tag,()=>{
        const bound=bindFlow({network:tag,origin:[0,0,0],axis:[1,0,0],inlet:"start",outlet:"end",walls:["run"],
          lengthM,zones:[{id:"run",lengthM,d1,d2:d1}]},kind,
-         {...settingsFor(kind),regime:"bubbly",axial:String(axial),section:"8",radial:"2",stations:insert?".125,.205,.32":"1.57,3.93,6.27",step:String((insert?.00001:.002)/(half?2:1)),duration:insert?".02":"1"},1);
+         {...settingsFor(kind),regime:"bubbly",axial:String(axial),section:"8",radial:"2",stations:insert?".125,.205,.32":"1.57,3.93,6.27",step:String((insert?.00001:.002)/(half?2:1)),duration:ramp?(insert?".04":"2"):(insert?".02":"1"),ramp:ramp?(insert?".01":".5"):""},1);
        const bundle=monitored(bound.spec);
        const ctl=bundle.files.find(f=>f.path==="system/controlDict")!.content;
        for(const p of insert?["inlet","outlet"]:["inletWater","inletAir","outlet"]){
          for(const key of ["flow_","pressure_","water_"])expect(ctl).toContain(key+p+" {");
        }
        expect(ctl).toContain("volIntegrate");
+       if(ramp){
+         const u=bundle.files.find(f=>f.path==="0/U")!.content;
+         expect(u.match(/uniformValue table/g)).toHaveLength(insert?1:2);
+         expect(u).toContain("internalField uniform (0 0 0)");
+       }
        expect(ctl.match(/cross_\d+ /g)).toHaveLength(3);
        expect(bound.spec.pressurePlanesM).toHaveLength(3);
        const output=process.env.INSTALLED_FLOW_DIR;

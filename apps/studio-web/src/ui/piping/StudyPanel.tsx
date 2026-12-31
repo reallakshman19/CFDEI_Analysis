@@ -36,6 +36,7 @@ function MeshStudy({state,method,layout,engines,viewport,pick,selected,show,resu
  const targeted=["tee","branch","acoustic"].includes(method);
  const [id,target]=useState(targeted?(targets.find(t=>t.node===selected)??(targets.length===1?targets[0]:null))?.node??"":"");
  const [grid,refine]=useState<string>(methods[method].levels);
+ const [physical,convention]=useState(false);
  const [spacing,setSpacing]=useState<"graded"|"relocated"|"legacy">("legacy");
  const [fields,edit]=useState(()=>{
    const input=Object.fromEntries(params[method].map(k=>[k,String(settings[k][1])]));
@@ -63,7 +64,7 @@ function MeshStudy({state,method,layout,engines,viewport,pick,selected,show,resu
      const completed:Level[]=[];
      for(const n of levels(grid)){
        notify("Solving level "+n+" …");
-       const l=await runLevel(method,state,layout,engines,id,n,values,controller.signal,spacing==="legacy"?undefined:spacing);
+       const l=await runLevel(method,state,layout,engines,id,n,values,controller.signal,spacing==="legacy"?undefined:spacing,physical);
        if(controller.signal.aborted)return;
        completed.push(l);list([...completed]);choose(completed.length-1);
      }
@@ -90,6 +91,13 @@ function MeshStudy({state,method,layout,engines,viewport,pick,selected,show,resu
        {targets.map(t=><option value={t.node} key={t.node}>{state.pipingNetwork?.nodes.find(n=>n.id===t.node)?.label} · {t.node}</option>)}
      </select></label>}
      {method==="tee"&&<>
+       <label>Branch moment convention<select aria-label="Branch moment convention" value={physical?"physical":"legacy"}
+         onChange={e=>{reset();convention(e.target.value==="physical");}}>
+         <option value="legacy">Original port · opposite right hand</option>
+         <option value="physical">Right hand · signed recovery</option>
+       </select></label>
+       <p>Header +X, branch +Y, positive angle from +X toward +Z. Moment origin at cap centre.
+        {physical&&spacing==="legacy"?" Choose graded spacing for signed stresses.":""}</p>
        <label>Weld mesh<select aria-label="Weld mesh" value={spacing} onChange={e=>{reset();setSpacing(e.target.value as typeof spacing);}}>
          <option value="legacy">Original rings · spacing unverified</option>
          <option value="relocated">Move first two rings only</option>
@@ -97,6 +105,7 @@ function MeshStudy({state,method,layout,engines,viewport,pick,selected,show,resu
        </select></label>
        <p>{spacing==="legacy"?"Original rings can miss the specified distances. Choose graded spacing for physical samples.":"Cylindrical distances from the shared seam. Compare each side over three refinements."}</p>
      </>}
+     {method==="tee"&&<button onClick={()=>{reset();refine("48,56,64");}}>Refined shell · 48 / 56 / 64</button>}
      {method==="tee"&&<button onClick={()=>{reset();refine("40,48,56");}}>Fine shell · 40 / 48 / 56</button>}
      {method==="beam"&&<button onClick={()=>{reset();refine("2,4,8");}}>Fine beam · 2 / 4 / 8</button>}
      <label>Mesh levels<input aria-label="Mesh levels" value={grid} onChange={e=>{reset();refine(e.target.value);}}/></label>

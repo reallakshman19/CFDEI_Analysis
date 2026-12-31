@@ -1,0 +1,57 @@
+// Reopen a UI-authored model. Exercise eight pressure paths per side and signed cap reversals.
+import assert from "node:assert/strict";
+import {reopenService} from "./model-first-service.mjs";
+export async function weldStudy(args,out){
+ const {page,click,choose,fill,download,shot,summary,checks}=args;
+ await reopenService({...args,paths:async()=>{}},out+"/P-1366-1-with-inputs.g3d.json");
+ const solve=async(p,m)=>{
+   await click("Analysis");await choose("Study type","tee");
+   await choose("Weld mesh","graded");await choose("Branch moment convention","physical");
+   await click("Refined shell · 48 / 56 / 64");await fill("Internal · MPa",p);
+   for(const [j,x] of m.entries())await fill("Local M"+"xyz"[j]+" · N m",x);
+   await click("Run three levels");
+   await page.waitForFunction(()=>/Three levels returned|Error:/.test(document.querySelector(".mf-panel").innerText),undefined,{timeout:180000});
+   const body=await page.locator(".mf-panel").innerText();
+   assert.ok(body.includes("Three levels returned"),body.slice(-500));
+   await summary("Signed weld stresses · MPa");
+   await choose("Weld field","outer");await choose("Local component","0");
+   const name=p+"-"+m.join("_");
+   const report=JSON.parse(await download("Export signed faces","faces-"+name+".json"));
+   assert.ok(report.residual<1e-9&&report.maxDifferenceMPa<.01);
+   assert.equal(report.stations.length,256);
+   if(m[0]>0||!m.some(Boolean)){
+     await choose("Weld station","40");await shot("outer-"+name);
+     await choose("Weld field","inner");await choose("Local component","2");await shot("inner-"+name);
+   }
+   checks.push({p,m,iterations:report.iterations,error:report.maxDifferenceMPa});
+   return report;
+ };
+ for(const p of [1,2]){
+   if(!process.env.REVERSALS){
+     await solve(p,[0,0,0]);
+     const result=JSON.parse(await download("Export study JSON","weld-"+p+".json"));
+     assert.equal(result.levels.length,3);
+     for(const [idx,n] of [64,72,80].entries()){
+       await click("Level "+[48,56,64][idx]);
+       await summary("Compare independent shell paths");
+       const input=page.getByLabel("Shell reference JSON");
+       const path=process.env.TEE_DIR+"/packet-"+n+"-";
+       await input.setInputFiles(path+(3-p)+".json");
+       await page.getByText(/Check source, shell geometry/).waitFor();
+       await input.setInputFiles(path+p+".json");
+       const r=JSON.parse(await download("Export path comparison","mesh-"+n+"-"+p+".json"));
+       assert.equal(r.rows.length,16);
+       await page.getByText(/station values within/).scrollIntoViewIfNeeded();
+       await shot("mesh-"+n+"-"+p);
+       const errors=r.rows.flatMap(x=>x.stationErrors.map(Math.abs));
+       checks.push({p,n,max:Math.max(...errors),within:errors.filter(x=>x<=5).length});
+     }
+   }else{
+     for(const k of [0,1,2])for(const sign of [-1,1]){
+       const moments=[0,0,0];moments[k]=sign*500;
+       const r=await solve(p,moments);
+       r.cap.momentNm.forEach((x,i)=>assert.ok(Math.abs(x-moments[i])<1e-6));
+     }
+   }
+ }
+}

@@ -23,11 +23,18 @@ function freeSide(deck:Deck,skip:number){
  throw Error("Bend "+e.id+" needs a thermal moment on a constrained path. Simultaneous forces alone are insufficient.");
 }
 
-export function simultaneous(data:Input){
+export function simultaneous(data:Input,point?:import("./supportSweep").Step){
  const {deck,thrust}=data;
  if(!thrust||deck.elements.some(e=>e.pressurePa!==0)||!deck.thermalAlphaPerK)throw Error("Review service inputs.");
  const combined:Deck={...deck,occasionalForces:[],elements:deck.elements.map(e=>({...e,deltaTempC:0}))};
  for(const f of thrust.faces)if(!f.external)addPoint(combined,f.nodeIndex,f.forceN);
+ if(point){
+   const i=deck.reviewedSource!.nodeIds.indexOf(point.port);
+   if(i<0||!point.forceN.every(Number.isFinite))throw Error("Check sweep port or force.");
+   if(deck.supports.some(s=>s.kind==="rest_y"&&s.frictionMu!==0))
+     throw Error("Friction memory is outside an independent static sweep. Use the simultaneous path for friction.");
+   addPoint(combined,i,point.forceN);
+ }
  const shifts=deck.nodesM.map(():Vec3=>[0,0,0]);
  const axial=deck.elements.map((e,i)=>{
    const strain=deck.thermalAlphaPerK!*e.deltaTempC;
@@ -44,7 +51,7 @@ export function simultaneous(data:Input){
    addPoint(combined,e.endNode,times(axis,force));
    return force;
  });
- return {combined,axial,shifts};
+ return {combined,axial,shifts,...point?{point}:{}};
 }
 
 export function recoverSimultaneous(data:Input,result:Native,loads:ReturnType<typeof simultaneous>){
@@ -85,5 +92,6 @@ export function recoverSimultaneous(data:Input,result:Native,loads:ReturnType<ty
       !(w.forceRelative<=1e-5&&w.momentRelative<=1e-5))throw Error("Rigid port equilibrium mismatch.");
  }
  const fields:Case={...c,caseId:"SERVICE",nodeDofs,memberEndForces,supportReactions};
- return finishService(data,fields,true);
+ const solution=finishService(data,fields,true);
+ return loads.point?{...solution,formula:"W + T + P + point force · independent equilibrium"}:solution;
 }

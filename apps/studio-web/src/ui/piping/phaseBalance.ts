@@ -35,7 +35,11 @@ export function auditPhase({spec,mapping}:Bound,data:Record3D){
  const storage=last.waterM3-first.waterM3,duration=last.timeS-first.timeS;
  const mass=(a:number,b:number,s:number,d:number)=>({inKg:a*d,outKg:b*d,storedKg:s*d,netKg:(a-b-s)*d});
  const water=mass(liquidIn,liquidOut,storage,rho),light=mass(incoming-liquidIn,outgoing-liquidOut,-storage,gas);
- const design=Math.PI*mapping.boreM**2/4*duration;
+ // Integrate the prescribed ramp over the same inventory window as measured flow.
+ const ramp=spec.inletRampS;
+ const areaTime=(t:number)=>!ramp?t:t<ramp?t*t/(2*ramp):t-ramp/2;
+ const effectiveDuration=areaTime(last.timeS)-areaTime(first.timeS);
+ const design=Math.PI*mapping.boreM**2/4*effectiveDuration;
  const inKg=water.inKg+light.inKg;
  if(inKg<=0||incoming<=0)throw Error("Check signed inlet.");
  const massPct=100*(water.netKg+light.netKg)/inKg;
@@ -48,7 +52,7 @@ export function auditPhase({spec,mapping}:Bound,data:Record3D){
    outVsBoundaryKg:transportOut-water.outKg-light.outKg}:undefined;
  if(measured&&!transport)throw Error("Review transport flux sign.");
  const review=[transport?.massPct??0,massPct,inletPct,liquidPct,gasPct??0,...phasePct].some(x=>!(Math.abs(x)<=1));
- return {transport,peakStepS,requestedStepS:cfg.maxDtS,water,light,massPct,inletPct,liquidPct,gasPct,phasePct,review,duration,
+ return {transport,peakStepS,requestedStepS:cfg.maxDtS,water,light,massPct,inletPct,liquidPct,gasPct,phasePct,review,duration,effectiveDuration,
    basis:g?"inlet water and outlet p_rgh Pa":"inlet and outlet p_rgh Pa, g = 0",
    method:"Signed patch phi weighted by boundary liquid fraction. Right endpoints after first inventory. Phase change cancels in total mass. Boundary estimate, not solver alpha flux."};
 }
