@@ -1,7 +1,7 @@
 import {allowsShift,tangentOffsets} from "./thermalTangent";
 import {dot3,unit3,plus,minus,times,type PipeStressCaseResult as Case,type NonlinearPipeStressResult as Native,
  type Vec3} from "@g3d/core-contracts";
-import {addPoint} from "./thrust";
+import {addPoint,pressureReceipt} from "./thrust";
 import type {assembly} from "./assembly";
 import {finishService,restraintLaw} from "./serviceCases";
 type Input=ReturnType<typeof assembly>;
@@ -28,7 +28,6 @@ export function simultaneous(data:Input,point?:import("./supportSweep").Step,his
  const {deck,thrust}=data;
  if(!thrust||deck.elements.some(e=>e.pressurePa!==0)||!deck.thermalAlphaPerK)throw Error("Review service inputs.");
  const combined:Deck={...deck,occasionalForces:[],elements:deck.elements.map(e=>({...e,deltaTempC:0}))};
- for(const f of thrust.faces)if(!f.external)addPoint(combined,f.nodeIndex,f.forceN);
  if(point){
    const i=deck.reviewedSource!.nodeIds.indexOf(point.port);
    if(i<0||!point.forceN.every(Number.isFinite))throw Error("Check sweep port or force.");
@@ -36,6 +35,10 @@ export function simultaneous(data:Input,point?:import("./supportSweep").Step,his
      throw Error("Friction memory is outside an independent static sweep. Use the simultaneous path for friction.");
    addPoint(combined,i,point.forceN);
  }
+ for(const f of data.actions?.loads??[])addPoint(combined,f.nodeIndex,f.forceN);
+ const baseline=combined.occasionalForces!.map(f=>({...f}));
+ for(const f of thrust.faces)if(!f.external)addPoint(combined,f.nodeIndex,f.forceN);
+ const pressure=pressureReceipt(combined,thrust.faces,baseline);
  const shifts=deck.nodesM.map(():Vec3=>[0,0,0]);
  const tangents:ReturnType<typeof tangentOffsets>[]=[];
  deck.elements.forEach((e,i)=>{
@@ -65,7 +68,7 @@ export function simultaneous(data:Input,point?:import("./supportSweep").Step,his
    addPoint(combined,e.endNode,times(axis,force));
    return force;
  });
- return {combined,axial,shifts,tangents,...point?{point}:{}};
+ return {combined,pressure,axial,shifts,tangents,...point?{point}:{}};
 }
 
 export function recoverSimultaneous(data:Input,result:Native,loads:ReturnType<typeof simultaneous>,history=false){

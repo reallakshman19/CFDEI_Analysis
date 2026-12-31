@@ -1,3 +1,4 @@
+import {ReactionLedger} from "./ReactionLedger";
 import {useEffect,useRef,useState} from "react";
 import type {NonlinearPipeStressResult} from "@g3d/core-contracts";
 import {simultaneous,recoverSimultaneous} from "./simultaneous";
@@ -110,7 +111,7 @@ export function ServiceStudy({state,layout,engines,v,edit,show,results,viewport,
        <label>Scale factors<input value={v.sequenceFactors??""} onChange={e=>edit({sequenceFactors:e.target.value})}/></label>
        <label>Fx, Fy, Fz per step · N<textarea rows={6} value={v.sequence??""} onChange={e=>edit({sequence:e.target.value})}/></label>
      </>}
-     {sequential?<p>Use a stable anchored assembly. Reactions are applied to the elastic assembly and checked at each step.</p>:direct?<p>Preload by gravity. Apply thrust and equivalent thermal forces together with native contact and friction. A heated bend needs a freely moving side or compatible straight tangents. Offsets must preserve support gaps. Each row starts from gravity.</p>:<p>Choose external equipment above to mark cut ends. A service row uses OPE + pressure-only OCC − SUS and checks each combined gap and reaction. Friction and incompatible contact changes require a coupled analysis.</p>}
+     {sequential?<p>Use a stable anchored assembly. Reactions are applied to the elastic assembly and checked at each step.</p>:direct?<p>Preload by gravity. Apply thrust and equivalent thermal forces together with native contact and friction. A heated bend needs a freely moving side or compatible straight tangents. Offsets must preserve support gaps. Each row starts from gravity.</p>:<p>Choose external equipment above to mark cut ends. A service row uses OPE + explicit OCC − SUS and checks each combined gap and reaction. Friction and incompatible contact changes require a coupled analysis.</p>}
      <label><input type="checkbox" checked={review} onChange={e=>accept(e.target.checked)}/>I reviewed the service combinations, pressure ends, rigid mass and restraint laws.</label>
      <button className="mf-primary" onClick={solve}>Run service combinations</button>
    </fieldset>}
@@ -138,12 +139,13 @@ export function ServiceStudy({state,layout,engines,v,edit,show,results,viewport,
          Travel {(1000*c.travel).toFixed(4)} mm · normal {c.normalN.toFixed(2)} N<br/>
          {!row.history!.laws[i].guide&&<>Friction {Math.hypot(...c.friction).toFixed(2)} / {c.limit.toFixed(2)} N<br/>
          Slip reference {c.slip.map(x=>(1000*x).toFixed(4)).join(" / ")} mm</>}</p>)}
-       {row.history.events.map(e=><p key={e.index}>S{e.index+1} · touch at {(100*e.fraction).toFixed(3)}% of increment</p>)}
+       {row.history.events.map(e=><p key={e.index+"-"+e.fraction}>S{e.index+1} · {"kind" in e?String(e.kind):"touch"} at {(100*e.fraction).toFixed(3)}% of increment</p>)}
        <p>Assembly motion mismatch {(row.history.mismatchM*1000).toExponential(2)} mm</p>
      </details>}
      {row.issue&&<p className="mf-alert">{row.issue}</p>}
      {solution&&row.native&&row.input&&<>
        <p>{solution.formula} · {solution.scope}</p>
+       <ReactionLedger net={net} pick={pick} data={row.input} receipt={row.loads?.pressure}/>
        {row.loads?.tangents.map(t=><p key={t.id}>Thermal chord · {t.id}<br/>
          {t.chord.map(x=>(x*1000).toFixed(4)).join(" / ")} mm · closure {(t.residual*1000).toExponential(2)} mm</p>)}
        <p>Residual · {solution.check.forcePct.toPrecision(3)}% force · {solution.check.momentPct.toPrecision(3)}% moment</p>
@@ -151,7 +153,7 @@ export function ServiceStudy({state,layout,engines,v,edit,show,results,viewport,
          <p>Net local end force / metal area in MPa. The closed-end pA comparison is separate and is never added again.</p>
          {solution.sections.map(s=><p key={s.id}>{s.id}<br/>{s.axialStartMPa.toFixed(4)} → {s.axialEndMPa.toFixed(4)} · ideal closed {s.idealClosedMPa.toFixed(4)}</p>)}
        </details>
-       <LevelResult key={index} revision={revision} pick={pick} selected={selected} viewport={viewport}
+       <LevelResult serviceLabel={label(row)} key={index} revision={revision} pick={pick} selected={selected} viewport={viewport}
          level={{kind:"assembly",deck:row.input.deck,n:1,elapsedMs:0,result:{...row.native,
            caseResults:[solution.response],elementStresses:[],supportReactions:row.history?[]:row.native.supportReactions.map(s=>({
              ...s,opeStatus:solution.response.supportReactions[s.supportIndex].status

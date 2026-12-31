@@ -10,7 +10,7 @@ export type Engines={beam?:PipeStressPort;tee?:TeeSubmodelPort;acoustic?:Acousti
 export type Method="beam"|"branch"|"tee"|"acoustic"|"channel";
 export type Level=(
   {kind:"beam"|"branch"|"assembly";deck:NonlinearPipeStressSpec;result:NonlinearPipeStressResult;refHz?:number}|
-  {kind:"tee";deck:TeeSubmodelStaticRequest;result:TeeSubmodelStaticResult}|
+  {kind:"tee";deck:TeeSubmodelStaticRequest;result:TeeSubmodelStaticResult;source?:{network:string;revision:number;tee:string}}|
   {kind:"acoustic";deck:AcousticNetworkSpec;result:AcousticNetworkResult}|
   {kind:"channel";deck:LbmPreviewSpec;result:LbmSliceFrame[]}
 )&{n:number;elapsedMs:number};
@@ -89,7 +89,7 @@ export async function runLevel(method:Method,state:EngineeringWorkspaceState,lay
     if(rightHand)deck.rightHand=true;
     if(branchAspectLimit!==undefined)deck.branchAspectLimit=branchAspectLimit;
     const result=await engines.tee.solveStaticSubmodel(deck);
-    return {kind:method,deck,result,...stamp()};
+    return {kind:method,deck,result,source:{network:net!.id,revision:state.pipingRevision??0,tee:id},...stamp()};
   }
   if(!engines.beam)throw Error("Stress WASM unavailable");
   const deck=method==="beam"?beamDeck(state,n):branchBeam(net,layout,id,n,material,p.contents,p.allowable,p.alpha,p.modes);

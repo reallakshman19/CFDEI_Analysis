@@ -94,6 +94,7 @@ export function advanceContacts(laws:Contact[],ports:number[],columns:number[][]
  prior?:{motion:number[];slip:V[];free:number[]}){
  const start=prior?.free??free.map(()=>0);
  const references=laws.map((_,i)=>prior?.slip[i]??zero());
+ if(laws.filter(c=>!c.guide&&c.mu).length>1)return coupledEvents(laws,ports,columns,start,free,references,prior?.motion);
  const events:{index:number;fraction:number;reference:V}[]=[];
  for(const [i,c] of laws.entries()){
    if(c.guide||!c.mu)continue;
@@ -113,4 +114,51 @@ export function advanceContacts(laws:Contact[],ports:number[],columns:number[][]
    events.push({index:c.index,fraction:hi,reference:references[i]});
  }
  return {...equilibrate(laws,ports,columns,free,references,prior?.motion),events};
+}
+
+// When several rests can touch within one increment, an open rest must
+// exert no fictitious friction during another rest's first-touch search.
+// Follow the current active set up to the earliest boundary. Re-evaluate
+// all remaining candidates after committing that boundary's slip.
+function coupledEvents(laws:Contact[],ports:number[],columns:number[][],start:number[],free:number[],
+ initial:V[],motion?:number[]){
+ const rests=laws.flatMap((c,i)=>!c.guide&&c.mu?[i]:[]);
+ const distance=(i:number,u:number[])=>{
+   const c=laws[i];
+   return dot3(c.axis,vector(u,ports.indexOf(c.node)))-c.gap;
+ };
+ const active=new Set(rests.filter(i=>motion&&distance(i,motion)>0));
+ const events:{index:number;fraction:number;reference:V;kind:"touch"|"release"}[]=[];
+ let refs=initial,from=0;
+ for(let count=0;count<=4*rests.length;count++){
+   const keep=laws.flatMap((c,i)=>c.guide||!c.mu||active.has(i)?[i]:[]);
+   const at=(f:number)=>equilibrate(keep.map(i=>laws[i]),ports,columns,
+     free.map((v,j)=>start[j]+f*(v-start[j])),keep.map(i=>refs[i]));
+   const end=at(1);
+   const candidates=[];
+   for(const i of rests){
+     const sign=active.has(i)?-1:1;
+     if(sign*distance(i,end.motion)<=1e-13)continue;
+     let lo=from,hi=1;
+     for(let k=0;k<40;k++){
+       const mid=(lo+hi)/2;
+       if(sign*distance(i,at(mid).motion)>0)hi=mid;else lo=mid;
+     }
+     candidates.push({i,f:hi});
+   }
+   if(!candidates.length)return {...equilibrate(laws,ports,columns,free,refs,end.motion),events};
+   from=Math.min(...candidates.map(c=>c.f));
+   const state=at(from);
+   refs=refs.slice();
+   keep.forEach((i,k)=>{refs[i]=state.contacts[k].slip;});
+   for(const {i,f} of candidates){
+     if(f-from>1e-10)continue;
+     const c=laws[i],u=vector(state.motion,ports.indexOf(c.node));
+     refs[i]=minus(u,times(c.axis,dot3(c.axis,u)));
+     const kind=active.delete(i)?"release":"touch";
+     if(kind==="touch")active.add(i);
+     events.push({index:c.index,fraction:from,reference:refs[i],kind});
+   }
+ }
+ throw Error("Unresolved repeated contact changes. Subdivide this load increment.");
 }

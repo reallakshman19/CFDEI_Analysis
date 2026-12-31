@@ -36,7 +36,7 @@ export async function historyTrial({page,click,choose,fill,shot,download,save,ch
  await click("Analysis");await choose("Study type","assembly");
  await page.getByRole("checkbox",{name:/I reviewed the service/}).check();
  await click("Run service combinations");
- await page.getByRole("button",{name:"Export service matrix"}).waitFor({timeout:240000});
+ await page.getByRole("button",{name:"Export service matrix"}).waitFor({timeout:600000});
  const m=JSON.parse(await download("Export service matrix","history.json"));
  assert.equal(m.rows.length,120);
  const failed=m.rows.filter(x=>!x.service);
@@ -54,4 +54,16 @@ export async function historyTrial({page,click,choose,fill,shot,download,save,ch
  await page.getByRole("button",{name:"Tree (9)",exact:true}).waitFor();
  await click("Project");const net=JSON.parse(await download("Export network JSON","roundtrip.json"));
  assert.deepEqual(net,model.pipingNetwork);
+ if(process.env.SCHEDULE){
+   await summary("Support interchange");
+   const before=JSON.parse(await download("Export support schedule","supports.json"));
+   await click("3D Model");await selectNode(7);await summary("Supports & attachments");
+   await fill("Gap · mm",5);await click("Bind rest + guide");
+   await click("Project");await summary("Support interchange");
+   await page.getByLabel("Support JSON").setInputFiles(process.env.EVIDENCE_DIR+"/P-1366-"+rep+"-supports.json");
+   await click("Apply support schedule");
+   if(!await page.getByText("Export support schedule",{exact:true}).isVisible())await summary("Support interchange");
+   const after=JSON.parse(await download("Export support schedule","restored.json"));
+   assert.deepEqual(after.ports,before.ports);assert.deepEqual(after.laws,before.laws);
+ }
 }

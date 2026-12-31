@@ -1,5 +1,6 @@
+import {appliedActions} from "./portActions";import {addPoint} from "./thrust";
 import {catalogState} from "./reviewCatalog";
-import {applyThrust} from "./thrust";
+import {applyThrust,pressureReceipt} from "./thrust";
 import {sourceRecords} from "./assemblySources";
 import {projectLoads} from "./lineLoads";
 import {cross3,minus,pipeFrame,plus,times,type InstalledLayout,type NonlinearPipeStressSpec as Deck,
@@ -137,8 +138,12 @@ export function assembly(net:Net,l:InstalledLayout,v:Record<string,string>){
      times(cross3(arc.normal,r),1-Math.cos(arc.sweepRad))),1/arc.sweepRad)):times(plus(a,b),.5);
    return {id:e.id,lengthM,centroidM,...section(e,p.metal)};
  });
+ const baseline=deck.occasionalForces.map(f=>({...f}));
  const thrust=applyThrust(net,l,deck,v);
- return {deck,bodies,members,transfer,sources,thrust,inputs:v,
+ const pressure=thrust&&pressureReceipt(deck,thrust.faces,baseline);
+ const actions=appliedActions(l,v,deck,thrust?.pressurePa);
+ for(const f of actions?.loads??[])addPoint(deck,f.nodeIndex,f.forceN);
+ return {deck,bodies,members,transfer,sources,thrust,pressure,actions,inputs:v,
    scope:(thrust?"OCC axial thrust only":"Zero gauge pressure")+", no pressure stress or Poisson strain, rigid links with no thermal strain, bare terminal, no code qualification",
    processPa:net.segments.map(s=>({id:s.id,pressure:s.operatingPressurePa}))};
 }

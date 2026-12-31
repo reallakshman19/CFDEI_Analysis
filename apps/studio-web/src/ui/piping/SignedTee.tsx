@@ -45,13 +45,13 @@ export function SignedTee({level,view}:{level:Tee;view:MutableRefObject<Viewport
      {s?.ends&&<>
        <strong>Relative rotation · support reactions</strong>
        <p className="mf-alert">Section equilibrium does not establish local weld accuracy. Compare signed stresses with an independent solid before use.</p>
-       <p>On pipe, about cap centre · global X / Y / Z</p>
+       <p>On pipe, about cap centre · tee X / Y / Z</p>
        {s.ends.map(e=><p key={e.side}>Header {e.side<0?"−X":"+X"} · {e.nodes} nodes<br/>
         F {format(e.forceN)} N<br/>M {format(e.momentNm)} N m</p>)}
        {transfer&&<details><summary>Transfer to adjacent bodies</summary>
          <p>Opposite action at each header end centre. Tee axes in SI. Apply only after mapping the frame and cut location. Excludes any additional cap thrust.</p>
          {transfer.map(t=><p key={t.side}>X {t.pointM[0]} m · F {format(t.forceN)} N<br/>M {format(t.momentNm)} N m</p>)}
-         <button onClick={()=>triggerTextDownload("tee-end-actions.json",JSON.stringify({deck,frame:"tee",action:"on adjacent bodies",transfer}),"application/json")}>Export end actions</button>
+         <button onClick={()=>triggerTextDownload("tee-end-actions.json",JSON.stringify({deck,source:level.source,units:"m,N,Nm,Pa",frame:"tee",action:"on adjacent bodies",transfer}),"application/json")}>Export end actions</button>
        </details>}
        <p>Free equation residual {s.residual.toExponential(2)}</p>
      </>}

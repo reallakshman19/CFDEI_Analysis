@@ -10,12 +10,19 @@ export async function physical({page,click,choose,fill,summary,shot,download,sav
     await fill("Dimension source","Explicit study dimensions · geometric control");
     await click("Apply dimensions");
   };
+  if(process.env.SCHEDULE){
+    await summary("Dimension multiple fittings");
+    await fill("Fitting rows","N-2,tee,250,200\nN-3,reducer,200,+Y\nN-4,flange,30,280\nN-5,valve,300,260\nN-6,flange,30,280\nN-8,elbow,150");
+    await fill("Schedule reference","Explicit study dimensions · geometric control");
+    await click("Apply fitting schedule");
+  }else{
   await edit(2,"tee",{"Run takeout":250,"Branch takeout":200});
   await edit(3,"reducer",{"Axial length":200});
   await edit(4,"flange",{"Face thickness":30,"Body OD":280});
   await edit(5,"valve",{"Face to face":300,"Body OD":260});
   await edit(6,"flange",{"Face thickness":30,"Body OD":280});
   await edit(8,"elbow",{"Bend radius":150});
+  }
   await selectNode(7);
   await summary("Supports & attachments");
   await choose("Local up","+Y");await fill("Gap · mm",3);await fill("Stiffness · N/mm",200);

@@ -1,3 +1,4 @@
+import {Dimensions,Supports} from "./InstallationTools";
 import {installPiping} from "@g3d/core-contracts";
 import {PartEditor} from "./PartEditor";
 import {ModelTree} from "./ModelTree";
@@ -151,6 +152,7 @@ export default function ModelWorkbench(p:Props) {
     {tree&&<ModelTree net={net} pick={focus}/>}
     {tab==="Project"&&<>
       <h3>Project files</h3>
+      {!bound&&<Supports key={net.id} net={net} commit={commit} revision={p.doc.engineering?.pipingRevision??0}/> }
       <label>Line name<input key={net.name} defaultValue={net.name} onBlur={e=>{
         if(e.target.value.trim())commit({...net,name:e.target.value.trim()},"Rename network");
       }}/></label>
@@ -170,6 +172,7 @@ export default function ModelWorkbench(p:Props) {
     {tab==="3D Model"&&<div hidden={tree}>
       <h3>{span?"Span properties":bound?"Source topology":"Route pipe"}</h3>
       <p className="mf-note">{span?.label??start?.label??"Pick a port on the model or in Tree"} {start&&!span&&" · "+start.kind}</p>
+      {!bound&&net.segments.length>0&&<Dimensions net={net} commit={commit}/>}
       {bound?<><p>Source geometry · {net.segments.length} displayed spans, {anchorCount} restraint laws. Edit source gaps in Validate.</p>
         {span&&<p>{span.npsLabel} · OD {span.outerDiameterMm} × {span.wallThicknessMm} mm</p>}
         <button onClick={()=>show("Validate")}>Review source</button></>:<>

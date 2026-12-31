@@ -1,3 +1,5 @@
+import {ReactionLedger} from "./ReactionLedger";
+import {PortMapping} from "./PortMapping";
 import {LoadReview,vector} from "./LoadReview";
 import {balance} from "./thrust";
 import {useEffect,useMemo,useRef,useState} from "react";
@@ -56,6 +58,7 @@ export function AssemblyPanel(props:StudyProps){
    {!view&&!(service&&results)&&<fieldset disabled={running} className="mf-study">
      <label>Load & mass reference<input value={values.basis} onChange={e=>update("basis",e.target.value)}/></label>
      <LoadReview v={values} net={net} l={layout} data={data} edit={edit}/>
+     <PortMapping net={net} layout={layout} v={values} edit={edit} revision={revision}/>
      {!service&&<label>OCC load port<select aria-label="OCC load port" value={values.load} onChange={e=>update("load",e.target.value)}>
        <option value="">Select a port</option>{net.nodes.filter(n=>!n.installed).map(n=><option key={n.id} value={n.id}>{n.label}</option>)}
      </select></label>}
@@ -88,6 +91,7 @@ export function AssemblyPanel(props:StudyProps){
    {running&&<button onClick={()=>{pending.current=false;engines.beam?.cancelPipeStressWasm?.();busy(false);say("Cancelled");}}>Cancel assembly</button>}
    <p role="status">{msg}</p>
    {view&&<>
+     {data&&<ReactionLedger net={net} pick={pick} data={data}/>}
      <button onClick={()=>show("Analysis")}>Assembly inputs</button>
      <button onClick={()=>download(true)}>Export assembly results</button>
      {data?.thrust&&<p className="mf-alert">Inspect OCC for thrust. Colors omit pressure stress and cannot qualify this assembly.</p>}

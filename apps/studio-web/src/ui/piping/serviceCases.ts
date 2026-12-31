@@ -43,6 +43,7 @@ export function serviceCase(data:Assembly,r:Result){
  if(!thrust||deck.elements.some(e=>e.pressurePa!==0))throw Error("Review the explicit pressure basis.");
  const only={...deck,occasionalForces:[] as NonNullable<typeof deck.occasionalForces>};
  for(const f of thrust.faces)if(!f.external)addPoint(only,f.nodeIndex,f.forceN);
+ for(const f of data.actions?.loads??[])addPoint(only,f.nodeIndex,f.forceN);
  const actual=new Map(deck.occasionalForces?.map(t=>[t.nodeIndex,t.forceN]));
  if(actual.size!==deck.occasionalForces?.length)throw Error("Duplicate forces.");
  for(const f of only.occasionalForces){
@@ -100,7 +101,7 @@ export function finishService(data:Assembly,fields:Omit<Case,"equilibrium">,dire
    return [{id:e.id,axialStartMPa:-f[0]/A/1e6,axialEndMPa:f[6]/A/1e6,
      idealClosedMPa:thrust.pressurePa*Math.PI*bore*bore/4/A/1e6}];
  });
- return {response,check,sections,formula:direct?"W → W + T + P · simultaneous native contact path":"W + T + P = OPE + pressure-only OCC − SUS",
+ return {response,check,sections,formula:direct?"W → W + T + P · simultaneous native contact path":"W + T + P = OPE + explicit OCC − SUS",
    scope:direct?"Equivalent axial forces with initial-strain recovery. Free bend expansion shifts only unrestrained subtrees. No pressure stiffening, Poisson strain or code utilization.":"Derived frictionless static response. Linear member strains and explicit face thrust. No Poisson correction, pressure stiffening, blind mass or code utilization."};
 }
 

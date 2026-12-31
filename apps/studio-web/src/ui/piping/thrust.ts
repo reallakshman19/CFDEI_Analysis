@@ -69,3 +69,26 @@ export function balance(deck:Deck,members:{centroidM:V;lengthM:number;gravityNYp
  return {caseId:c.caseId,applied,reaction,residualN,residualNm,
    forcePct:percent(residualN,applied.forceN),momentPct:percent(residualNm,applied.momentNm)};
 }
+
+// Compare the increment of the actual deck at every node, including faces
+// that cancel. Summing only global resultants can hide duplicate cap pairs.
+export function pressureReceipt(deck:Deck,faces:NonNullable<ReturnType<typeof applyThrust>>["faces"],
+ baseline:NonNullable<Deck["occasionalForces"]>){
+ const zero=():V=>[0,0,0];
+ const delta=deck.nodesM.map(zero),expected=deck.nodesM.map(zero);
+ for(const f of deck.occasionalForces??[])delta[f.nodeIndex]=plus(delta[f.nodeIndex],f.forceN);
+ for(const f of baseline)delta[f.nodeIndex]=minus(delta[f.nodeIndex],f.forceN);
+ const ids=new Set<string>();
+ const owners=faces.map(f=>{
+   const key=JSON.stringify([f.span,f.id]);
+   if(ids.has(key))throw Error("Duplicate pressure face at "+f.span+" / "+f.id);
+   ids.add(key);
+   if(!f.external)expected[f.nodeIndex]=plus(expected[f.nodeIndex],f.forceN);
+   return {span:f.span,port:deck.reviewedSource!.nodeIds[f.nodeIndex],location:f.location,
+     owner:f.external?"external":"assembly",forceN:f.forceN};
+ });
+ const difference=delta.map((f,i)=>Math.hypot(...minus(f,expected[i])));
+ const reconciled=sumWrench(faces);
+ return {owners,maxNodeErrorN:difference.reduce((a,b)=>Math.max(a,b),0),
+  closureN:reconciled.forceN,closureNm:reconciled.momentNm,nativePressure:deck.elements.some(e=>e.pressurePa!==0)};
+}

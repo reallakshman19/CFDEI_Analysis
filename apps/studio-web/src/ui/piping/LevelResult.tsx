@@ -10,7 +10,7 @@ import type {Level} from "./meshStudies";
 type Beam=Extract<Level,{kind:"beam"|"branch"|"assembly"}>;
 type Props={
   level:Level;viewport:MutableRefObject<ViewportCanvasHandle|null>;
-  revision:number;selected?:string;pick:(id:string)=>void;
+  serviceLabel?:string;revision:number;selected?:string;pick:(id:string)=>void;
 };
 const fmt=(v?:number|null)=>v!=null&&Number.isFinite(v)?Number(v.toPrecision(6)).toString():"unavailable";
 export const measure=(l:Level)=>{
@@ -22,7 +22,7 @@ export const measure=(l:Level)=>{
 export function signed(s:PipeStressCaseResult["supportReactions"][number],onSupport:boolean){
   return [...s.forceN,...s.momentNm].map(x=>onSupport?-x:x);
 }
-function BeamProbe({level:l,viewport,revision,selected,pick}:Omit<Props,"level">&{level:Beam}){
+function BeamProbe({level:l,viewport,revision,selected,pick,serviceLabel}:Omit<Props,"level">&{level:Beam}){
   const [key,choose]=useState(l.kind==="assembly"&&l.deck.occasionalForces?.some(f=>f.forceN.some(x=>x!==0))?"OCC":"SUS"),[onSupport,reverse]=useState(false),[scale,setScale]=useState(1);
   const [component,setComponent]=useState(1);
   const c=l.result.caseResults?.find(x=>x.caseId===key)??l.result.caseResults?.[0];
@@ -48,8 +48,10 @@ function BeamProbe({level:l,viewport,revision,selected,pick}:Omit<Props,"level">
 
   const download=()=>{
     if(!c)return;
-    const lines=c.supportReactions.map(r=>[revision,l.n,c.caseId,direction,r.supportIndex+1,r.nodeIndex+1,...signed(r,onSupport)]);
-    triggerTextDownload("signed-reactions.csv",["Revision,Level,Case,Action,Support,Node,Fx_N,Fy_N,Fz_N,Mx_Nm,My_Nm,Mz_Nm",...lines.map(a=>a.join(","))].join("\n"),"text/csv");
+    const quoted=(s:string)=>'"'+s.replaceAll('"','""')+'"';
+    const lines=c.supportReactions.map(r=>[revision,l.n,c.caseId,direction,r.supportIndex+1,r.nodeIndex+1,...signed(r,onSupport),
+      quoted(l.deck.reviewedSource?.supportRecordIds[r.supportIndex]??""),quoted(nodeId(r.nodeIndex)??""),quoted(serviceLabel??"")]);
+    triggerTextDownload("signed-reactions.csv",["Revision,Level,Case,Action,Support,Node,Fx_N,Fy_N,Fz_N,Mx_Nm,My_Nm,Mz_Nm,SupportID,PortID,Service",...lines.map(a=>a.join(","))].join("\n"),"text/csv");
   };
   const [member,setMember]=useState(0);
   const selectedMember=l.deck.elements.findIndex(e=>e.id.split("::")[0]===selected);
@@ -70,7 +72,7 @@ function BeamProbe({level:l,viewport,revision,selected,pick}:Omit<Props,"level">
       const v=signed(r,onSupport);
       return <button key={r.supportIndex} aria-pressed={r===active} onClick={()=>{const id=nodeId(r.nodeIndex);focus(r.supportIndex);if(id)pick(id);}}>
         S{r.supportIndex+1} · {l.deck.supports[r.supportIndex].kind} · node {r.nodeIndex+1} · {r.status}<br/>
-        F (N) {v.slice(0,3).map(fmt).join(" / ")}<br/>M (N·m) {v.slice(3).map(fmt).join(" / ")}
+        {l.deck.reviewedSource&&<small>{l.deck.reviewedSource.supportRecordIds[r.supportIndex]}<br/></small>}F (N) {v.slice(0,3).map(fmt).join(" / ")}<br/>M (N·m) {v.slice(3).map(fmt).join(" / ")}
       </button>;
     })}
     {c.rigidBodyPortLoads?.map(r=><details key={r.bodyId}><summary>{r.bodyId} · {r.massKg} kg</summary>
