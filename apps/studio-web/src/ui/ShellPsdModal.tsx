@@ -7,18 +7,20 @@ import type {
   HotspotExtrapInput,
   ShellPsdPort,
 } from "@g3d/core-contracts";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { ShellModesBarChart, StressPsdChart } from "./ShellPsdCharts";
 
 export interface ShellPsdModalProps {
   open: boolean;
+  initialTab?: "psd" | "modes" | "hotspot" | "direct";
   shellPsdEngine?: ShellPsdPort;
   onClose: () => void;
   onDisplayDirectShell?:(data:ShellSubmodelRenderData|null,fit?:boolean)=>void;
 }
 
-export function ShellPsdModal({ open, shellPsdEngine, onClose, onDisplayDirectShell }: ShellPsdModalProps) {
-  const [tab, setTab] = useState<"psd" | "modes" | "hotspot" | "direct">("psd");
+export function ShellPsdModal({ open, initialTab = "psd", shellPsdEngine, onClose, onDisplayDirectShell }: ShellPsdModalProps) {
+  const [tab, setTab] = useState<"psd" | "modes" | "hotspot" | "direct">(initialTab);
+  useEffect(() => { if (open && initialTab) setTab(initialTab); }, [open, initialTab]);
 
   const [aivIn, setAivIn] = useState<AivJunctionPsdInput>({
     outerDiameterMm: 508.0, // 20" Sch 20 flare header (D/t ~ 53)

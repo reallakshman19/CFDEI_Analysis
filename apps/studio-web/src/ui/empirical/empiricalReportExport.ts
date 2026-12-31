@@ -1,72 +1,98 @@
 import type {
-  EmpiricalBenchmarkReport,
+  EmpiricalFieldMap,
+  EmpiricalFieldProvenance,
+  EmpiricalResult,
+  EmpiricalTemplateRecord,
+  EmpiricalWorkspaceTabId,
   PersistedEmpiricalState,
 } from "@g3d/core-contracts";
-import { EMPIRICAL_METHODS } from "./empiricalFieldDefs";
+import { WORKSPACE_CATALOG } from "./empiricalWorkspaceCatalog";
 
-function escHtml(s: string): string {
-  return s
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;");
-}
-
-function downloadBlob(filename: string, mime: string, text: string): void {
-  if (typeof document === "undefined") return;
-  const blob = new Blob([text], { type: mime });
+function downloadText(filename: string, content: string, mime: string): void {
+  const blob = new Blob([content], { type: mime });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
   a.download = filename;
   a.click();
-  setTimeout(() => URL.revokeObjectURL(url), 500);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-export function exportEmpiricalJsonFile(state: PersistedEmpiricalState): void {
-  downloadBlob(
-    `ei_empirical_report_${new Date().toISOString().slice(0, 10)}.json`,
-    "application/json",
-    JSON.stringify(state, null, 2)
-  );
+export function exportEmpiricalJsonFile(state: PersistedEmpiricalState, extra?: Record<string, unknown>): void {
+  const stamp = new Date().toISOString().slice(0, 10);
+  const payload = extra ? { ...state, exportAudit: extra } : state;
+  downloadText(`cfdei_ei_empirical_${stamp}.json`, JSON.stringify(payload, null, 2), "application/json");
+}
+
+export function exportTemplateJsonFile(tpl: EmpiricalTemplateRecord, stale: boolean, staleReason: string): void {
+  const payload = {
+    ...tpl,
+    latestSnapshot: tpl.latestSnapshot ? { ...tpl.latestSnapshot, stale } : null,
+    exportAudit: { stale, staleReason, exportedIso: new Date().toISOString() },
+  };
+  const slug = tpl.name.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "") || tpl.method;
+  downloadText(`cfdei_template_${slug}.json`, JSON.stringify(payload, null, 2), "application/json");
+}
+
+export function exportMarkdownReceiptFile(
+  tab: Exclude<EmpiricalWorkspaceTabId, "benchmarks">,
+  inputs: EmpiricalFieldMap,
+  provenance: Record<string, EmpiricalFieldProvenance>,
+  result: EmpiricalResult | null,
+  stale: boolean,
+  staleReason: string,
+  revision: number,
+  inputDigest: string
+): void {
+  const meta = WORKSPACE_CATALOG[tab];
+  const lines = [
+    `# CFDEI Engineering Receipt — ${meta.label}`,
+    "",
+    `- **Standard / Edition**: ${meta.standardRef} (${meta.edition})`,
+    `- **Screening Tier**: ${meta.screeningTier}`,
+    `- **Status**: ${stale ? `STALE (${staleReason})` : `SIGNED Rev ${revision}`}`,
+    `- **Input Digest**: \`${inputDigest}\``,
+    `- **Exported**: ${new Date().toISOString()}`,
+    "",
+    "## Inputs & Provenance",
+    "| Key | Value | Source | Detail |",
+    "|---|---|---|---|",
+    ...Object.entries(inputs).map(([k, v]) => `| \`${k}\` | ${v} | ${provenance[k]?.source ?? "user"} | ${provenance[k]?.detail ?? ""} |`),
+    "",
+    "## Evaluated Output",
+    result
+      ? `- **Domain**: ${result.domainStatus} | **Band**: ${result.band} | **LOF**: ${result.lof ?? "HELD"}`
+      : "- **Not run yet**",
+    ...(result?.warnings?.length ? ["", "### Warnings / Disclosures", ...result.warnings.map((w) => `- ${w}`)] : []),
+    ...(result ? ["", "| Quantity | Value |", "|---|---|", ...Object.entries(result.values).map(([k, v]) => `| \`${k}\` | ${v} |`)] : []),
+  ];
+  downloadText(`cfdei_receipt_${tab}_rev${revision}.md`, lines.join("\n"), "text/markdown");
 }
 
 export function exportEmpiricalHtmlFile(
-  state: PersistedEmpiricalState,
-  batchReport: EmpiricalBenchmarkReport | null
+  methodLabel: string,
+  basisNote: string,
+  inputs: EmpiricalFieldMap,
+  result?: EmpiricalResult,
+  audit?: { stale?: boolean; staleReason?: string; revision?: number; digest?: string }
 ): void {
-  const sections = EMPIRICAL_METHODS.map((m) => {
-    const inp = state.inputsByMethod[m.id] ?? {};
-    const res = state.resultsByMethod?.[m.id];
-    const valRows = res
-      ? Object.entries(res.values)
-          .map(([k, v]) => `<tr><td>${escHtml(k)}</td><td>${escHtml(String(v))}</td></tr>`)
-          .join("")
-      : "";
-    return `<section>
-      <h2>${escHtml(m.title)} <small>(${escHtml(m.standardRef)})</small></h2>
-      <p><strong>Status:</strong> ${escHtml(res?.domainStatus ?? "N/A")} · <strong>Band:</strong> ${escHtml(res?.band ?? "N/A")} · <strong>LOF:</strong> ${res?.lof !== null && res?.lof !== undefined ? res.lof.toFixed(4) : "null"}</p>
-      <details><summary>Inputs</summary><pre>${escHtml(JSON.stringify(inp, null, 2))}</pre></details>
-      <table><thead><tr><th>Quantity</th><th>Value</th></tr></thead><tbody>${valRows}</tbody></table>
-      ${res?.warnings.length ? `<ul>${res.warnings.map((w) => `<li>${escHtml(w)}</li>`).join("")}</ul>` : ""}
-    </section>`;
-  }).join("\n");
-
-  const batchHtml = batchReport
-    ? `<section><h2>Reference Suite (${batchReport.passedCases}/${batchReport.totalCases} Passed)</h2>
-      <table><thead><tr><th>ID</th><th>Method</th><th>Metric</th><th>Expected</th><th>Actual</th><th>Status</th></tr></thead>
-      <tbody>${batchReport.rows.map((r) => `<tr><td>${escHtml(r.id)}</td><td>${escHtml(r.method)}</td><td>${escHtml(r.metric)}</td><td>${escHtml(String(r.expected))}</td><td>${escHtml(String(r.actual ?? "—"))}</td><td>${escHtml(r.status)}</td></tr>`).join("")}</tbody></table></section>`
+  const stamp = new Date().toISOString();
+  const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  const inRows = Object.entries(inputs).map(([k, v]) => `<tr><td><code>${esc(k)}</code></td><td>${esc(String(v))}</td></tr>`).join("");
+  const outRows = result ? Object.entries(result.values).map(([k, v]) => `<tr><td><code>${esc(k)}</code></td><td>${esc(String(v ?? "null"))}</td></tr>`).join("") : "";
+  const warnRows = result?.warnings.map((w) => `<li>${esc(w)}</li>`).join("") ?? "";
+  const staleHtml = audit?.stale
+    ? `<p style="background:#78350f;color:#fef3c7;padding:8px 12px;border-radius:6px"><strong>STALE RESULT:</strong> ${esc(audit.staleReason ?? "Inputs changed since calculation")}</p>`
     : "";
-
-  const html = `<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><title>EI AVIFF &amp; Piping Empirical Calculation Note</title>
-<style>body{font-family:system-ui,sans-serif;max-width:960px;margin:2rem auto;padding:0 1rem;color:#0f172a}
-h1{border-bottom:2px solid #4f46e5;padding-bottom:.5rem}section{margin:1.5rem 0;border:1px solid #cbd5e1;padding:1rem;border-radius:6px}
-table{width:100%;border-collapse:collapse;font-family:monospace;font-size:.85rem}th,td{border:1px solid #e2e8f0;padding:4px 8px;text-align:left}
-pre{background:#f8fafc;padding:.5rem;overflow:auto;font-size:.8rem}</style></head>
-<body><h1>EI AVIFF &amp; Piping Empirical Calculation Note</h1>
-<p>Generated: ${escHtml(new Date().toISOString())} · Active Method: ${escHtml(state.activeMethod)} · Authoritative Empirical Baseline</p>
-${sections}${batchHtml}</body></html>`;
-
-  downloadBlob(`ei_empirical_note_${new Date().toISOString().slice(0, 10)}.html`, "text/html", html);
+  const html = `<!doctype html><html><head><meta charset="utf-8"><title>CFDEI EI Screening — ${esc(methodLabel)}</title>
+<style>body{font-family:system-ui,sans-serif;max-width:920px;margin:28px auto;padding:0 16px;color:#0f172a}table{border-collapse:collapse;width:100%;margin:12px 0}th,td{border:1px solid #cbd5e1;padding:6px 10px;text-align:left;font-size:13px}th{background:#f1f5f9}.badge{display:inline-block;padding:3px 8px;border-radius:4px;background:#0284c7;color:#fff;font-size:12px}</style></head><body>
+<h1>EI / Fluid-Structure Empirical Screening Receipt</h1>
+<p><strong>Method:</strong> ${esc(methodLabel)} · <strong>Basis:</strong> ${esc(basisNote)} · <strong>Rev:</strong> ${audit?.revision ?? 1} · <strong>Generated:</strong> ${esc(stamp)}</p>
+${staleHtml}
+${result ? `<p><span class="badge">${esc(result.band)} · ${esc(result.domainStatus)}</span> &nbsp; <strong>Governing LOF:</strong> ${result.lof !== null ? result.lof.toFixed(4) : "—"}</p>` : ""}
+${warnRows ? `<h3>Disclosures & Warnings</h3><ul>${warnRows}</ul>` : ""}
+<h2>Inputs</h2><table><thead><tr><th>Field</th><th>Value</th></tr></thead><tbody>${inRows}</tbody></table>
+${outRows ? `<h2>Calculated Outputs</h2><table><thead><tr><th>Metric</th><th>Value</th></tr></thead><tbody>${outRows}</tbody></table>` : ""}
+</body></html>`;
+  downloadText(`cfdei_ei_report_${stamp.slice(0, 10)}.html`, html, "text/html");
 }

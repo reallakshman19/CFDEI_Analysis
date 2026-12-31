@@ -24,7 +24,7 @@ type Props={
  engines:Engines;
  viewport:MutableRefObject<ViewportCanvasHandle|null>;report:PipingScreeningReport|null;doc:Generic3dDocument;net:Net;rows:readonly PipeScheduleInfo[];sel:Hit|null;dirty:boolean;
  pick:(h:Hit|null)=>void;commit:(net:Net,label:string)=>void;save:()=>void;open:()=>void;
- exit:()=>void;fit:()=>void;solve:()=>void;exportXml:()=>void;status:string;focused:boolean;
+ templates?:()=>void;exit:()=>void;fit:()=>void;solve:()=>void;exportXml:()=>void;status:string;focused:boolean;
  draw:MutableRefObject<((c:PipingDrawCommit)=>void)|null>;
  transfer:(input:PipeStressReviewInput,grade?:string,temp?:number)=>void;
 };
@@ -127,6 +127,7 @@ export default function ModelWorkbench(p:Props) {
       <button onClick={()=>historyManager.undo()} title={historyManager.undoLabel()}>Undo</button>
       <button onClick={()=>historyManager.redo()} title={historyManager.redoLabel()}>Redo</button>
       <button onClick={p.save}>Save{p.dirty?" *":""}</button>
+      {p.templates&&<button onClick={p.templates}>EI templates</button>}
       <button onClick={p.exit}>All tools</button>
     </div>
   </header>

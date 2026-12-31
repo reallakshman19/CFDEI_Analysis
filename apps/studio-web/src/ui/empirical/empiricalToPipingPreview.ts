@@ -1,199 +1,129 @@
-import type {
-  EmpiricalFieldMap,
-  EmpiricalMethodId,
-  EmpiricalResult,
-  LofBand,
-  PipingNetworkSpec,
-  PipingNodeSpec,
-  PipingScreeningReport,
-  PipingSegmentSpec,
-  PipingSupportClass,
-} from "@g3d/core-contracts";
+import type { EmpiricalFieldMap, EmpiricalResult, EmpiricalWorkspaceTabId, PipingNetworkSpec } from "@g3d/core-contracts";
+import type { SectionScene, SectionPoint } from "@g3d/viewport-gpu";
+type Tab=Exclude<EmpiricalWorkspaceTabId,"benchmarks">;
 
-function asNum(v: unknown, fallback: number): number {
-  const n = Number(v);
-  return Number.isFinite(n) && n > 0 ? n : fallback;
-}
-
-function lofToBand(lof: number | null): LofBand {
-  if (lof !== null && lof >= 0.5) return "high";
-  if (lof !== null && lof >= 0.3) return "medium";
-  return "low";
-}
-
-function makeBlankReport(spec: PipingNetworkSpec, lof: number | null, mech: "FIT" | "AIV" | "CAV" | "HFAE" | "SBC"): PipingScreeningReport {
-  const band = lofToBand(lof);
-  const val = lof ?? 0.2;
-  const segRes: PipingScreeningReport["segmentResults"] = {};
-  for (const s of spec.segments) {
-    segRes[s.id] = {
-      segmentId: s.id,
-      lengthM: 2,
-      innerDiameterMm: Math.max(10, s.outerDiameterMm - 2 * s.wallThicknessMm),
-      dOverT: Number((s.outerDiameterMm / Math.max(1, s.wallThicknessMm)).toFixed(2)),
-      kineticEnergyPa: 0,
-      machNumber: 0.1,
-      fvParameter: 1e5,
-      fitLof: val,
-      fitBand: band,
-      notes: [],
-    };
+// A drawing cannot be passed to the piping solver. Missing lengths below set the
+// scale of the sketch only and are reported to the operator.
+export function buildEmpirical3dPreview(method:Tab,i:EmpiricalFieldMap,_result?:EmpiricalResult){
+  const missing:string[]=[];
+  function size(key:string,illustration:number){
+    const v=Number(i[key]);
+    if(v>0&&Number.isFinite(v))return v;
+    missing.push(key);return illustration;
   }
-  const nodeRes: PipingScreeningReport["nodeResults"] = {};
-  for (const n of spec.nodes) {
-    nodeRes[n.id] = {
-      nodeId: n.id,
-      aivPwlDb: n.acousticSource ? 160 : 120,
-      aivLimitDb: 158,
-      aivLof: mech === "AIV" ? val : 0.1,
-      cavitationLof: mech === "CAV" ? val : 0,
-      deadLegLof: mech === "HFAE" ? val : 0,
-      sbcLof: mech === "SBC" ? val : 0,
-      governingMechanism: mech,
-      governingLof: val,
-      governingBand: band,
-      recommendations: [],
-    };
-  }
-  return {
-    networkId: spec.id,
-    networkName: spec.name,
-    evaluatedIso: new Date().toISOString(),
-    maxLof: val,
-    governingBand: band,
-    governingMechanism: mech,
-    highRiskCount: band === "high" ? 1 : 0,
-    mediumRiskCount: band === "medium" ? 1 : 0,
-    segmentResults: segRes,
-    nodeResults: nodeRes,
-    summaryFindings: [],
+  const network:SectionScene={name:method,nodes:[],segments:[]};
+  const node=(id:string,p:SectionPoint)=>{network.nodes.push({id,p});return p;};
+  const run=(id:string,a:SectionPoint,b:SectionPoint,od:number,bore=0,tip=od)=>{
+    network.segments.push({id,a,b,od,bore,tip});
   };
+  const origin=node("inlet",[0,0,0]);
+  if(method==="thermowell_ei_t4"||method==="thermowell_ptc193"||method==="sbc"){
+    const ptc=method==="thermowell_ptc193",sbc=method==="sbc",f=ptc?1000:1;
+    const len=size(ptc?"insertion_m":"length_m",sbc?0.35:0.225);
+    const root=size(ptc?"root_od_mm":sbc?"od_m":"root_od_m",(sbc?0.0603:0.0265)*f)/f;
+    const tip=sbc||i.shape==="straight"?root:size(ptc?"tip_od_mm":"tip_od_m",0.018*f)/f;
+    const bore=size(ptc?"bore_id_mm":sbc?"id_m":"bore_m",(sbc?0.0492:0.008)*f)/f;
+    const end=node("tip",[len,0,0]);
+    if(i.shape==="stepped"){
+      const step=node("shoulder",[len-size("reduced_length_m",len*0.45),0,0]);
+      run("root",origin,step,root,bore);run("tip",step,end,tip,bore);
+    }else run("body",origin,end,root,bore,tip);
+  }else if(method==="b313_elbow"){
+    const r=size("bend_radius_m",0.381),angle=size("bend_angle_deg",90)*Math.PI/180;
+    const od=size("od_mm",273.05)/1000,bore=od-2*size("wall_mm",9.27)/1000;
+    const plane=i.bend_plane??"XZ";
+    const point=(u:number,v:number):SectionPoint=>plane==="XZ"?[u,0,v]:plane==="YZ"?[0,u,v]:[u,v,0];
+    const x=r*Math.sin(angle),y=r*(1-Math.cos(angle));
+    run("arc",origin,node("outlet",point(x,y)),od,bore);
+    network.arc={r,angle,plane:String(plane)};
+  }else if(method==="bs7608_fatigue"){
+    const od=size("od_mm",273.05)/1000,bore=od-size("wall_mm",12)/500;
+    const weld=node("weld",[od,0,0]);
+    run("pipe",origin,weld,od,bore);run("joint",weld,node("outlet",[2*od,0,0]),od,bore);
+    network.marker=[od,(i.weld_toe==="BOTTOM"?-1:1)*od/2,0];
+  }else{
+    const trans=method==="transient",aiv=method==="aiv_t27",fip=method==="fip_t26",hyd=trans||method==="cavitation";
+    const length=size(trans?"reach_m":"span_m",trans?100:6.4);
+    const y=Number(i.elev_y_m)||0,z=Number(i.route_z_m)||0;
+    const x=Math.sqrt(Math.max(0,length**2-y**2-z**2))*(i.axis_x_sign===-1?-1:1);
+    if(Math.hypot(y,z)>length)missing.push("offset exceeds length");
+    const station=Math.min(0.9,Math.max(0.1,Number(i.station_frac)||0.5));
+    const od=aiv?size("main_od_mm",508)/1000:fip?size("main_id_m",0.154):hyd?size("pipe_id_m",0.25):size("od_m",0.1683);
+    const bore=fip||hyd?0:od-2*(aiv?size("main_wall_mm",9.53)/1000:size("wall_m",0.00711));
+    const end=node("outlet",[x,y,z]);
+    if(fip||aiv){
+      const tee=node("tee",[x*station,y*station,z*station]);
+      run("inlet-run",origin,tee,od,bore);run("outlet-run",tee,end,od,bore);
+      run("branch",tee,node("branch",[tee[0],tee[1],tee[2]+size("length_m",1.5)]),
+        aiv?size("branch_od_mm",168.3)/1000:size("diameter_m",0.06));
+    }else{
+      run("pipe",origin,end,od,bore);
+      if(hyd)network.marker=[station*x,station*y,station*z];
+      if(method==="multiphase_slug"){
+        const theta=size("bend_angle_deg",90)*Math.PI/180,l=size("outlet_m",length*0.45);
+        const ex=x/length,ez=z/length,n=Math.hypot(ex,ez)||1;
+        const a=l*Math.cos(theta)/length,b=l*Math.sin(theta)/n;
+        run("elbow-out",end,node("exit",[x*(1+a)-ez*b,y*(1+a),z*(1+a)+ex*b]),od,bore);
+      }
+    }
+  }
+  if(network.segments.some(s=>s.bore<0||s.bore>=Math.min(s.od,s.tip)))missing.push("invalid bore");
+  return {network,missing};
 }
 
-/**
- * Converts any active Empirical method's live parameters + LOF result into a
- * proportional 3D PipingNetworkSpec + PipingScreeningReport for live Three.js preview
- * or one-click handoff into the dedicated AIV/FIV Network Modeller.
- */
-export function buildEmpirical3dPreview(
-  method: EmpiricalMethodId,
-  inputs: EmpiricalFieldMap,
-  result?: EmpiricalResult
-): { network: PipingNetworkSpec; report: PipingScreeningReport } {
-  const lof = result?.lof ?? null;
-
-  if (method === "fit") {
-    const us = inputs.units === "US";
-    const odMm = asNum(inputs.od_m, 0.1683) * (us ? 25.4 : 1000);
-    const wallMm = asNum(inputs.wall_m, 0.00711) * (us ? 25.4 : 1000);
-    const spanM = asNum(inputs.span_m, 6.4) * (us ? 0.3048 : 1);
-    const sup = (typeof result?.values.support === "string" ? result.values.support : inputs.support ?? "medium_stiff") as PipingSupportClass;
-    const net: PipingNetworkSpec = {
-      id: "emp_fit_preview",
-      name: "FIT Pipe Span Component",
-      nodes: [
-        { id: "n1", label: "Support A (Fixed)", positionM: [0, 0.8, 0], kind: "anchor", supportClass: sup },
-        { id: "n2", label: "Support B", positionM: [spanM, 0.8, 0], kind: "guide", supportClass: sup },
-      ],
-      segments: [
-        {
-          id: "s1", label: "FIT Screening Run", startNodeId: "n1", endNodeId: "n2",
-          npsLabel: `${Math.round(odMm / 25.4)}"`, schedule: "STD",
-          outerDiameterMm: odMm, wallThicknessMm: wallMm,
-          fluidPhase: inputs.phase === "liquid" ? "liquid" : inputs.phase === "multiphase" ? "two_phase" : "gas",
-          fluidDensityKgM3: asNum(inputs.density_kg_m3, 18),
-          fluidVelocityMs: asNum(result?.values.velocity_m_s ?? inputs.velocity_m_s, 12),
-          speedOfSoundMs: 420, operatingPressurePa: 1e6, supportClass: sup,
-        },
-      ],
-    };
-    return { network: net, report: makeBlankReport(net, lof, "FIT") };
+/** Update only an identified host or its local attachment. Preserve service loads and topology. */
+export function syncPreviewIntoPipingNetwork(existing:PipingNetworkSpec,method:Tab,i:EmpiricalFieldMap,
+  segmentId=existing.segments[0]?.id):PipingNetworkSpec{
+  const source=existing.segments.find(s=>s.id===segmentId);
+  if(!source)return existing;
+  const start=existing.nodes.find(n=>n.id===source.startNodeId),end=existing.nodes.find(n=>n.id===source.endNodeId);
+  if(!start||!end||start===end)return existing;
+  const positive=(...ns:number[])=>ns.every(n=>Number.isFinite(n)&&n>0);
+  const seg={...source};
+  const nodes=existing.nodes.map(n=>({...n}));
+  const belongs=(id:string,host?:string)=>host?host===seg.id:id===start.id||id===end.id;
+  const L=Number(i.length_m);
+  if(method==="fip_t26"){
+    const list=nodes.filter(n=>n.deadLeg&&belongs(n.id,n.deadLeg.hostSegmentId));
+    const target=list[0],d=Number(i.diameter_m);
+    if(list.length!==1||!target.deadLeg||!positive(L,d))return existing;
+    target.deadLeg={...target.deadLeg,lengthM:L,branchIdMm:d*1000};
+  }else if(method==="thermowell_ei_t4"||method==="thermowell_ptc193"){
+    const list=nodes.filter(n=>n.thermowell&&belongs(n.id,n.thermowell.hostSegmentId));
+    const target=list[0],ptc=method==="thermowell_ptc193";
+    const lengthMm=1000*(ptc?Number(i.insertion_m):L);
+    const rootOdMm=ptc?Number(i.root_od_mm):1000*Number(i.root_od_m);
+    const tipOdMm=ptc?Number(i.tip_od_mm):1000*Number(i.tip_od_m);
+    const boreMm=ptc?Number(i.bore_id_mm):1000*Number(i.bore_m);
+    if(list.length!==1||!target.thermowell||!positive(lengthMm,boreMm,tipOdMm-boreMm,rootOdMm-boreMm))return existing;
+    target.thermowell={...target.thermowell,lengthMm,rootOdMm,tipOdMm,boreMm};
+  }else if(method==="sbc"){
+    const list=nodes.filter(n=>n.sbc&&belongs(n.id,n.sbc.hostSegmentId));
+    const target=list[0],od=Number(i.od_m),d=Number(i.id_m);
+    if(list.length!==1||!target.sbc||!positive(od-d,d,L))return existing;
+    target.sbc={...target.sbc,branchOdMm:od*1000,branchWallMm:(od-d)*500,overhangLengthM:L};
+  }else{
+    if(method==="fit"||method==="mechanical"||method==="multiphase_slug"){
+      seg.outerDiameterMm=1000*Number(i.od_m);seg.wallThicknessMm=1000*Number(i.wall_m);
+      const [x,y,z]=start.positionM;
+      const dy=Number(i.elev_y_m??end.positionM[1]-y),dz=Number(i.route_z_m??end.positionM[2]-z);
+      const len=Number(i.span_m),square=len**2-dy**2-dz**2;
+      if(!positive(len)||square < -1e-10||!Number.isFinite(square))return existing;
+      const dx=Math.sqrt(Math.max(0,square))*(Math.sign(end.positionM[0]-x)||1);
+      const point:[number,number,number]=[x+dx,y+dy,z+dz];
+      if(point.some((v,j)=>Math.abs(v-end.positionM[j])>1e-8)){
+        if(existing.segments.some(s=>s!==source&&(s.startNodeId===end.id||s.endNodeId===end.id)))return existing;
+        nodes.find(n=>n.id===end.id)!.positionM=point;
+      }
+    }else if(method==="aiv_t27"){
+      seg.outerDiameterMm=Number(i.main_od_mm);seg.wallThicknessMm=Number(i.main_wall_mm);
+    }else if(method==="b313_elbow"||method==="bs7608_fatigue"){
+      seg.outerDiameterMm=Number(i.od_mm??source.outerDiameterMm);seg.wallThicknessMm=Number(i.wall_mm);
+    }else return existing;
+    if(!positive(seg.outerDiameterMm-2*seg.wallThicknessMm,seg.wallThicknessMm))return existing;
+    if(seg.outerDiameterMm!==source.outerDiameterMm||seg.wallThicknessMm!==source.wallThicknessMm){
+      seg.sectionSource="Custom template";seg.schedule="Custom";seg.npsLabel="OD "+seg.outerDiameterMm+" mm";
+    }
   }
-
-  if (method === "aiv_t27") {
-    const odMm = asNum(inputs.main_od_mm, 508);
-    const wallMm = asNum(inputs.main_wall_mm, 9.53);
-    const brMm = asNum(inputs.branch_od_mm, 168.3);
-    const net: PipingNetworkSpec = {
-      id: "emp_aiv_preview",
-      name: "AIV Header & Welded Junction",
-      nodes: [
-        {
-          id: "n1", label: "Upstream Valve / Source", positionM: [0, 0.8, 0], kind: "valve",
-          acousticSource: {
-            p1Pa: asNum(inputs.up_pa, 9900000), p2Pa: asNum(inputs.down_pa, 100000),
-            massFlowKgS: asNum(inputs.mass_kg_s, 14.85), tempK: asNum(inputs.temperature_k, 410),
-            molecularWeight: asNum(inputs.molar_mass_kg_kmol, 21.75), gamma: asNum(inputs.gamma, 1.4),
-          },
-        },
-        { id: "n2", label: "Welded T2.7 Junction", positionM: [3.2, 0.8, 0], kind: "tee", weldType: inputs.weldolet ? "weldolet" : "unreinforced_stub", branchOdMm: brMm },
-        { id: "n3", label: "Header Outlet", positionM: [6.4, 0.8, 0], kind: "anchor" },
-        { id: "n4", label: "Branch Take-off", positionM: [3.2, 0.8, 2.2], kind: "anchor" },
-      ],
-      segments: [
-        { id: "s1", label: "Source Tailpipe", startNodeId: "n1", endNodeId: "n2", npsLabel: "Main", schedule: "STD", outerDiameterMm: odMm, wallThicknessMm: wallMm, fluidPhase: "gas", fluidDensityKgM3: 18, fluidVelocityMs: 35, speedOfSoundMs: 420, operatingPressurePa: asNum(inputs.down_pa, 1e5), supportClass: "medium" },
-        { id: "s2", label: "Header Downstream", startNodeId: "n2", endNodeId: "n3", npsLabel: "Main", schedule: "STD", outerDiameterMm: odMm, wallThicknessMm: wallMm, fluidPhase: "gas", fluidDensityKgM3: 18, fluidVelocityMs: 25, speedOfSoundMs: 420, operatingPressurePa: asNum(inputs.down_pa, 1e5), supportClass: "stiff" },
-        { id: "s3", label: "T2.7 Branch", startNodeId: "n2", endNodeId: "n4", npsLabel: "Br", schedule: "40", outerDiameterMm: brMm, wallThicknessMm: Math.max(3, brMm * 0.045), fluidPhase: "gas", fluidDensityKgM3: 18, fluidVelocityMs: 20, speedOfSoundMs: 420, operatingPressurePa: asNum(inputs.down_pa, 1e5), supportClass: "medium_stiff" },
-      ],
-    };
-    return { network: net, report: makeBlankReport(net, lof, "AIV") };
-  }
-
-  if (method === "fip_t26") {
-    const mainMm = asNum(inputs.main_id_m, 0.154) * 1000 + 14;
-    const brIdMm = asNum(inputs.diameter_m, 0.049) * 1000;
-    const dlLen = asNum(inputs.length_m, 1.1);
-    const net: PipingNetworkSpec = {
-      id: "emp_fip_preview",
-      name: "Closed Sidebranch Dead-Leg",
-      nodes: [
-        { id: "n1", label: "Main Upstream", positionM: [0, 0.7, 0], kind: "anchor" },
-        { id: "n2", label: "Dead-Leg Tee", positionM: [1.8, 0.7, 0], kind: "dead_leg", deadLeg: { lengthM: dlLen, branchIdMm: brIdMm, chamferedEntrance: false } },
-        { id: "n3", label: "Main Downstream", positionM: [3.6, 0.7, 0], kind: "anchor" },
-      ],
-      segments: [
-        { id: "s1", label: "Main Upstream", startNodeId: "n1", endNodeId: "n2", npsLabel: "Main", schedule: "40", outerDiameterMm: mainMm, wallThicknessMm: 7, fluidPhase: "gas", fluidDensityKgM3: asNum(inputs.density_kg_m3, 62), fluidVelocityMs: asNum(inputs.velocity_m_s, 36), speedOfSoundMs: asNum(inputs.sound_m_s, 456), operatingPressurePa: 2e6, supportClass: "stiff" },
-        { id: "s2", label: "Main Downstream", startNodeId: "n2", endNodeId: "n3", npsLabel: "Main", schedule: "40", outerDiameterMm: mainMm, wallThicknessMm: 7, fluidPhase: "gas", fluidDensityKgM3: asNum(inputs.density_kg_m3, 62), fluidVelocityMs: asNum(inputs.velocity_m_s, 36), speedOfSoundMs: asNum(inputs.sound_m_s, 456), operatingPressurePa: 2e6, supportClass: "stiff" },
-      ],
-    };
-    return { network: net, report: makeBlankReport(net, lof, "HFAE") };
-  }
-
-  if (method === "sbc" || method === "thermowell_ei_t4" || method === "thermowell_ptc193") {
-    const isPtc = method === "thermowell_ptc193";
-    const odMm = method === "sbc" ? asNum(inputs.od_m, 0.06) * 1000 : isPtc ? asNum(inputs.root_od_mm, 26.5) : asNum(inputs.root_od_m, 0.0265) * 1000;
-    const wallMm = method === "sbc" ? Math.max(2, (odMm - asNum(inputs.id_m, 0.049) * 1000) * 0.5) : 5;
-    const lenM = method === "sbc" ? asNum(inputs.length_m, 0.35) : isPtc ? asNum(inputs.insertion_m, 0.225) : asNum(inputs.length_m, 0.225);
-    const net: PipingNetworkSpec = {
-      id: `emp_${method}_preview`,
-      name: method === "sbc" ? "Small-Bore Branch Assembly" : "Thermowell Probe Assembly",
-      nodes: [
-        { id: "n1", label: "Header Left", positionM: [0, 0.6, 0], kind: "anchor" },
-        { id: "n2", label: method === "sbc" ? "SBC Root Weld" : "Thermowell Boss", positionM: [1.0, 0.6, 0], kind: "sbc", sbc: { branchOdMm: odMm, branchWallMm: wallMm, overhangLengthM: lenM, cantileverMassKg: asNum(inputs.tip_mass_kg, 4), bracedTwoPlanes: false, socketWelded: true } },
-        { id: "n3", label: "Header Right", positionM: [2.0, 0.6, 0], kind: "anchor" },
-      ],
-      segments: [
-        { id: "s1", label: "Parent Header 1", startNodeId: "n1", endNodeId: "n2", npsLabel: "8\"", schedule: "40", outerDiameterMm: 219.1, wallThicknessMm: 8.18, fluidPhase: "gas", fluidDensityKgM3: 24, fluidVelocityMs: 18, speedOfSoundMs: 420, operatingPressurePa: 2e6, supportClass: "stiff" },
-        { id: "s2", label: "Parent Header 2", startNodeId: "n2", endNodeId: "n3", npsLabel: "8\"", schedule: "40", outerDiameterMm: 219.1, wallThicknessMm: 8.18, fluidPhase: "gas", fluidDensityKgM3: 24, fluidVelocityMs: 18, speedOfSoundMs: 420, operatingPressurePa: 2e6, supportClass: "stiff" },
-      ],
-    };
-    return { network: net, report: makeBlankReport(net, lof, "SBC") };
-  }
-
-  // b313_elbow / transient / cavitation / bs7608_fatigue / benchmarks default 3D bend/spool assembly
-  const odMm = asNum(inputs.od_mm, asNum(inputs.pipe_id_m, 0.25) * 1000);
-  const wallMm = asNum(inputs.wall_mm, 9.27);
-  const reachM = method === "transient" ? Math.min(25, asNum(inputs.reach_m, 8)) : 2.4;
-  const isCavOrValve = method === "cavitation" || method === "transient";
-  const nodes: PipingNodeSpec[] = [
-    { id: "n1", label: method === "transient" ? "Reservoir" : "Inlet", positionM: [0, 0.7, 0], kind: "anchor" },
-    { id: "n2", label: isCavOrValve ? "Control Valve" : "Elbow / Weld", positionM: [reachM * 0.5, 0.7, 0], kind: isCavOrValve ? "valve" : "elbow" },
-    { id: "n3", label: "Outlet Leg", positionM: [reachM * 0.5, 0.7, -reachM * 0.5], kind: "anchor" },
-  ];
-  const segments: PipingSegmentSpec[] = [
-    { id: "s1", label: "Upstream Leg", startNodeId: "n1", endNodeId: "n2", npsLabel: "10\"", schedule: "40", outerDiameterMm: odMm, wallThicknessMm: wallMm, fluidPhase: "liquid", fluidDensityKgM3: 980, fluidVelocityMs: 4, speedOfSoundMs: 1200, operatingPressurePa: 1.5e6, supportClass: "medium_stiff" },
-    { id: "s2", label: "Downstream Leg", startNodeId: "n2", endNodeId: "n3", npsLabel: "10\"", schedule: "40", outerDiameterMm: odMm, wallThicknessMm: wallMm, fluidPhase: "liquid", fluidDensityKgM3: 980, fluidVelocityMs: 4, speedOfSoundMs: 1200, operatingPressurePa: 1.5e6, supportClass: "medium_stiff" },
-  ];
-  const net: PipingNetworkSpec = { id: `emp_${method}_preview`, name: `3D Component (${method})`, nodes, segments };
-  return { network: net, report: makeBlankReport(net, lof, isCavOrValve ? "CAV" : "FIT") };
+  return {...existing,nodes,segments:existing.segments.map(s=>s===source?seg:s)};
 }

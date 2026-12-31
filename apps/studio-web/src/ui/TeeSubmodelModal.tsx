@@ -20,14 +20,16 @@ import {
 
 export interface TeeSubmodelModalProps {
   open: boolean;
+  initialTab?: "static" | "aiv3d";
   teePort?: TeeSubmodelPort;
   savedSeed?: TeeSubmodelProjectState;
   onDisplayInViewport: (data: ShellSubmodelRenderData | null, fit?: boolean) => void;
   onClose: () => void;
 }
 
-export function TeeSubmodelModal({ open, teePort, savedSeed, onDisplayInViewport, onClose }: TeeSubmodelModalProps) {
-  const [tab, setTab] = useState<"static" | "aiv3d">("aiv3d");
+export function TeeSubmodelModal({ open, initialTab = "aiv3d", teePort, savedSeed, onDisplayInViewport, onClose }: TeeSubmodelModalProps) {
+  const [tab, setTab] = useState<"static" | "aiv3d">(initialTab);
+  useEffect(() => { if (open && initialTab) setTab(initialTab); }, [open, initialTab]);
 
   const [spec, setSpec] = useState<TeeSubmodelMeshSpec>({
     headerOdMm: 508.0,

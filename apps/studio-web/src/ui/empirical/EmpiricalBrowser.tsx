@@ -1,120 +1,74 @@
-import type {
-  EmpiricalBenchmarkCase,
-  EmpiricalMethodId,
-  EmpiricalResult,
-} from "@g3d/core-contracts";
-import { EMPIRICAL_METHODS } from "./empiricalFieldDefs";
+import type { EmpiricalWorkspaceTabId } from "@g3d/core-contracts";
+import { WORKSPACE_CATALOG } from "./empiricalWorkspaceCatalog";
 
 export interface EmpiricalBrowserProps {
-  activeMethod: EmpiricalMethodId;
-  resultsByMethod: Partial<Record<Exclude<EmpiricalMethodId, "benchmarks">, EmpiricalResult>>;
-  benchmarks: EmpiricalBenchmarkCase[];
-  passedCount: number;
-  totalCount: number;
-  onSelectMethod: (id: EmpiricalMethodId) => void;
-  onLoadBenchmarkPreset: (c: EmpiricalBenchmarkCase) => void;
-  onResetDefaults: () => void;
+  activeMethod: EmpiricalWorkspaceTabId;
+  linkedByTab?: Partial<Record<Exclude<EmpiricalWorkspaceTabId, "benchmarks">, boolean>>;
+  staleByTab?: Partial<Record<Exclude<EmpiricalWorkspaceTabId, "benchmarks">, boolean>>;
+  onSelect: (method: EmpiricalWorkspaceTabId) => void;
 }
 
-function badgeClass(res?: EmpiricalResult): string {
-  if (!res) return "bg-slate-800 text-slate-400";
-  if (res.domainStatus === "input_error" || res.domainStatus === "out_of_domain") {
-    return "bg-rose-950/80 text-rose-300";
-  }
-  if (res.band === "VERY_HIGH" || res.band === "HIGH") return "bg-rose-950/80 text-rose-300";
-  if (res.band === "MEDIUM" || res.domainStatus === "review_required") return "bg-amber-950/80 text-amber-300";
-  return "bg-emerald-950/80 text-emerald-300";
-}
+const CORE_IDS: Array<Exclude<EmpiricalWorkspaceTabId, "benchmarks">> = [
+  "fit", "aiv_t27", "fip_t26", "cavitation", "transient",
+  "sbc", "thermowell_ei_t4", "thermowell_ptc193", "b313_elbow", "bs7608_fatigue",
+];
 
-function badgeText(res?: EmpiricalResult): string {
-  if (!res) return "--";
-  if (res.domainStatus === "out_of_domain") return "OOD";
-  if (res.domainStatus === "input_error") return "ERR";
-  if (res.lof !== null) return res.lof.toFixed(2);
-  if (res.values.verdict) return String(res.values.verdict).slice(0, 4);
-  if (res.values.characteristic_h !== undefined && typeof res.values.characteristic_h === "number") {
-    return `h=${res.values.characteristic_h.toFixed(2)}`;
-  }
-  return res.domainStatus === "review_required" ? "REV" : "OK";
-}
+const MECH_IDS: Array<Exclude<EmpiricalWorkspaceTabId, "benchmarks">> = [
+  "mechanical", "multiphase_slug",
+];
 
-export function EmpiricalBrowser(props: EmpiricalBrowserProps) {
-  const activeBenchmarks = props.benchmarks.filter((b) => b.methodId === props.activeMethod);
+export function EmpiricalBrowser({ activeMethod, linkedByTab, staleByTab, onSelect }: EmpiricalBrowserProps) {
+  const renderBtn = (id: Exclude<EmpiricalWorkspaceTabId, "benchmarks">) => {
+    const meta = WORKSPACE_CATALOG[id];
+    const active = activeMethod === id;
+    const isLinked = Boolean(linkedByTab?.[id]);
+    const isStale = Boolean(staleByTab?.[id]);
+    return (
+      <button
+        key={id}
+        type="button"
+        data-testid={`emp-nav-${id}`}
+        onClick={() => onSelect(id)}
+        className={`flex w-full items-center justify-between rounded px-2 py-1.5 text-left text-[11px] transition ${
+          active ? "bg-sky-900/70 text-white ring-1 ring-sky-500/60" : "text-slate-300 hover:bg-slate-800/80"
+        }`}
+      >
+        <div className="min-w-0">
+          <div className="truncate font-medium">{meta.shortLabel}</div>
+          <div className="truncate text-[9px] text-slate-400">{meta.code} · {meta.edition}</div>
+        </div>
+        <div className="ml-1 flex shrink-0 items-center gap-1">
+          {isLinked && <span className="rounded bg-emerald-950 px-1 text-[9px] text-emerald-300">L</span>}
+          {isStale && <span className="rounded bg-amber-950 px-1 text-[9px] text-amber-300">*</span>}
+        </div>
+      </button>
+    );
+  };
 
   return (
-    <div className="flex flex-1 flex-col overflow-hidden text-xs">
-      <div className="flex items-center justify-between border-b border-slate-800 px-3 py-2">
-        <span className="font-semibold uppercase tracking-wider text-violet-300">Empirical Methods</span>
+    <aside className="flex w-52 shrink-0 flex-col border-r border-slate-800 bg-slate-950 p-2 text-xs">
+      <div className="mb-1 px-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+        EI &amp; Code Screening (10)
+      </div>
+      <div className="space-y-0.5 overflow-y-auto">{CORE_IDS.map(renderBtn)}</div>
+
+      <div className="mb-1 mt-3 border-t border-slate-800 pt-2 px-1 text-[10px] font-semibold uppercase tracking-wider text-indigo-300">
+        Mechanism Workspaces (2)
+      </div>
+      <div className="space-y-0.5">{MECH_IDS.map(renderBtn)}</div>
+
+      <div className="mt-auto border-t border-slate-800 pt-2">
         <button
           type="button"
-          onClick={props.onResetDefaults}
-          className="rounded bg-slate-800 px-1.5 py-0.5 text-[10px] text-slate-300 hover:bg-slate-700"
+          data-testid="emp-nav-benchmarks"
+          onClick={() => onSelect("benchmarks")}
+          className={`w-full rounded px-2 py-1.5 text-left text-[11px] font-medium ${
+            activeMethod === "benchmarks" ? "bg-emerald-900/70 text-white ring-1 ring-emerald-500/60" : "text-slate-300 hover:bg-slate-800"
+          }`}
         >
-          Reset
+          Benchmarks (35 EI Cases)
         </button>
       </div>
-
-      <div className="flex-1 space-y-1 overflow-y-auto p-1.5">
-        {EMPIRICAL_METHODS.map((m) => {
-          const res = props.resultsByMethod[m.id];
-          const selected = props.activeMethod === m.id;
-          return (
-            <button
-              key={m.id}
-              type="button"
-              onClick={() => props.onSelectMethod(m.id)}
-              className={`flex w-full items-center justify-between rounded px-2 py-1.5 text-left transition-colors ${
-                selected ? "bg-violet-700/35 text-white ring-1 ring-violet-500/60" : "text-slate-300 hover:bg-slate-800/70"
-              }`}
-            >
-              <span className="truncate font-medium">{m.shortLabel}</span>
-              <span className={`ml-1 shrink-0 rounded px-1.5 py-0.5 font-mono text-[10px] ${badgeClass(res)}`}>
-                {badgeText(res)}
-              </span>
-            </button>
-          );
-        })}
-
-        <div className="my-2 border-t border-slate-800 pt-2">
-          <button
-            type="button"
-            onClick={() => props.onSelectMethod("benchmarks")}
-            className={`flex w-full items-center justify-between rounded px-2 py-1.5 text-left transition-colors ${
-              props.activeMethod === "benchmarks"
-                ? "bg-violet-700/35 text-white ring-1 ring-violet-500/60"
-                : "text-slate-300 hover:bg-slate-800/70"
-            }`}
-          >
-            <span className="truncate font-medium">Reference Suite</span>
-            <span className="ml-1 shrink-0 rounded bg-indigo-950 px-1.5 py-0.5 font-mono text-[10px] text-indigo-300">
-              {props.totalCount > 0 ? `${props.passedCount}/${props.totalCount}` : `${props.benchmarks.length}`}
-            </span>
-          </button>
-        </div>
-
-        {activeBenchmarks.length > 0 && (
-          <div className="mt-2 rounded border border-slate-800 bg-slate-950/70 p-2">
-            <div className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-              Frozen Reference Presets
-            </div>
-            <select
-              aria-label="Load reference preset"
-              defaultValue=""
-              onChange={(e) => {
-                const match = activeBenchmarks.find((b) => b.id === e.target.value);
-                if (match) props.onLoadBenchmarkPreset(match);
-                e.target.value = "";
-              }}
-              className="w-full rounded border border-slate-700 bg-slate-900 px-1.5 py-1 text-[11px] text-violet-200"
-            >
-              <option value="" disabled>Load preset into inputs...</option>
-              {activeBenchmarks.map((b) => (
-                <option key={b.id} value={b.id}>{b.id} — {b.label}</option>
-              ))}
-            </select>
-          </div>
-        )}
-      </div>
-    </div>
+    </aside>
   );
 }
