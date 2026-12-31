@@ -70,3 +70,4 @@ export {solveSurgeAxialTransientCandidate,type SurgeAxialTransientSettings} from
 export {solveReviewedPointForcePsd} from "./reviewedPointForcePsd";
 export {solveReviewedBranchedAcoustic} from "./reviewedBranchedAcoustic";
 export {headerMotion} from "./headerMotion";
+export {recoverStrip} from "./teeStrip";

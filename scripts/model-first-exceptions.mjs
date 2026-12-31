@@ -1,3 +1,4 @@
+import {verifyStrip} from "./model-first-strip.mjs";
 import {disclosure,verifyWarning} from "./model-first-disclosure.mjs";
 import assert from "node:assert/strict";
 import {readdir} from "node:fs/promises";
@@ -16,8 +17,12 @@ export async function exceptions(ui,out){
    await choose("Local weld refinement","3");await fill("Branch axial / chord limit",4);
    await click("Refined shell · 48 / 56 / 64");await fill("Internal · MPa",pressure);
    for(const [i,x] of moment.entries())await fill("Local M"+"xyz"[i]+" · N m",x);
+   if(process.env.SHELL_ONLY&&process.env.CHECK_ROTATION_PCG){
+     await choose("Shell stabilization","native");await fill("Mesh levels","24,32,40");
+   }
    await click("Run three levels");
    await page.getByText(/Three levels returned/).first().waitFor({timeout:180000});
+   if(process.env.SHELL_ONLY){await verifyStrip(ui,tag);continue;}
    if(process.env.HEX_FIELDS){
      await summary("Compare signed cylinder stresses");
      await choose("Compare recovery","ring");

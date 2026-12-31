@@ -101,7 +101,7 @@ export function signedStations(mesh:Mesh,req:Request,s:Static){
    const {k,f,area}=assemble(g,req.poissonsRatio);
   system.add(g.ids,k,f);return {g,area};
  });
- const {x,relative,it}=s.rot?{x:s.rot,relative:s.relative!,it:1}:system.solve(),sum=new Float64Array(N),weights=sum.slice();
+ const {x,relative,it}=s.rot?{x:s.rot,relative:s.relative!,it:null}:system.solve(),sum=new Float64Array(N),weights=sum.slice();
  const start=mesh.elem_region.indexOf(2),stations:TeeSignedStation[]=[];
  const neighbours=new Map<number,number[][]>();
  const incident=new Map<number,Corner[]>();
@@ -173,5 +173,5 @@ export function signedStations(mesh:Mesh,req:Request,s:Static){
  if(req.borePressure){
   try{cuts=cutResultants(mesh,elements,x,req,assemble,s.work);}catch(e){cutIssue=String(e);}
  }
- return {ends:s.ends,cuts,cutIssue,stations,iterations:it,residual:relative,maxDifferenceMPa:diff,peakMPa:peak};
+ return {ends:s.ends,cuts,cutIssue,stations,rotationSolve:s.rot?"direct" as const:"pcg" as const,iterations:it,residual:relative,maxDifferenceMPa:diff,peakMPa:peak};
 }
