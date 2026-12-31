@@ -5,6 +5,7 @@ import {chromium} from "playwright";
 import assert from "node:assert/strict";
 const dir=process.env.EVIDENCE_DIR;
 const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH,args:process.env.NATIVE_GPU?["--enable-gpu"]:["--no-sandbox","--enable-unsafe-swiftshader","--use-gl=angle","--use-angle=swiftshader"]});
+const direct=!!process.env.DIRECT_ID;
 const files=process.argv.slice(2);
 const original=files.length?null:JSON.parse(await readFile(dir+"/A-1366-1-current.g3d.json","utf8"));
 const sample=original?.engineering.pipingNetwork;
@@ -46,7 +47,7 @@ async function run(n,source,i){
      return lines.apply(this,args);
    };
    document.addEventListener("input",e=>{
-     if(e.target.getAttribute("aria-label")==="Find model item"){
+     if(["Find model item","Jump to ID"].includes(e.target.getAttribute("aria-label"))){
        const start=performance.now();
        requestAnimationFrame(()=>requestAnimationFrame(()=>{window.searchMs=performance.now()-start;}));
      }
@@ -104,12 +105,13 @@ async function run(n,source,i){
    await page.waitForFunction(r=>{const c=document.querySelector("canvas");return Math.abs(c.width-r*c.clientWidth)<2},Number(ratio));
    const stats=await orbit("lines");
    await page.evaluate(()=>{window.frames=[];});
+   if(direct)await button("3D Model").click();
    const times=[],searchTimes=[];
    for(let i=0;i<100;i++){
      const j=n-1-Math.floor(i*n/100),item=net.segments[j];chosen.push(item.id);
-     await button("Tree ("+net.nodes.length+")").click();
+     if(!direct)await button("Tree ("+net.nodes.length+")").click();
      await page.evaluate(()=>{window.searchMs=null;});
-     await page.getByLabel("Find model item").fill((process.env.EXACT_ID?"=":"")+item.id);
+     await page.getByLabel(direct?"Jump to ID":"Find model item").fill((!direct&&process.env.EXACT_ID?"=":"")+item.id);
      await page.waitForFunction(()=>window.searchMs!=null);
      searchTimes.push(await page.evaluate(()=>window.searchMs));
      await page.evaluate(()=>{window.selection=null;});
@@ -119,6 +121,7 @@ async function run(n,source,i){
      assert.equal(await page.locator(".mf-panel .mf-note").first().innerText(),item.label);
      times.push(await page.evaluate(()=>window.selection));
    }
+   if(direct)await page.screenshot({path:key+"-direct.png"});
    const [dl]=await Promise.all([page.waitForEvent("download"),page.getByRole("button",{name:/^Save/}).first().click()]);
    await dl.saveAs(key+"-saved.g3d.json");
    const actual=JSON.parse(await readFile(await dl.path(),"utf8")).engineering.pipingNetwork;
@@ -133,7 +136,7 @@ async function run(n,source,i){
    const reopened=JSON.parse(await readFile(await again.path(),"utf8"));
    assert.deepEqual(reopened,net);assert.deepEqual(errors,[]);
    assert.equal(new Set(chosen).size,100);
-   const row={n,solid,joined,chosen,searchTimes,exactSearch:!!process.env.EXACT_ID,generated:!source,view:"centerlines",initMs:ready-start,loadFitMs:loaded-ready,times,p95:times.slice().sort((a,b)=>a-b)[94],...stats,full,ratio,errors,exact:true,version:browser.version()};
+   const row={n,direct,solid,joined,chosen,searchTimes,exactSearch:!!process.env.EXACT_ID,generated:!source,view:"centerlines",initMs:ready-start,loadFitMs:loaded-ready,times,p95:times.slice().sort((a,b)=>a-b)[94],...stats,full,ratio,errors,exact:true,version:browser.version()};
    await writeFile(key+".json",JSON.stringify(row));console.log(n,row.p95,row.frameRate,row.gpu);
  }catch(e){await page.screenshot({path:key+"-error.png"});console.log(errors,String(e).slice(0,500));process.exitCode=1;}
  finally{await page.close();}

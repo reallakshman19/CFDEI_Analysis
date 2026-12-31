@@ -1,3 +1,4 @@
+import {indexSpanRays} from "./spanRaycast";
 import * as T from "three";
 import type {InstalledBody,Vec3 as V} from "@g3d/core-contracts";
 export interface PipingPickHit {
@@ -99,6 +100,7 @@ export function spanBatch(count:number,coalesce=false){
   }
   return {mesh,lines,flat,finish(){
     for(const row of runs)put(row.a,row.b,row.r,row.color);
+    if(!coalesce&&mesh.count)indexSpanRays(mesh);
     lines.geometry.setAttribute("position",new T.Float32BufferAttribute(positions,3));
     lines.geometry.setAttribute("color",new T.Float32BufferAttribute(colors,3));
   },add(a:V,b:V,r:number,id:string,color:T.Color){

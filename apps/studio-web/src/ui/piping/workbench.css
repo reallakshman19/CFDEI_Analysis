@@ -45,3 +45,11 @@
 .mf .mf-scale {height:7px;background:linear-gradient(90deg,#3067eb,#30ebcc,#89eb30,#eb6030)}
 .mf-study-view .piping-actions {display:none}
 .mf-study-view .mf-panel .mf-grid {min-width:0}
+.mf-route-list{max-height:180px;overflow:auto;border-left:2px solid var(--accent);padding-left:8px}
+.mf-panel .mf-route-list p{font:12px/1.5 ui-monospace,monospace}
+.mf-panel .mf-finder{position:sticky;top:-12px;padding:5px 0;background:#111e2c;z-index:1;border-bottom:1px solid var(--edge)}
+.mf-panel .mf-finder label{margin:4px 0}
+.mf-panel .mf-finder .mf-item{color:var(--accent);white-space:nowrap}
+.mf-panel .mf-gauge{text-align:left;font-size:12px;line-height:1.5;height:auto}.mf-gauge strong{color:#ffca85}
+.mf-panel textarea{display:block;box-sizing:border-box;width:100%;margin-top:4px;padding:6px;resize:vertical;background:#091520;color:#e4f3ff;border:1px solid #628095;border-radius:4px;font:12px/1.5 ui-monospace,monospace}
+.mf-panel textarea::placeholder{color:#a8bfd2}

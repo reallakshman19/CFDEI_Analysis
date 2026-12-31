@@ -1,7 +1,8 @@
+import {RouteSheet} from "./RouteSheet";
 import {Dimensions,Supports} from "./InstallationTools";
 import {installPiping} from "@g3d/core-contracts";
 import {PartEditor} from "./PartEditor";
-import {ModelTree} from "./ModelTree";
+import {DirectFinder,ModelTree} from "./ModelTree";
 import type {ViewportCanvasHandle} from "../../viewport/ViewportCanvas";
 import {useEffect,useMemo,useState,type MutableRefObject} from "react";
 import {networkLength,reviewNetworkForPipeStress,stressState,type Generic3dDocument,type PipingScreeningReport,
@@ -149,6 +150,7 @@ export default function ModelWorkbench(p:Props) {
     </select>}
     {error&&<p role="alert" className="mf-alert">{error}</p>}
     {["historical","unverified"].includes(freshness)&&<p className="mf-alert">Historical stress inputs · Review again</p>}
+    {!tree&&tab==="3D Model"&&net.segments.length>=500&&<DirectFinder key={net.id} net={net} pick={focus}/>}
     {tree&&<ModelTree net={net} pick={focus}/>}
     {tab==="Project"&&<>
       <h3>Project files</h3>
@@ -172,6 +174,7 @@ export default function ModelWorkbench(p:Props) {
     {tab==="3D Model"&&<div hidden={tree}>
       <h3>{span?"Span properties":bound?"Source topology":"Route pipe"}</h3>
       <p className="mf-note">{span?.label??start?.label??"Pick a port on the model or in Tree"} {start&&!span&&" · "+start.kind}</p>
+      {!bound&&!span&&<RouteSheet net={net} rows={rows} process={fluid} apply={apply}/>}
       {!bound&&net.segments.length>0&&<Dimensions net={net} commit={commit}/>}
       {bound?<><p>Source geometry · {net.segments.length} displayed spans, {anchorCount} restraint laws. Edit source gaps in Validate.</p>
         {span&&<p>{span.npsLabel} · OD {span.outerDiameterMm} × {span.wallThicknessMm} mm</p>}

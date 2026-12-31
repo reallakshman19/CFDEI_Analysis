@@ -37,3 +37,18 @@ export function ModelTree({net,pick}:{net:PipingNetworkSpec;pick:(kind:"node"|"s
       onClick={()=>pick(row.kind,row.id)}>{row.text}</button>)}
   </>;
 }
+
+// Keep direct navigation mounted while inspecting consecutive spans.
+// No full list or text filter is needed for an exact identifier.
+export function DirectFinder({net,pick}:{net:PipingNetworkSpec;pick:(kind:"node"|"segment",id:string)=>void}){
+ const [key,edit]=useState("");
+ const hits=key?index(net).byId.get(key)??[]:[];
+ return <div className="mf-finder">
+   <label>Jump to ID<input aria-label="Jump to ID" type="search" spellCheck={false} value={key}
+     onChange={e=>edit(e.target.value)}
+     onKeyDown={e=>{if(e.key==="Enter"&&hits.length===1){e.preventDefault();pick(hits[0].kind,hits[0].id);e.currentTarget.select();}}}/></label>
+   {key&&!hits.length&&<small>No exact match · use Tree for text search</small>}
+   {hits.map(row=><button key={row.kind+row.id} className="mf-item" title={row.id}
+      onClick={()=>pick(row.kind,row.id)}>{row.text}</button>)}
+ </div>;
+}

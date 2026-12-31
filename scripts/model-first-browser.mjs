@@ -1,3 +1,4 @@
+import {exceptions} from "./model-first-exceptions.mjs";
 import {mappedTrial,dualTrial} from "./model-first-ports.mjs";
 import {historyTrial} from "./model-first-history.mjs";
 import {weldStudy} from "./model-first-weld.mjs";
@@ -160,12 +161,24 @@ async function trial(type,width,rep){
  async function branch(){
   if(type==="P"){await fill("Y · m",.8);await input("Y · m").press("Tab");}
   await choose("Port type","anchor");
+  if(type==="P"&&process.env.ROUTE_SHEET){
+    await summary("Route multiple spans");
+    const rows=["Origin,X,4,10/40,tee","N-2,X,2,10/40,reducer","N-3,X,0.8,6/40,flange","N-4,X,0.4,6/40,valve",
+      "N-5,X,0.4,6/40,flange","N-6,X,0.4,6/40,guide","N-2,Y,1,4/40,elbow","N-8,Z,1.5,4/40,dead_leg"].join("\n");
+    await fill("Route rows",rows);
+    await page.getByText("8 spans · 10.5 m",{exact:true}).scrollIntoViewIfNeeded();
+    await shot("preview");
+    await click("Add reviewed route");
+    await button("Tree (9)").waitFor();
+    checks.push({pasteRows:8,characters:rows.length});
+  }else{
   for(const [len,k,sz] of [[4,"tee","10/40"],[2,"reducer"],[.8,"flange","6/40"],[.4,"valve"],[.4,"flange"],[.4,"guide"]]){
     await span(null,len,sz);await choose("Port type",k);
   }
   await click(/^Tree/);await click(/^2 · N-2/);
   await span("Y",1,"4/40");await choose("Port type","elbow");
   await span("Z",1.5);await choose("Port type","dead_leg");
+  }
   await click("ISO");await click("Fit");await geometry();await shot("route");
   if(type==="P"){
     const net=await physical({page,click,choose,fill,summary,shot,download,save,checks,selectNode});
@@ -320,7 +333,7 @@ async function trial(type,width,rep){
  }
  try{
   await session();
-  await ({M:()=>mappedTrial({page,click,choose,fill,shot,download,save,selectNode,span,summary,checks},rep),U:()=>dualTrial({page,click,choose,fill,shot,download,save,selectNode,span,summary,checks},rep),Z:()=>restrainedTrial({page,click,choose,fill,download,shot,checks,selectNode,summary},out),X:()=>sweepTrial({page,click,choose,fill,download,shot,checks},out),Y:()=>weldStudy({page,click,choose,fill,download,shot,summary,checks},out),N:()=>contactTrial({page,click,choose,fill,download,shot,checks},out),I:()=>phaseTrial({page,click,choose,fill,download,shot,summary,checks},out),K:()=>reopenService({page,click,paths:()=>finer("tee",{page,click,choose,fill,download,shot,checks})},out+"/P-1366-1-with-inputs.g3d.json"),J:()=>reopenService({page,click,choose,fill,download,shot,save,checks,summary,selectNode},out+"/P-1366-1-with-inputs.g3d.json"),H:()=>foamTrial({page,click,choose,fill,summary,shot,download,save,checks,span},out,id),G:()=>guideSweep({page,click,choose,fill,download,shot,checks},out+"/P-1366-1-with-inputs.g3d.json"),Q:()=>flowTrial({page,click,choose,fill,summary,shot,download,save,checks,span,selectNode}),A:beam,C:connections,B:branch,P:branch,W:interchange,F:historical,D:delayed,T:classAndPorts}[type])();
+  await ({V:()=>exceptions({page,click,choose,fill,shot,download,summary,checks},out),M:()=>mappedTrial({page,click,choose,fill,shot,download,save,selectNode,span,summary,checks},rep),U:()=>dualTrial({page,click,choose,fill,shot,download,save,selectNode,span,summary,checks},rep),Z:()=>restrainedTrial({page,click,choose,fill,download,shot,checks,selectNode,summary},out),X:()=>sweepTrial({page,click,choose,fill,download,shot,checks},out),Y:()=>weldStudy({page,click,choose,fill,download,shot,summary,checks},out),N:()=>contactTrial({page,click,choose,fill,download,shot,checks},out),I:()=>phaseTrial({page,click,choose,fill,download,shot,summary,checks},out),K:()=>reopenService({page,click,paths:()=>finer("tee",{page,click,choose,fill,download,shot,checks})},out+"/P-1366-1-with-inputs.g3d.json"),J:()=>reopenService({page,click,choose,fill,download,shot,save,checks,summary,selectNode},out+"/P-1366-1-with-inputs.g3d.json"),H:()=>foamTrial({page,click,choose,fill,summary,shot,download,save,checks,span},out,id),G:()=>guideSweep({page,click,choose,fill,download,shot,checks},out+"/P-1366-1-with-inputs.g3d.json"),Q:()=>flowTrial({page,click,choose,fill,summary,shot,download,save,checks,span,selectNode}),A:beam,C:connections,B:branch,P:branch,W:interchange,F:historical,D:delayed,T:classAndPorts}[type])();
   assert.deepEqual(errors,[]);console.log("PASS",id,JSON.stringify(checks).slice(0,330));
  }catch(e){
   console.log(e.stack?.slice(-850));errors.push(String(e).slice(0,700));await shot("error");console.log("FAIL",id,errors);process.exitCode=1;

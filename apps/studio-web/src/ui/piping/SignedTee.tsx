@@ -68,7 +68,10 @@ export function SignedTee({level,view}:{level:Tee;view:MutableRefObject<Viewport
      </>}
      {!!r.boreTransfer.reversed&&<p className="mf-alert">{r.boreTransfer.reversed} reversed patches. Review the bore mapping.</p>}
    </details>}
-   {s&&deck.rightHand&&<SolidRefinement level={level}/>}
+   {s&&deck.rightHand&&<SolidRefinement level={level} inspect={(i,k,f,method)=>{
+      select(i);setBasis(method);paint(f,k,method);
+      if(detail.current){detail.current.open=true;detail.current.scrollIntoView({block:"nearest"});}
+    }}/>}
    {s&&deck.rightHand&&<SignedComparisonPanel level={level} inspect={(v,frame)=>{
      const idx=s.stations.findIndex(a=>a.angle===v.angle&&a.side===v.side&&a.offset===v.offset);
      if(idx<0)return;
@@ -107,6 +110,8 @@ export function SignedTee({level,view}:{level:Tee;view:MutableRefObject<Viewport
      <label>Station<select aria-label="Weld station" value={index} onChange={e=>select(+e.target.value)}>
        {s.stations.map((v,i)=><option key={v.element} value={i}>{v.side} · {v.angle.toFixed(2)}° · {v.offset}t</option>)}
      </select></label>
+     {gradient&&range&&field&&values(point,field)[component]*range.min[component]<0&&values(point,field)[component]*range.max[component]<0&&
+       <p className="mf-alert">Recovered sign differs from all four facet corners. Treat this station as unresolved and inspect the solid reference.</p>}
      <p>Element {point.element} · node {point.node} · zero based</p>
      <table style={{width:"100%",fontVariantNumeric:"tabular-nums"}}><thead><tr><th>MPa</th>{(cyl?["AA","TT","AT"]:["xx","yy","xy"]).map(v=><th key={v}>{v}</th>)}</tr></thead>
        <tbody>{(Object.keys(labels) as Field[]).map(key=><tr key={key}><td>{labels[key]}</td>

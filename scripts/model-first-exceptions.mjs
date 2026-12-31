@@ -1,0 +1,54 @@
+import assert from "node:assert/strict";
+import {readdir} from "node:fs/promises";
+import {reopenService} from "./model-first-service.mjs";
+export async function exceptions(ui,out){
+ const {page,click,choose,fill,download,shot,summary,checks}=ui;
+ await reopenService({...ui,paths:async()=>{}},out+"/P-1366-1-with-inputs.g3d.json");
+ const root=process.env.MESH_SERIES;
+ for(const file of (await readdir(root+"/w6")).filter(x=>x.endsWith(".json")).sort()){
+   const tag=file.slice(0,-5);
+   if(process.env.CASE_PATTERN&&!new RegExp(process.env.CASE_PATTERN).test(tag))continue;
+   const pressure=tag[0],moment=tag.slice(2).split("_");
+   await click("Analysis");await choose("Study type","tee");
+   await choose("Weld mesh","graded");await choose("Branch moment convention","physical");
+   await choose("Tee pressure transfer","bore");await choose("Shell stabilization","relative");
+   await choose("Local weld refinement","3");await fill("Branch axial / chord limit",4);
+   await click("Refined shell · 48 / 56 / 64");await fill("Internal · MPa",pressure);
+   for(const [i,x] of moment.entries())await fill("Local M"+"xyz"[i]+" · N m",x);
+   await click("Run three levels");
+   await page.getByText(/Three levels returned/).first().waitFor({timeout:180000});
+   await summary("Solid mesh convergence");await fill("Mesh change limit · %",2);
+   await page.getByRole("combobox",{name:"Shell recovery"}).selectOption("ring");
+   const input=page.getByLabel("Three solid references");
+   const send=ids=>input.setInputFiles(ids.map(id=>root+"/"+id+"/"+file));
+   if(!checks.length){
+     await send(["w6","w5","s32"]);await page.getByText(/Vary exactly one mesh count/).waitFor();
+   }
+   for(const [key,ids] of [["sectors",["s48","s32","s40"]],["throughWall",["w5","s40","w6"]]]){
+     await send(ids);
+     await page.getByText(new RegExp(key+" · ")).first().waitFor();
+     const r=JSON.parse(await download("Export solid study",key+"-"+file)).result;
+     assert.equal(r.axis,key);assert.equal(r.exposed,168);assert.equal(r.buried,24);
+     assert.equal(r.recovery,"ring");
+     if(key==="throughWall"){
+       await fill("Minimum absolute solid MPa (exclusive)",1);
+       const b=page.locator(".mf-gauge").filter({hasText:/outer AT|inner AT/});
+       const flips=r.rows.filter(x=>x.location==="surface"&&x.opposite&&x.component==="AT"&&Math.abs(x.values[2])>1);
+       assert.equal(await b.count(),flips.length);
+       for(let j=0;j<flips.length;j++){
+         await b.nth(j).click();
+         assert.equal(await page.getByLabel("Stress frame").inputValue(),"ring");
+         assert.equal(await page.getByLabel("Local component").inputValue(),"2");
+         const text=await page.getByLabel("Weld station").locator("option:checked").innerText();
+         assert.ok(text.includes(flips[j].angle.toFixed(2)+"°"));
+         if(flips[j].signConflict){
+           await page.getByText(/Recovered sign differs/).scrollIntoViewIfNeeded();
+           if(!j)await shot("conflict-"+tag);
+         }
+       }
+       checks.push({tag,count:flips.length,within:r.within});
+     }
+   }
+ }
+ assert.ok(checks.length);
+}
