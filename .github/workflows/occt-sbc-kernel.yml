@@ -1,0 +1,37 @@
+name: OCCT SBC kernel loading regression
+on:
+  pull_request:
+    paths:
+      - 'packages/kernel-occt/**'
+      - 'apps/studio-web/tests/occtWasmLoader.test.ts'
+      - 'scripts/occt-sbc-kernel-browser.mjs'
+      - '.github/workflows/occt-sbc-kernel.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  regression:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck:src && npm run typecheck:test
+      - run: npm test
+      - name: Build and check production assets
+        if: success() || failure()
+        run: npm run build && npm run check:dist
+      - name: Fault-injected SBC browser mesh against project-subpath build
+        if: success() || failure()
+        run: |
+          npm install --no-save --package-lock=false playwright@1.51.1
+          npx playwright install --with-deps chromium
+          node scripts/occt-sbc-kernel-browser.mjs
