@@ -35,6 +35,7 @@ import { buildPtsNativeNetwork, isPtsNativeUxml } from "./uxmlPtsNative";
 import {isPtsAdapter,logicalAnchors,joinPtsLogicalAnchors,ptsPortConflict,retainPtsSection} from "./uxmlPtsAdapter";
 import { preserveStructuralSource } from "./uxmlStructuralSource";
 import { forEachCoincidentPair } from "./uxmlSpatialPairs";
+import { bindUxmlWorkingHosts } from "./uxmlWorkingHosts";
 
 const SNAP_MM = 0.5;
 
@@ -386,6 +387,8 @@ function buildNetworkFromRawUxml(doc: ParsedUxmlDocument, fileName: string): Uxm
       hydrateNodeAttachmentsFromAttrs(bestNode, attrs);
     }
   }
+
+  bindUxmlWorkingHosts(nodes,segments,id=>{const a=anchorById.get(id);return a?uxmlPointToThreeM(a.pt,doc.unitScaleToM,doc.axes.storedUp):undefined;});
 
   if (nodes.length === 0) {
     throw new Error("UXML contained no valid geometry anchors.");
