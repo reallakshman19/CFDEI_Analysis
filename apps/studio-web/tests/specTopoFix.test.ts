@@ -137,7 +137,7 @@ describe("Direct 3D Piping Insert & Rich Hardware Preview", () => {
     expect(fitIns.network.segments.length).toBe(1);
     expect(installPiping(fitIns.network).issues).toEqual([]);
 
-    const elbIns = insertEmpiricalIntoPipingNetwork(fitIns.network, "b313_elbow", INITIAL_EMPIRICAL_INPUTS.b313_elbow)!;
+    const elbIns = insertEmpiricalIntoPipingNetwork(fitIns.network, "b313_elbow", { ...INITIAL_EMPIRICAL_INPUTS.b313_elbow, bend_angle_deg: 90, bend_plane: "XZ" })!;
     expect(elbIns.network.nodes.some((n) => n.installed?.kind === "elbow")).toBe(true);
     expect(installPiping(elbIns.network).issues).toEqual([]);
 

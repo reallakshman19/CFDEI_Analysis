@@ -1,6 +1,6 @@
 import type { EmpiricalFieldMap, EmpiricalResult, EmpiricalWorkspaceTabId, PipingNetworkSpec, PipingNodeSpec, PipingSegmentSpec } from "@g3d/core-contracts";
 import type { SectionScene, SectionPoint } from "@g3d/viewport-gpu";
-import { lookupAsmeB1610Valve, lookupAsmeB169Elbow, lookupCatalogFlange, matchCatalogNps } from "../piping/pipingSpecCatalog";
+import { lookupAsmeB1610Valve, lookupCatalogFlange, lookupPipeCatalogSection, matchCatalogNps } from "../piping/pipingSpecCatalog";
 import { newId } from "../piping/modelCommands";
 
 type Tab = Exclude<EmpiricalWorkspaceTabId, "benchmarks">;
@@ -216,26 +216,47 @@ export function insertEmpiricalIntoPipingNetwork(
   };
 
   if (method === "b313_elbow") {
-    const leg = Math.max(1.5, spanM * 0.6);
-    const radiusMm = (Number(i.bend_radius_m) * 1000) || lookupAsmeB169Elbow(nps).radiusMm;
-    const elbId = newId("node"), outId = newId("node");
-    const elbPos: [number, number, number] = [basePos[0] + leg, basePos[1], basePos[2]];
-    const outPos: [number, number, number] = i.bend_plane === "XY" ? [elbPos[0], elbPos[1] + leg, elbPos[2]] : [elbPos[0], elbPos[1], elbPos[2] + leg];
+    // The empirical drawing owns these physical inputs. A missing value must
+    // not become a different fitting (the preview can still show an illustration).
+    const od = Number(i.od_mm), wall = Number(i.wall_mm), radius = Number(i.bend_radius_m);
+    const angleDeg = Number(i.bend_angle_deg), plane = String(i.bend_plane ?? "XZ");
+    if (!positive(od, wall, od - 2 * wall, radius - od / 2000, angleDeg) ||
+        angleDeg >= 180 || !["XY", "XZ", "YZ"].includes(plane)) return null;
+    const theta = angleDeg * Math.PI / 180, takeout = radius * Math.tan(theta / 2);
+    // The existing generated leads are drawing-template geometry, not measured
+    // source pipe lengths. Keep their policy, with enough clear length for the bend.
+    const leg = Math.max(1.5, spanM * 0.6, takeout + radius);
+    if (!Number.isFinite(leg)) return null;
+    const axes = plane === "YZ" ? [1, 2] : plane === "XY" ? [0, 1] : [0, 2];
+    const elbPos: [number, number, number] = [...basePos], outPos: [number, number, number] = [...basePos];
+    elbPos[axes[0]] += leg;
+    outPos[axes[0]] = elbPos[axes[0]] + leg * Math.cos(theta);
+    outPos[axes[1]] = elbPos[axes[1]] + leg * Math.sin(theta);
+    const catalogue = existing.lineClass && lookupPipeCatalogSection(nps, existing.lineClass.schedule);
+    const matchingSchedule = catalogue && Math.abs(catalogue.outerDiameterMm - od) < 1e-8 &&
+      Math.abs(catalogue.wallThicknessMm - wall) < 1e-8;
+    const p = i.pressure_bar;
+    const explicitPressure = p !== undefined && p !== "" && Number.isFinite(Number(p)) && Number(p) >= 0;
+    const elbowSection = { ...commonSeg, outerDiameterMm: od, wallThicknessMm: wall,
+      schedule: matchingSchedule ? existing.lineClass!.schedule : "Custom",
+      operatingPressurePa: explicitPressure ? Number(p) * 1e5 : commonSeg.operatingPressurePa,
+      sectionSource: "Explicit empirical OD/wall; generated elbow template leads" };
+    const radiusMm = radius * 1000, elbId = newId("node"), outId = newId("node");
     return {
       network: {
         ...existing,
         nodes: [
           ...baseNodes,
-          { id: elbId, label: `ELB-${baseNodes.length + 1}`, kind: "elbow", positionM: elbPos, installed: { kind: "elbow", sizeMm: radiusMm, reference: "Parametric Elbow" } },
+          { id: elbId, label: `ELB-${baseNodes.length + 1}`, kind: "elbow", positionM: elbPos, installed: { kind: "elbow", sizeMm: radiusMm, reference: `Parametric Elbow · ${angleDeg}° ${plane}` } },
           { id: outId, label: `N-${baseNodes.length + 2}`, kind: "free", positionM: outPos },
         ],
         segments: [
           ...existing.segments,
-          { ...commonSeg, id: newId("seg"), label: `${nps}" Elbow Inlet`, startNodeId: startId, endNodeId: elbId },
-          { ...commonSeg, id: newId("seg"), label: `${nps}" Elbow Outlet`, startNodeId: elbId, endNodeId: outId },
+          { ...elbowSection, id: newId("seg"), label: `${nps}" Elbow Inlet`, startNodeId: startId, endNodeId: elbId },
+          { ...elbowSection, id: newId("seg"), label: `${nps}" Elbow Outlet`, startNodeId: elbId, endNodeId: outId },
         ],
       },
-      summary: `Inserted ${nps}" 90° Elbow assembly into 3D Piping`,
+      summary: `Inserted ${nps}" ${angleDeg}° ${plane} elbow with generated leads (${leg.toFixed(3)} m); review template process inputs`,
     };
   }
 

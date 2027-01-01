@@ -42,7 +42,7 @@ function formatPlainStatus(snap: { revision: number; result: EmpiricalResult } |
   if (!snap) return "Ready to Check";
   if (stale) return "Modified · Recalc";
   const st = snap.result.domainStatus;
-  if (st === "in_domain") return `Within Limits · ${snap.result.band}`;
+  if (st === "in_domain") return `In Method Domain · ${snap.result.band}`;
   if (st === "out_of_domain") return "Out of Range · Check Limits";
   return "Review Needed";
 }
@@ -132,7 +132,9 @@ export function EmpiricalWorkspace({
     const baseNet: PipingNetworkSpec = linkedNetwork ?? { id: "piping_3d_custom", name: "3D Piping Model", nodes: [], segments: [] };
     const inserted = insertEmpiricalIntoPipingNetwork(baseNet, method, drawing);
     if (!inserted) {
-      setStatusBanner("Check dimensions or switch out of read-only imported models before inserting.");
+      setStatusBanner(method === "b313_elbow"
+        ? "Check explicit OD, wall, bend radius and angle (0 < angle < 180°). A 180° return needs a separate route; imported source models stay protected."
+        : "Check dimensions or switch out of read-only imported models before inserting.");
       return;
     }
     onSyncEditsToPiping(inserted.network, inserted.summary);
@@ -181,7 +183,7 @@ export function EmpiricalWorkspace({
                   <span className="rounded border border-slate-700 bg-slate-950/70 px-1.5 py-0.5 text-[10px] text-slate-300">
                     {curLinked ? `${linkedNetwork?.name} (Linked)` : "Standalone Draft"}
                   </span>
-                  <span className={`rounded px-2 py-0.5 text-[10px] font-semibold ${staleState.stale ? "bg-amber-600 text-slate-950" : "bg-emerald-700 text-white"}`}>
+                  <span className={`rounded px-2 py-0.5 text-[10px] font-semibold ${staleState.stale || !latestSnap || latestSnap.result.domainStatus !== "in_domain" || latestSnap.result.band === "UNASSESSED" ? "bg-amber-600 text-slate-950" : "bg-sky-800 text-white"}`}>
                     {formatPlainStatus(latestSnap, staleState.stale)}
                   </span>
                 </div>

@@ -33,17 +33,18 @@ export function EmpiricalSubtabViews(p: EmpiricalSubtabViewsProps) {
   const meta = WORKSPACE_CATALOG[p.tab];
   const latest = p.snapshots[0] ?? null;
   const res = latest?.result ?? null;
+  const needsReview = p.staleState.stale || !res || res.domainStatus !== "in_domain" || res.band === "UNASSESSED";
   const matchingBenchmarks = meta.isCoreEmpirical && p.engine
     ? p.engine.listBenchmarks().filter((b) => b.methodId === p.tab)
     : [];
 
   return (
     <div className="space-y-4 overflow-y-auto p-3 text-xs">
-      <div className={`flex flex-wrap items-center justify-between gap-2 rounded border px-3 py-2 ${p.staleState.stale ? "border-amber-600/80 bg-amber-950/40 text-amber-100" : "border-emerald-700/80 bg-emerald-950/35 text-emerald-100"}`}>
+      <div className={`flex flex-wrap items-center justify-between gap-2 rounded border px-3 py-2 ${needsReview ? "border-amber-600/80 bg-amber-950/40 text-amber-100" : "border-sky-700/80 bg-sky-950/35 text-sky-100"}`}>
         <div>
           <div className="flex items-center gap-2 font-semibold">
-            <span className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${p.staleState.stale ? "bg-amber-600 text-slate-950" : "bg-emerald-600 text-slate-950"}`}>
-              {p.staleState.stale ? "MODIFIED — RECALCULATE" : res?.domainStatus==="in_domain" ? "WITHIN LIMITS" : "REVIEW NEEDED"}
+            <span className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${needsReview ? "bg-amber-600 text-slate-950" : "bg-sky-700 text-white"}`}>
+              {p.staleState.stale ? "MODIFIED — RECALCULATE" : res?.domainStatus==="in_domain" ? `IN METHOD DOMAIN · ${res.band}` : "REVIEW NEEDED"}
             </span>
             <span>{meta.label}</span>
           </div>
