@@ -23,6 +23,7 @@ import {
   resolveNodeHostSegment,
 } from "./fivSbcScreening";
 import { computePipeSection } from "./pipeSchedules";
+import { hasUnresolvedPtsScreening } from "@g3d/core-contracts";
 import { parseEitProject } from "./eitParser";
 import { parsePcfToPipingNetwork } from "./pcfParser";
 import { parseUxmlToPipingNetwork } from "./uxmlParser";
@@ -30,6 +31,7 @@ import { exportPipingNetworkToUxml } from "./uxmlWriter";
 import { ASME_PIPE_SCHEDULES } from "./pipeSchedules";
 
 export function evaluatePipingNetwork(spec: PipingNetworkSpec): PipingScreeningReport {
+  if(hasUnresolvedPtsScreening(spec))throw new Error("PipingTools source process inputs unresolved or dry; EI screening not evaluated.");
   const nodeMap = new Map<string, PipingNodeSpec>(spec.nodes.map((n) => [n.id, n]));
   const incidentSegs = new Map<string, PipingSegmentSpec[]>();
   for (const n of spec.nodes) incidentSegs.set(n.id, []);

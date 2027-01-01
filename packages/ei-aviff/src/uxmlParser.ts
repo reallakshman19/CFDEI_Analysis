@@ -31,6 +31,8 @@ import {
   type RawRecord,
 } from "./uxmlModel";
 
+import { buildPtsNativeNetwork, isPtsNativeUxml } from "./uxmlPtsNative";
+import {isPtsAdapter,logicalAnchors,joinPtsLogicalAnchors,ptsPortConflict,retainPtsSection} from "./uxmlPtsAdapter";
 import { preserveStructuralSource } from "./uxmlStructuralSource";
 import { forEachCoincidentPair } from "./uxmlSpatialPairs";
 
@@ -38,6 +40,7 @@ const SNAP_MM = 0.5;
 
 function buildNetworkFromRawUxml(doc: ParsedUxmlDocument, fileName: string): UxmlParseResult {
   const diagnostics = extractDiagnostics(doc);
+  const ptsAdapter=isPtsAdapter(doc),logicalByAnchor=logicalAnchors(doc);
   const snapRaw = SNAP_MM / (doc.unitScaleToM * 1000);
   const anchorById = new Map<string, { id: string; compId: string; role: string; pt: PointMm }>();
   for (const a of doc.anchors) {
@@ -79,14 +82,21 @@ function buildNetworkFromRawUxml(doc: ParsedUxmlDocument, fileName: string): Uxm
     if (strVal(q.connectsTo) !== strVal(p.id)) diagnostics.push({ severity: "warning", code: "STRUCTURAL_ONE_WAY_PORT", recordId: strVal(p.id), message: "Reciprocal connectivity not confirmed; structural review required." });
     if (anchorById.has(aId) && anchorById.has(bId)) {
       const a = anchorById.get(aId)!.pt, b = anchorById.get(bId)!.pt;
+      if(ptsAdapter&&ptsPortConflict(logicalByAnchor,anchorById.get(aId)!,anchorById.get(bId)!,doc.unitScaleToM,diagnostics,strVal(p.id)))continue;
       if (Math.hypot(a.x-b.x,a.y-b.y,a.z-b.z)>snapRaw) diagnostics.push({ severity: "warning", code: "STRUCTURAL_PORT_OFFSET", recordId: strVal(p.id), message: "Connected ports have inconsistent coordinates; structural review required." });
       unite(aId, bId);
     }
   }
 
   const allAnchors = [...anchorById.values()];
+  if(ptsAdapter)joinPtsLogicalAnchors(allAnchors,logicalByAnchor,doc.unitScaleToM,unite,diagnostics);
   forEachCoincidentPair(allAnchors.map(a=>a.pt),snapRaw,(i,j)=>{
     const A=allAnchors[i],B=allAnchors[j];
+    if(ptsAdapter){
+      if(find(A.id)!==find(B.id)&&(!logicalByAnchor.get(A.id)||!logicalByAnchor.get(B.id)))
+        diagnostics.push({severity:"warning",code:"PIPETOOLS_UNPROVEN_COINCIDENCE",recordId:A.id,message:"Coincident anchors without common authored node identity were not joined."});
+      return;
+    }
     if (find(A.id) !== find(B.id) && A.compId !== B.compId) diagnostics.push({ severity: "warning", code: "STRUCTURAL_COINCIDENT_JOIN", recordId: A.id, message: `Graphical proximity join ${A.id} ↔ ${B.id} lacks proven reciprocal connection; structural review required.` });
     unite(A.id,B.id);
   });
@@ -94,6 +104,7 @@ function buildNetworkFromRawUxml(doc: ParsedUxmlDocument, fileName: string): Uxm
   const anchorsByRoot = new Map<string, string[]>();
   for (const id of anchorById.keys()) { const k=find(id); const a=anchorsByRoot.get(k)??[]; a.push(id); anchorsByRoot.set(k,a); }
   const nodes: PipingNodeSpec[] = [];
+  const createdNodeIds = new Set<string>();
   const nodeByRoot = new Map<string, PipingNodeSpec>();
   const ensureNodeForAnchor = (anchorId: string, kindHint: PipingNodeKind = "free", labelHint?: string): PipingNodeSpec => {
     const root = find(anchorId);
@@ -104,14 +115,16 @@ function buildNetworkFromRawUxml(doc: ParsedUxmlDocument, fileName: string): Uxm
     }
     const a = anchorById.get(anchorId);
     const pos = a ? uxmlPointToThreeM(a.pt, doc.unitScaleToM, doc.axes.storedUp) : ([0, 0, 0] as Vec3);
+    const logical = ptsAdapter ? logicalByAnchor.get(anchorId) : undefined;
     const created: PipingNodeSpec = {
-      id: `uxml_n_${nodes.length + 1}`,
+      id: logical && !createdNodeIds.has(logical) ? logical : `uxml_n_${nodes.length + 1}`,
       label: labelHint || a?.compId || `J-${nodes.length + 1}`,
       positionM: pos,
       sourceAnchorIds: anchorsByRoot.get(root),
       kind: kindHint,
     };
     nodes.push(created);
+    createdNodeIds.add(created.id);
     nodeByRoot.set(root, created);
     return created;
   };
@@ -175,6 +188,7 @@ function buildNetworkFromRawUxml(doc: ParsedUxmlDocument, fileName: string): Uxm
     if (aNode.id === bNode.id) return;
     const compId = strVal(comp.id);
     const sec = resolveSectionMm(comp);
+    if(ptsAdapter)retainPtsSection(comp,sec);
     const op = resolveOperatingProps(comp, doc.pressureScaleToPa, diagnostics, compId);
     const cg = extractUxmlComponentGraphic(comp, doc.unitScaleToM, doc.axes.storedUp);
     const lenM = Math.hypot(
@@ -200,8 +214,8 @@ function buildNetworkFromRawUxml(doc: ParsedUxmlDocument, fileName: string): Uxm
       sourceBinding,
       npsLabel: sec.npsLabel,
       schedule: sec.schedule,
-      outerDiameterMm: Number(sec.odMm.toFixed(2)),
-      wallThicknessMm: Number(sec.wallMm.toFixed(2)),
+      outerDiameterMm: ptsAdapter ? sec.odMm : Number(sec.odMm.toFixed(2)),
+      wallThicknessMm: ptsAdapter ? sec.wallMm : Number(sec.wallMm.toFixed(2)),
       fluidPhase: op.fluidPhase,
       fluidDensityKgM3: op.fluidDensityKgM3,
       fluidVelocityMs: op.fluidVelocityMs,
@@ -376,7 +390,7 @@ function buildNetworkFromRawUxml(doc: ParsedUxmlDocument, fileName: string): Uxm
   if (nodes.length === 0) {
     throw new Error("UXML contained no valid geometry anchors.");
   }
-  if (!nodes.some((n) => n.kind === "anchor")) {
+  if (!ptsAdapter && !nodes.some((n) => n.kind === "anchor")) {
     diagnostics.push({ severity: "warning", code: "STRUCTURAL_GRAPHIC_ANCHOR", recordId: nodes[0].id, message: "Graphic fallback anchor is not a source restraint; structural review required." });
     nodes[0].kind = "anchor";
   }
@@ -424,7 +438,7 @@ export function parseUxmlToPipingNetwork(xmlText: string, fileName = "Imported U
     return parsePipingSystemXml(root, fileName);
   }
   const parsed = decodeRawUxml(root);
-  const result = buildNetworkFromRawUxml(parsed, fileName);
+  const result = isPtsNativeUxml(parsed) ? buildPtsNativeNetwork(parsed,fileName) : buildNetworkFromRawUxml(parsed, fileName);
   result.network.sourceXml = xmlText;
   return result;
 }

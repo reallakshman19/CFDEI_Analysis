@@ -21,7 +21,7 @@ export type BranchWeldType =
   | "forged_tee"
   | "full_encirclement_saddle";
 
-export type FluidPhase = "gas" | "liquid" | "two_phase";
+export type FluidPhase = "gas" | "liquid" | "two_phase" | "unknown";
 export type LofBand = "low" | "medium" | "high";
 export type EiFailureMechanism = "FIT" | "AIV" | "CAV" | "HFAE" | "SBC" | "TW";
 
@@ -141,6 +141,7 @@ export interface PipingComponentGraphicSpec {
   flowDirection?: "FORWARD" | "REVERSE";
   operatorDir?: Vec3;
   smallOdMm?: number;
+  smallWallMm?: number;
   startBoreMm?: number;
   endBoreMm?: number;
   isEccentric?: boolean;

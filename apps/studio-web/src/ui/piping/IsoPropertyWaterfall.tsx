@@ -10,6 +10,7 @@ import {
 } from "@g3d/core-contracts";
 import type { PipingPickHit } from "@g3d/viewport-gpu";
 import { useState } from "react";
+import { IsoSourceProperties } from "./IsoSourceProperties";
 import { ISO_AXIS_META, type IsoSignedAxis } from "./isoDrawCore";
 import type { InlineStationPreset } from "./isoDrawFittingOps";
 import { inspectNodeTurnGeometry, resolveDefaultReducerNps, type IsoSupportFamily } from "./isoDrawOpsExtra";
@@ -72,6 +73,8 @@ export function IsoPropertyWaterfall(p: Props) {
   const [manualOd, setManualOd] = useState("");
   const [manualWt, setManualWt] = useState("");
   const [supGap, setSupGap] = useState("0");
+
+  if(!p.editAllowed&&p.net.structuralSource)return <IsoSourceProperties net={p.net} node={p.activeNode} seg={p.selectedSeg} lengthM={p.selectedSegLenM} onSelect={p.onSelect}/>;
 
   const seg = p.selectedSeg;
   const node = p.activeNode;

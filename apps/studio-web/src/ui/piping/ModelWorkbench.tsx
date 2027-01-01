@@ -191,6 +191,7 @@ export default function ModelWorkbench(p:Props) {
       {!bound&&!span&&<RouteSheet net={net} rows={rows} process={fluid} apply={apply}/>}
       {!bound&&net.segments.length>0&&<Dimensions net={net} commit={commit}/>}
       {bound?<><p>Source geometry · {net.segments.length} displayed spans, {anchorCount} restraint laws. Edit source gaps in Validate.</p>
+        {net.uxmlMeta?.diagnostics.some(d=>d.code==="PIPETOOLS_SCREENING_INPUTS_UNRESOLVED")&&<p className="mf-alert">Source process data unresolved or dry; EI screening not evaluated. Original source and explicit process values retained.</p>}
         {span&&<p>{span.npsLabel} · OD {span.outerDiameterMm} × {span.wallThicknessMm} mm</p>}
         <button onClick={()=>show("Validate")}>Review source</button></>:<>
       {start&&!span&&<>
