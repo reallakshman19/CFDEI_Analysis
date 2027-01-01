@@ -1,0 +1,43 @@
+name: Mechanism benchmark browser gate
+on:
+  pull_request:
+    paths:
+      - 'apps/studio-web/src/App.tsx'
+      - 'apps/studio-web/src/ui/piping/BenchmarkStudyPanel.tsx'
+      - 'apps/studio-web/src/ui/piping/benchmarkStudies.ts'
+      - 'apps/studio-web/src/ui/piping/ModelWorkbench.tsx'
+      - 'apps/studio-web/src/ui/piping/workbench.css'
+      - 'apps/studio-web/tests/mechanismBenchmarkStudies.test.ts'
+      - 'scripts/mechanism-benchmark-browser.mjs'
+      - '.github/workflows/mechanism-benchmark-browser.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck:src && npm run typecheck:test && npm test -- apps/studio-web/tests/mechanismBenchmarkStudies.test.ts apps/studio-web/tests/empiricalTab.test.ts apps/studio-web/tests/archBoundaries.test.ts
+      - run: npm run build && npm run check:dist
+      - run: npm install --no-save --package-lock=false playwright@1.51.1 && npx playwright install --with-deps chromium
+      - name: Exact packaged browser benchmark and ISO preservation
+        run: |
+          npm --workspace=@g3d/studio-web run preview -- --host 127.0.0.1 --port 4194 > preview.log 2>&1 &
+          for i in $(seq 1 60); do curl -sf http://127.0.0.1:4194/ >/dev/null && break; sleep 1; done
+          APP_URL=http://127.0.0.1:4194/ EVIDENCE_DIR="$PWD/mechanism-benchmark-evidence" node scripts/mechanism-benchmark-browser.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mechanism-benchmark-browser
+          path: |
+            mechanism-benchmark-evidence/
+            preview.log

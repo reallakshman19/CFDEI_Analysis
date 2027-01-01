@@ -84,7 +84,7 @@ export function App({
   const [workspace, setWorkspace] = useState<StudioWorkspaceMode>("model");
   const [modelFirst, setModelFirst] = useState(false);
   const workbench = modelFirst && workspace === "piping";
-  const drawRoute = useRef<((c:PipingDrawCommit)=>void)|null>(null);
+  const drawRoute = useRef<((c:PipingDrawCommit)=>void)|null>(null); const benchmarkMode=useRef(false);
   const [canvasFocused, setCanvasFocused] = useState(false);
   const [leftWidthPx, setLeftWidthPx] = useState(258);
   const [rightWidthPx, setRightWidthPx] = useState(296);
@@ -243,7 +243,7 @@ export function App({
   };
   const primaryNodeId = study.targetNodeIds[0] ?? selectedNodeIds[0] ?? doc.rootNodeIds[doc.rootNodeIds.length - 1];
   useStudioHotkeys(useMemo(() => ({
-    onUndo: () => historyManager.undo(), onRedo: () => historyManager.redo(),
+    onUndo: () => !benchmarkMode.current&&historyManager.undo(), onRedo: () => !benchmarkMode.current&&historyManager.redo(),
     onFitView: () => viewportRef.current?.fitToScene(), onSnapView: (p) => viewportRef.current?.snapToView(p),
     onSetGizmo: (m) => viewportRef.current?.setGizmoMode(m),
     onDeleteSelected: () => { if (workspace==="model" && selectedNodeIds[0]) { deleteNodeCommand(doc, selectedNodeIds[0]); setSelectedNodeIds([]); } },
@@ -322,7 +322,7 @@ export function App({
               <div onMouseDown={(e) => startResize("left", e.clientX)} className="w-1 cursor-col-resize bg-slate-900 hover:bg-sky-600/60" />
             </>
           )}
-          <main className="relative flex min-w-0 flex-1 flex-col overflow-hidden" onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); void handleImportFiles(e.dataTransfer.files); }}>
+          <main className="relative flex min-w-0 flex-1 flex-col overflow-hidden" onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); if(benchmarkMode.current){setStatus("Return to Project to import files.");return;} void handleImportFiles(e.dataTransfer.files); }}>
             <div className="relative min-h-0 flex-1">
               <ViewportCanvas
                 ref={viewportRef} kernel={kernel} workspaceMode={workspace === "piping" ? "piping" : workspace === "simulate" ? "simulate" : "model"}
@@ -330,11 +330,11 @@ export function App({
                 pipingSpec={workspace === "piping" ? pipingNet : null} pipingSelection={pipingSel}
                 canvasFocused={canvasFocused} onToggleCanvasFocus={() => { setCanvasFocused((v) => !v); setTimeout(() => viewportRef.current?.fitToScene(), 50); }}
                 onPickSelect={(hit, add) => { setSelectedHit(hit); if (!hit) { if (!add) setSelectedNodeIds([]); return; } setSelectedNodeIds((p) => (add ? (p.includes(hit.nodeId) ? p : [...p, hit.nodeId]) : [hit.nodeId])); }}
-                onPipingPick={setPipingSel}
-                onPipingDrawCommit={(commit) => { if(workbench){drawRoute.current?.(commit);return;} if(canvasSourceProtected(pipingNet)){setStatus("Source-bound geometry held; use source review or create an authored project.");return;} const r = applyCanvasPipingDraw(pipingNet, commit, schedules, pipingSel?.kind === "segment" ? pipingNet.segments.find((s) => s.id === pipingSel.id) : undefined); if (r) { setPipingNet(r.nextNet, r.label); setPipingSel(r.nextSel); } }}
-                onPipingNodeMoveCommit={(id, pos) => {if(canvasSourceProtected(pipingNet)){setStatus("Source-bound node move held; source unchanged.");return;}setPipingNet(applyCanvasNodeMove(pipingNet, id, pos), "Move Pipe Node");}}
-                onPipingToggleKind={(kind) => { if(canvasSourceProtected(pipingNet)){setStatus("Source-bound restraint edits held; source unchanged.");return;}const r = applyCanvasQuickAction(pipingNet, pipingSel, { type: "toggleKind", kind }); if (r) { setPipingNet(r.nextNet, r.label); setPipingSel(r.nextSel); } }}
-                onPipingDeleteSelected={() => { if(canvasSourceProtected(pipingNet)){setStatus("Source-bound deletion held; source unchanged.");return;}const r = applyCanvasQuickAction(pipingNet, pipingSel, { type: "deleteSelected" }); if (r) { setPipingNet(r.nextNet, r.label); setPipingSel(r.nextSel); } }}
+                onPipingPick={hit=>{if(!benchmarkMode.current)setPipingSel(hit);}}
+                onPipingDrawCommit={(commit) => { if(benchmarkMode.current)return; if(workbench){drawRoute.current?.(commit);return;} if(canvasSourceProtected(pipingNet)){setStatus("Source-bound geometry held; use source review or create an authored project.");return;} const r = applyCanvasPipingDraw(pipingNet, commit, schedules, pipingSel?.kind === "segment" ? pipingNet.segments.find((s) => s.id === pipingSel.id) : undefined); if (r) { setPipingNet(r.nextNet, r.label); setPipingSel(r.nextSel); } }}
+                onPipingNodeMoveCommit={(id, pos) => {if(benchmarkMode.current)return;if(canvasSourceProtected(pipingNet)){setStatus("Source-bound node move held; source unchanged.");return;}setPipingNet(applyCanvasNodeMove(pipingNet, id, pos), "Move Pipe Node");}}
+                onPipingToggleKind={(kind) => { if(benchmarkMode.current)return; if(canvasSourceProtected(pipingNet)){setStatus("Source-bound restraint edits held; source unchanged.");return;}const r = applyCanvasQuickAction(pipingNet, pipingSel, { type: "toggleKind", kind }); if (r) { setPipingNet(r.nextNet, r.label); setPipingSel(r.nextSel); } }}
+                onPipingDeleteSelected={() => { if(benchmarkMode.current)return; if(canvasSourceProtected(pipingNet)){setStatus("Source-bound deletion held; source unchanged.");return;}const r = applyCanvasQuickAction(pipingNet, pipingSel, { type: "deleteSelected" }); if (r) { setPipingNet(r.nextNet, r.label); setPipingSel(r.nextSel); } }}
                 onFeaPinRequest={(hit, mesh) => { if (!pinModeEnabled) return; pinCounterRef.current += 1; const pin = createPinnedProbeFromHit(`pin_${pinCounterRef.current}`, `P${pinCounterRef.current}`, hit, mesh); if (pin) syncPins([...pinnedProbes, pin]); }}
                 onStatusMessage={setStatus}
               />
@@ -375,7 +375,7 @@ export function App({
             )}
           </main>
           {workbench && <Suspense fallback={<div>Loading piping tools…</div>}>
-            <ModelWorkbench engines={{empirical:empiricalEngine,beam:pipeStressPort,tee:teeSubmodelPort,acoustic:acousticNetPort}} viewport={viewportRef} key={pipingNet.id} doc={doc} net={pipingNet} report={pipingReport} rows={schedules} sel={pipingSel}
+            <ModelWorkbench shell={shellPsdEngine} benchmarkMode={active=>{benchmarkMode.current=active;}} engines={{empirical:empiricalEngine,beam:pipeStressPort,tee:teeSubmodelPort,acoustic:acousticNetPort}} viewport={viewportRef} key={pipingNet.id} doc={doc} net={pipingNet} report={pipingReport} rows={schedules} sel={pipingSel}
               dirty={dirty} commit={setPipingNet} pick={setPipingSel} draw={drawRoute} focused={canvasFocused}
               status={status} save={saveProject} open={()=>fileInputRef.current?.click()}
               templates={()=>{void onEnsureEngineeringPorts?.();setWorkspace("empirical");setCanvasFocused(false);}}

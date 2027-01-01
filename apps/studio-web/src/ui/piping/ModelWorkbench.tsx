@@ -6,7 +6,7 @@ import {installPiping} from "@g3d/core-contracts";
 import {PartEditor} from "./PartEditor";
 import {DirectFinder,ModelTree} from "./ModelTree";
 import type {ViewportCanvasHandle} from "../../viewport/ViewportCanvas";
-import {useEffect,useMemo,useState,type MutableRefObject} from "react";
+import {useEffect,useMemo,useRef,useState,type MutableRefObject} from "react";
 import {networkLength,reviewNetworkForPipeStress,stressState,type Generic3dDocument,type PipingScreeningReport,
   type PipingNetworkSpec as Net,type PipeScheduleInfo,type PipeStressReviewInput,type Vec3} from "@g3d/core-contracts";
 import type {PipingPickHit as Hit,PipingDrawCommit} from "@g3d/viewport-gpu";
@@ -20,18 +20,20 @@ import {triggerTextDownload} from "../eiReportExporter";
 import "./workbench.css";
 
 import {StudyPanel} from "./StudyPanel";
+import {BenchmarkStudyPanel} from "./BenchmarkStudyPanel";
+import type {ShellPsdPort} from "@g3d/core-contracts";
 import {IsoDrawCanvas} from "./IsoDrawCanvas";
 import {ValidateFixPanel} from "./ValidateFixPanel";
 import type {Engines} from "./meshStudies";
 type Props={
- engines:Engines;
+ engines:Engines; shell?:ShellPsdPort; benchmarkMode?:(active:boolean)=>void;
  viewport:MutableRefObject<ViewportCanvasHandle|null>;report:PipingScreeningReport|null;doc:Generic3dDocument;net:Net;rows:readonly PipeScheduleInfo[];sel:Hit|null;dirty:boolean;
  pick:(h:Hit|null)=>void;commit:(net:Net,label:string)=>void;save:()=>void;open:()=>void;
  templates?:()=>void;exit:()=>void;fit:()=>void;solve:()=>void;exportXml:()=>void;status:string;focused:boolean;
  draw:MutableRefObject<((c:PipingDrawCommit)=>void)|null>;
  transfer:(input:PipeStressReviewInput,grade?:string,temp?:number)=>void;
 };
-const tabs=["Project","3D Model","ISO Draw","Validate","Analysis","Results"] as const;
+const tabs=["Project","3D Model","ISO Draw","Validate","Analysis","Results","Benchmarks"] as const;
 const xyz=["X","Y","Z"];
 const types=["free","anchor","guide","tee","elbow","reducer","valve","flange","dead_leg"] as const;
 const processFields=[
@@ -52,6 +54,17 @@ export default function ModelWorkbench(p:Props) {
  const sectionOptions=useMemo(()=>rows.map(r=><optgroup key={r.nps} label={"NPS "+r.nps}>{Object.keys(r.wallsMm).map(k=>
             <option key={k} value={r.nps+"/"+k}>NPS {r.nps} · Sch {k}</option>)}</optgroup>),[rows]);
  const [tab,show]=useState<typeof tabs[number]>("3D Model");
+ const benchmarkMode=useRef(p.benchmarkMode);benchmarkMode.current=p.benchmarkMode;
+ useEffect(()=>{
+   if(tab!=="Benchmarks")return;
+   benchmarkMode.current?.(true);p.viewport.current?.setPipingToolMode("select");
+   document.body.classList.add("mf-benchmark-view");
+   return ()=>{benchmarkMode.current?.(false);document.body.classList.remove("mf-benchmark-view");p.viewport.current?.setShellSubmodel(null);};
+ },[tab,p.viewport]);
+ const displayBenchmark=(data:import("@g3d/viewport-gpu").ShellSubmodelRenderData|null)=>{
+    p.viewport.current?.setShellSubmodel(data);
+    if(data)p.fit();
+ };
  const [lines,simplify]=useState(false);
  const [join,setJoin]=useState(false),combine=join&&net.segments.length>=500;
  const [solid,setSolid]=useState("native");
@@ -106,7 +119,7 @@ export default function ModelWorkbench(p:Props) {
  useEffect(()=>{
    function drop(e:DragEvent){
      const type=e.dataTransfer?.getData("application/x-cfdei-port") as typeof types[number];
-     if(bound||!types.includes(type)||!(e.target instanceof HTMLCanvasElement))return;
+     if(tab==="Benchmarks"||bound||!types.includes(type)||!(e.target instanceof HTMLCanvasElement))return;
      e.preventDefault();e.stopPropagation();
      const hit=p.viewport.current?.pipeAt(e.clientX,e.clientY);
      if(!hit){warn("Drop onto an existing port or span.");return;}
@@ -127,8 +140,8 @@ export default function ModelWorkbench(p:Props) {
     <strong>CFDEI <span>/ PIPING</span></strong>
     <nav>{tabs.map(t=><button key={t} aria-pressed={tab===t} onClick={()=>{show(t);setTree(false);warn("");if(t==="3D Model")setTimeout(()=>p.fit(),40);}}>{t}</button>)}</nav>
     <div className="mf-actions">
-      <button onClick={()=>historyManager.undo()} title={historyManager.undoLabel()}>Undo</button>
-      <button onClick={()=>historyManager.redo()} title={historyManager.redoLabel()}>Redo</button>
+      <button disabled={tab==="Benchmarks"} onClick={()=>historyManager.undo()} title={historyManager.undoLabel()}>Undo</button>
+      <button disabled={tab==="Benchmarks"} onClick={()=>historyManager.redo()} title={historyManager.redoLabel()}>Redo</button>
       <button onClick={p.save}>Save{p.dirty?" *":""}</button>
       {p.templates&&<button onClick={p.templates}>EI templates</button>}
       <button onClick={p.exit}>All tools</button>
@@ -140,13 +153,13 @@ export default function ModelWorkbench(p:Props) {
       onCommit={(nextNet,label,nextSel)=>{commit(nextNet,label);if(nextSel!==undefined)pick(nextSel);}}
       onUndo={()=>historyManager.undo()} onRedo={()=>historyManager.redo()} onSwitchTo3dSolid={()=>{show("3D Model");setTimeout(()=>p.fit(),40);}}/>
   </div>}
-  {tab!=="Results"&&tab!=="ISO Draw"&&!p.focused&&p.report&&net.segments.length>0&&<div className="mf-legend">
+  {tab!=="Results"&&tab!=="ISO Draw"&&tab!=="Benchmarks"&&!p.focused&&p.report&&net.segments.length>0&&<div className="mf-legend">
     <span>EI screening</span> · {p.report.governingMechanism} {p.report.maxLof.toFixed(2)} · {p.report.governingBand}
     <br/><small>Green low · Amber medium · Red high</small>
   </div>}
-  {!p.focused&&tab!=="ISO Draw"&&<aside className={"mf mf-panel"+(tab==="Analysis"||tab==="Results"?" mf-wide":"")} aria-label="Piping properties">
+  {(!p.focused||tab==="Benchmarks")&&tab!=="ISO Draw"&&<aside hidden={p.focused&&tab==="Benchmarks"} className={"mf mf-panel"+(tab==="Analysis"||tab==="Results"||tab==="Benchmarks"?" mf-wide":"")} aria-label="Piping properties">
     <div className="mf-line"><span>REV {p.doc.engineering?.pipingRevision??0} · {lineLength.toFixed(3)} m</span>
-      <button onClick={()=>{setTree(!tree);show("3D Model");}}>{tree?"Properties":"Tree"} ({net.nodes.length})</button></div>
+      <button disabled={tab==="Benchmarks"} onClick={()=>{setTree(!tree);show("3D Model");}}>{tree?"Properties":"Tree"} ({net.nodes.length})</button></div>
     {net.segments.length>=500&&<button title="Line view, grid pauses during orbit" aria-pressed={lines} onClick={()=>simplify(!lines)}>Centerlines</button>}
     {net.segments.length>=500&&<button title="Group consecutive straight cylinders of equal radius and color for drawing only" aria-pressed={combine} onClick={()=>setJoin(!join)}>Join straight runs</button>}
     {!active&&net.segments.length>=500&&<label>Solid rendering<select aria-label="Solid rendering" value={solid} onChange={e=>setSolid(e.target.value)}>
@@ -261,6 +274,7 @@ export default function ModelWorkbench(p:Props) {
         else warn(i.id+" · "+i.message);
       }}>{i.code} · {i.message}</button>)}
     </>}
+    {tab==="Benchmarks"&&<BenchmarkStudyPanel empirical={p.engines.empirical} shell={p.shell} show3D={displayBenchmark}/>}
     {(tab==="Analysis"||tab==="Results")&&<StudyPanel commit={commit} key={p.doc.engineering?.pipingRevision}
       state={p.doc.engineering??{pipingNetwork:net}} layout={layout} engines={p.engines} viewport={p.viewport} results={tab==="Results"}
       selected={sel?.id} pick={id=>pick({kind:"node",id})} show={show} saved={<>

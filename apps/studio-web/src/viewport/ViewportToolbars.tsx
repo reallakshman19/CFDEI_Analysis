@@ -72,7 +72,7 @@ export function ViewportToolbars(p: ViewportToolbarsProps) {
                 className={`${PILL} ${p.pipingToolMode === "select" ? "bg-sky-600 text-white" : "hover:bg-slate-800"}`}>Select</button>
               <button type="button" onClick={() => p.onSetPipingToolMode("draw")} title="Draw pipe directly on 3D grid"
                 className={`${PILL} ${p.pipingToolMode === "draw" ? "bg-amber-600 text-white" : "bg-amber-950/60 text-amber-200 hover:bg-amber-800/70"}`}>+ Draw Pipe</button>
-              <button type="button" onClick={() => p.onSetPipingToolMode("move_node")} title="Drag selected node with 3D gizmo"
+              <button data-benchmark-edit type="button" onClick={() => p.onSetPipingToolMode("move_node")} title="Drag selected node with 3D gizmo"
                 className={`${PILL} ${p.pipingToolMode === "move_node" ? "bg-emerald-600 text-white" : "hover:bg-slate-800"}`}>Drag Node</button>
             </>
           )}
