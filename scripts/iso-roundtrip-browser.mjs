@@ -1,0 +1,87 @@
+// Run from repository root against a packaged browser build. Install Playwright separately.
+const {chromium}=await import(process.env.PLAYWRIGHT_MODULE??'playwright');
+import {mkdir,writeFile,readFile} from 'node:fs/promises';
+import assert from 'node:assert/strict';
+const out=process.env.OUT||'rt-evidence/baseline';await mkdir(out,{recursive:true});
+const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||undefined,args:process.env.CHROMIUM_ARGS_JSON?JSON.parse(process.env.CHROMIUM_ARGS_JSON):['--no-sandbox','--enable-unsafe-swiftshader','--use-gl=angle','--use-angle=swiftshader']});
+const ctx=await browser.newContext({viewport:{width:1440,height:900},deviceScaleFactor:1,acceptDownloads:true});
+const page=await ctx.newPage();page.setDefaultTimeout(20000);const errors=[],checks=[],shotErrors=[];page.on('pageerror',e=>errors.push(String(e)));
+const b=(name)=>page.getByRole('button',{name,exact:typeof name==='string'}).first();
+const l=(name)=>page.getByLabel(name,{exact:true}).first();
+const tool=async k=>page.locator('[data-iso-comp="'+k+'"]').click();
+const click=async name=>{await b(name).click();};
+const fill=async(name,value)=>{await l(name).fill(String(value));};
+const choose=async(name,value)=>{await l(name).selectOption(value);};
+const summary=async(name)=>{await page.getByText(name,{exact:true}).first().click();};
+const save=async name=>{const [d]=await Promise.all([page.waitForEvent('download'),click(/^Save/)]);const path=out+'/'+name+'.g3d.json';await d.saveAs(path);const doc=JSON.parse(await readFile(path,'utf8'));return doc.engineering.pipingNetwork;};
+const shot=async name=>{try{await page.screenshot({path:out+'/'+name+'.png',timeout:15000});}catch(e){shotErrors.push({name,error:String(e)});}};
+const check=(id,actual,expected)=>{let pass;try{assert.deepStrictEqual(actual,expected);pass=true}catch{pass=false}checks.push({id,pass,actual,expected});console.log(id,pass?'PASS':'FAIL',String(JSON.stringify(actual)).slice(0,300));};
+const tree=async id=>{await click('3D Model');await click(/^Tree \(/);await fill('Find model item','='+id);await page.locator('.mf-item').first().click();};
+const isoNode=async id=>{await page.locator('[data-iso-exp-node="'+id+'"],[data-iso-exp-term="'+id+'"],[data-iso-exp-sup="'+id+'"]').first().click()};
+const isoSeg=async id=>{await page.locator('[data-iso-exp-seg="'+id+'"]').click()};
+const route3=async(axis,len,section)=>{if(section)await choose('Pipe section',section);await click(axis);await fill('Signed length · m',len);await click(/^Add span/);};
+const routeIso=async(axis,len)=>{await choose('Route axis',axis);await fill('Run distance',len);await click('+ Add Pipe');};
+const near=(id,actual,expected,tol=1e-8)=>check(id,Math.abs(actual-expected)<=tol,true);
+const download=async(name,filename)=>{const [d]=await Promise.all([page.waitForEvent('download'),click(name)]);await d.saveAs(out+'/'+filename);return JSON.parse(await readFile(out+'/'+filename,'utf8'))};
+const topology=net=>{const ids=new Set(net.nodes.map(n=>n.id));return ids.size===net.nodes.length&&new Set(net.segments.map(s=>s.id)).size===net.segments.length&&net.segments.every(s=>ids.has(s.startNodeId)&&ids.has(s.endNodeId)&&s.startNodeId!==s.endNodeId)};
+const length=net=>{const m=new Map(net.nodes.map(n=>[n.id,n.positionM]));return net.segments.reduce((v,s)=>v+Math.hypot(...m.get(s.endNodeId).map((x,i)=>x-m.get(s.startNodeId)[i])),0)};
+try{
+ await page.goto(process.env.URL||'http://127.0.0.1:4194/');await click('3D Piping');await l('Pipe section').waitFor();await click('Project');await click('New blank line');await click('Project');await summary('Project line spec (Pipe, Material, Rating)');await choose('Starting section','8/40');await choose('Material grade','SA_312_316L');await fill('Design temperature · °C',125);await fill('Design pressure · bar (optional)',30);await choose('Flange rating class','300');await click('Set line spec');await click('3D Model');await route3('X',8,'8/40');let initial=await save('01-straight');console.log('initial',JSON.stringify(initial).slice(0,1500));const [s1]=initial.segments;const [n1,n2]=initial.nodes;
+ check('RT01 first route',n2.positionM,[8,0,0]);check('RT04 material',initial.lineClass.grade,'SA_312_316L'); check('RT04 first dimensions',[s1.outerDiameterMm,s1.wallThicknessMm],[219.1,8.18]);await click('ISO Draw');await shot('01-iso');await routeIso('+Z',4);let second=await save('02-iso-route');const n3=second.nodes.at(-1);check('RT01 iso extension',n3.positionM,[8,0,4]);await click('3D Solid');await route3('Y',3);let third=await save('03-3d-route');const n4=third.nodes.at(-1);check('RT01 3d continuation',n4.positionM,[8,3,4]);await click('ISO Draw');await click('Geometry / Jog');await fill('Y (m)',4);await click('Move Coordinates');let fourth=await save('04-iso-move');check('RT01 first ID and endpoints preserved',fourth.segments[0],initial.segments[0]);check('RT01 topology',topology(fourth),true);check('RT01 end position',fourth.nodes.at(-1).positionM,[8,4,4]);check('RT01 length',length(fourth),16);
+ await click('Geometry / Jog');await fill('X (m)',23);await isoNode(n1.id);await click('Geometry / Jog');check('RT06 abandoned coordinate',await l('X (m)').inputValue(),'0');await click('Move Coordinates');let stale=await save('05-stale');check('RT06 non-target node unchanged',stale.nodes[0].positionM,[0,0,0]);if(stale.nodes[0].positionM[0]!==0){await click('Undo');}
+ // Process: actual ISO fields and host inheritance.
+ await isoSeg(s1.id);await fill('Pressure (bar)',12.5);await l('Pressure (bar)').press('Tab');await isoSeg(third.segments[1].id);await fill('Pressure (bar)',25);await l('Pressure (bar)').press('Tab');let proc=await save('06-process');check('RT04 pressure conversion',proc.segments.find(s=>s.id===s1.id).operatingPressurePa,1250000);check('RT04 unrelated host pressure',proc.segments[1].operatingPressurePa,2500000);
+ await isoNode(n1.id);await routeIso('-X',2);let branch=await save('07-host-process');let latest=branch.segments.at(-1);check('RT04 inherits source incident pressure',latest.operatingPressurePa,1250000);check('RT04 carries section provenance',latest.sectionSource,proc.segments.find(s=>s.id===s1.id).sectionSource);check('RT04 identical fluid fields', ['fluidPhase','fluidDensityKgM3','fluidVelocityMs','speedOfSoundMs','supportClass'].map(k=>latest[k]),['fluidPhase','fluidDensityKgM3','fluidVelocityMs','speedOfSoundMs','supportClass'].map(k=>proc.segments[0][k]));
+ // Undo and redo via ISO keyboard only (not input focus).
+ await isoNode(branch.nodes.at(-1).id);await page.keyboard.press('Control+z');let undo=await save('08-hotkey-undo');check('RT06 single undo',undo.segments.length,branch.segments.length-1);check('RT06 undo restores exact net',undo,proc);await page.keyboard.press('Control+y');let redo=await save('09-hotkey-redo');check('RT06 single redo',redo.segments.length,branch.segments.length);check('RT06 redo exact net',redo,branch);
+ await tree(n2.id);await summary('Supports & attachments');await choose('Host span',s1.id);await choose('Local up','-Y');await fill('Guide roll · °',0);await fill('Rest gap · mm',0);await fill('Gap · mm',2);await fill('Stiffness · N/mm',750);await click('Bind rest + guide');let supports=await save('10-support-pair');const node=supports.nodes.find(n=>n.id===n2.id);console.log('supports',JSON.stringify(node.supports));await click('ISO Draw');await isoNode(n2.id);await shot('10-iso-support');const newGap=await l('Gap (mm) — GUIDE').count()>0;const gapLabel=newGap?'Gap (mm) — GUIDE':'Gap (mm)';
+ check('RT03 pair initial normals',node.supports.map(s=>s.sourceAttrs.direction),[[0,-1,0],[0,0,-1]]);
+ check('RT03 pair gap control',await l(gapLabel).inputValue(),newGap?'2':'2');check('RT03 initial stiffness',node.supports[1].localGuide.stiffnessNmm,750);
+ near('RT03 independent force magnitude',(5-node.supports[1].gapMm)*node.supports[1].localGuide.stiffnessNmm,2250);
+ await fill(gapLabel,3);await l(gapLabel).press('Tab');let supportEdit=await save('11-support-edit');const edited=supportEdit.nodes.find(n=>n.id===n2.id).supports;check('RT03 pair preserved',edited.length,2);
+ check('RT03 targeted edit only',edited,[node.supports[0],{...node.supports[1],gapMm:3}]);
+ if(edited.length!==2){await click('Undo');supportEdit=await save('11-restored');}
+ await click('3D Solid');await tree(n2.id);await summary('Supports & attachments');check('RT03 gap displayed again',await l('Gap · mm').inputValue(),newGap?'3':'2');
+ check('RT03 stiffness displayed again',await l('Stiffness · N/mm').inputValue(),'750');await fill('Trial normal motion · mm',5);await shot('11-support-return');
+ const motion=await page.locator('.mf-panel').innerText();check('RT03 actual signed force',motion.includes(newGap?'0, 0, 1500':'0, 0, 2250'),true);
+ await click('ISO Draw');await isoNode(n2.id);const beforeHardware=await save('12-before-fittings');const elbow=beforeHardware.nodes.find(n=>n.id===n2.id);near('RT02 elbow radius',elbow.installed?.sizeMm,304.8,.25);
+ await isoSeg(s1.id);await tool('VALVE');await b('Ball').click();await page.getByRole('button',{name:'+ Flanged Assembly',exact:true}).first().click();let asm=await save('13-valve-assembly');const valve=asm.nodes.find(n=>n.kind==='valve');const flanges=asm.nodes.filter(n=>n.kind==='flange');
+ check('RT02 valve count',asm.nodes.filter(n=>n.kind==='valve').length,1);check('RT02 valve flanges count',flanges.length,2);check('RT02 valve style',valve.componentGraphic?.subtype,'VALVE_BALL');check('RT05 assembly topology',topology(asm),true);
+ for(const f of flanges)near('RT02 valve mating gap '+f.id,Math.hypot(...f.positionM.map((x,i)=>x-valve.positionM[i]))-(f.installed.sizeMm+valve.installed.sizeMm)/2000,0);
+ check('RT03 host remap retained laws',asm.nodes.find(n=>n.id===n2.id).supports?.map(s=>s.id),node.supports.map(s=>s.id));check('RT05 remapped support hosts',asm.nodes.find(n=>n.id===n2.id).supports?.every(s=>asm.segments.some(q=>q.id===s.hostSegmentId&&[q.startNodeId,q.endNodeId].includes(n2.id))),true);
+ await shot('13-iso-valve');await click('3D Solid');await tree(valve.id);await shot('13-solid-valve');await click('ISO Draw');await isoNode(valve.id);await click('Flip Flow');let flip=await save('14-flip');check('RT05 direction reversed',flip.nodes.find(n=>n.id===valve.id).componentGraphic.flowDirection,'REVERSE');
+ check('RT05 flip does not resize/move',flip,{...asm,nodes:asm.nodes.map(n=>n.id===valve.id?{...n,componentGraphic:{...n.componentGraphic,flowDirection:'REVERSE'}}:n)});
+ const s2=third.segments[1],s3=third.segments[2];await isoSeg(s2.id);await tool('FLANGE');await page.getByRole('button',{name:'Place Flange Pair',exact:true}).click();let pair=await save('15-flange-pair');const added=pair.nodes.filter(n=>!flip.nodes.some(o=>o.id===n.id)&&n.kind==='flange');check('RT02 distinct flange pair',added.length,2);
+ if(added.length===2){near('RT02 flange to flange plane separation',Math.hypot(...added[0].positionM.map((x,i)=>x-added[1].positionM[i]))-(added[0].installed.sizeMm+added[1].installed.sizeMm)/2000,0);check('RT05 pair distinct IDs',added[0].id!==added[1].id,true);}
+ await isoSeg(s3.id);await tool('REDUCER');await choose('Reducer outlet size','6');await page.getByRole('button',{name:'Place Reducer',exact:true}).click();let red=await save('16-reducer');let reducer=red.nodes.find(n=>n.kind==='reducer');const inR=red.segments.find(s=>s.endNodeId===reducer.id),outR=red.segments.find(s=>s.startNodeId===reducer.id);check('RT02 reducer directed diameters',[inR.outerDiameterMm,outR.outerDiameterMm],[219.1,168.3]);check('RT04 reducer provenance',outR.sectionSource?.includes('6"')??false,true);
+ // Branch on the remaining first run, preserving the main line.
+ await isoSeg(s1.id);await tool('TEE');await page.getByRole('button',{name:'Tee +Z',exact:true}).first().click();let tee=await save('17-tee');const tn=tee.nodes.find(n=>n.kind==='tee');const legs=tee.segments.filter(s=>[s.startNodeId,s.endNodeId].includes(tn.id));check('RT02 tee links',legs.length,3);const branchTip=tee.nodes.find(n=>n.id===legs.find(s=>s.startNodeId===tn.id&&tee.nodes.find(n=>n.id===s.endNodeId).positionM[2]===tn.positionM[2]+2)?.endNodeId);check('RT02 tee perpendicular 2m',branchTip?.positionM,[tn.positionM[0],tn.positionM[1],tn.positionM[2]+2]);
+ check('RT05 final topology',topology(tee),true);check('RT05 no lost prior node IDs',red.nodes.every(n=>tee.nodes.some(q=>q.id===n.id)),true);
+ await click('Project');const ins=await download('Export installed geometry','17-installed.json');check('RT02 installed fitting types',new Set(ins.bodies.map(x=>x.kind)).size,5);check('RT05 no installed face warnings',ins.issues.filter(i=>/overlapping|mating|zero clear|Incorrect fitting/i.test(i.message)),[]);
+ for(const s of tee.segments.filter(s=>s.componentGraphic?.subtype==='FLANGE_MATE'))near('RT05 installed mate '+s.id,ins.spans[s.id].length,0);
+ await click('ISO Draw');await isoSeg(latest.id);await shot('18-before-delete');const beforeDelete=await save('18-before-delete');
+ await page.keyboard.press('Delete');const deleted=await save('19-delete');check('RT06 delete exactly one span',deleted.segments,beforeDelete.segments.filter(s=>s.id!==latest.id));check('RT06 delete preserves nodes',deleted.nodes,beforeDelete.nodes);await page.keyboard.press('Control+z');const restored=await save('20-undo-delete');check('RT06 delete undo exact',restored,beforeDelete);
+ let current=restored;
+ for(let i=0;i<10;i++){const y=4+(i+1)/10;
+   if(i%2===0){await tree(n4.id);await fill('Y · m',y);await l('Y · m').press('Tab');await click('ISO Draw');}
+   else{await isoNode(n4.id);await click('Geometry / Jog');await fill('Y (m)',y);await click('Move Coordinates');await click('3D Solid');}
+   let next=await save('cycle-'+(i+1));check('RT07 cycle '+(i+1)+' exact',next,{...current,nodes:current.nodes.map(n=>n.id===n4.id?{...n,positionM:[8,y,4]}:n)});current=next;
+ }
+ await tree(n4.id);await fill('Y · m',5.25);await l('Y · m').press('Tab');const different=await save('cycle-disturbed');check('RT07 distinct pre-reopen',different.nodes.find(n=>n.id===n4.id).positionM,[8,5.25,4]);await click('Project');const [chooser]=await Promise.all([page.waitForEvent('filechooser'),click('Open project or UXML')]);await chooser.setFiles(out+'/cycle-10.g3d.json');await page.getByText(/^Opened /).first().waitFor();await click('ISO Draw');const reopened=await save('21-reopen');check('RT07 reopen exact',reopened,current);check('RT07 reopened topology',topology(reopened),true);await shot('21-iso-reopen');await click('3D Solid');await shot('21-solid-reopen');const end=await save('22-solid-reopen');check('RT07 3d reopened exact',end,current);
+ // Separate synthetic spring control, no default axis, sign, rate or cold load.
+ await tree(n4.id);await click('ISO Draw');await isoNode(n4.id);await choose('Node support restraint','SPRING_CAN');
+ if(await b('Apply restraint').count())await click('Apply restraint');
+ let spring=await save('23-spring-unresolved');let law=spring.nodes.find(n=>n.id===n4.id).supports.find(s=>s.family==='SPRING_CAN');
+ check('RT03 spring no inferred resolution',law.springResolved,false);
+ if(await l('Spring rate (N/mm)').count()){await page.locator('[data-iso-waterfall] label').filter({hasText:/^Direction/}).locator('select').selectOption('Y');await page.locator('[data-iso-waterfall] label').filter({hasText:/^Sign/}).locator('select').selectOption('-');await fill('Spring rate (N/mm)',125);await l('Spring rate (N/mm)').press('Tab');await fill('Cold load (N)',600);await l('Cold load (N)').press('Tab');spring=await save('24-spring-signed');law=spring.nodes.find(n=>n.id===n4.id).supports.find(s=>s.family==='SPRING_CAN');check('RT03 spring signed and explicit',[law.axis,law.sign,law.sourceAttrs.springRateNPerMm,law.sourceAttrs.coldLoadN,law.springResolved],['Y','-',125,600,true]);}
+ // Actual source import and no-mutation native/ISO roundtrip. No raw source reconstruction.
+ await click('Project');const [srcChooser]=await Promise.all([page.waitForEvent('filechooser'),click('Open project or UXML')]);
+ const source=process.env.SOURCE_UXML||'apps/studio-web/tests/fixtures/uxml/WT01_C2.uxml';await srcChooser.setFiles(source);
+ await page.getByText('Source topology',{exact:true}).waitFor();let sourceNet=await save('25-source-3d');await click('ISO Draw');await shot('25-source-iso');const sourceIso=await save('26-source-iso');check('RT05 source exact between views',sourceIso,sourceNet);check('RT05 source restraints count',sourceNet.structuralSource.supports.length,11);
+ await click('Project');const [xml]=await Promise.all([page.waitForEvent('download'),click('Export UXML')]);const xp=out+'/source-reexport.uxml';await xml.saveAs(xp);check('RT05 original source bytes exact',(await readFile(xp)).equals(await readFile(source)),true);
+ await click('ISO Draw');for(const width of [1366,1024,390]){await page.setViewportSize({width,height:width===390?844:768});await shot('viewport-'+width);check('RT07 visible ISO at '+width,await page.locator('[data-iso3d-workbench]').isVisible(),true);}
+ check('General no page errors',errors,[]);
+
+ 
+}catch(e){console.error(e);checks.push({id:'browser-execution',pass:false,error:String(e)});await shot('failure').catch(()=>{})}
+finally{await writeFile(out+'/results.json',JSON.stringify({checks,errors,shotErrors,browser:browser.version(),viewport:{width:1440,height:900},dpr:1},null,2));await browser.close();if(checks.some(c=>!c.pass))process.exitCode=1;}

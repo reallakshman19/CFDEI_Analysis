@@ -15,7 +15,8 @@ import {
   type IsoRouteProcessDefaults,
   type SegmentHostUpdate,
 } from "./isoDrawTypes";
-import { lookupAsmeB169Reducer, lookupCatalogFlange, lookupPipeCatalogSection } from "./pipingSpecCatalog";
+import { lookupAsmeB1610Valve, lookupAsmeB169Reducer, lookupCatalogFlange, lookupPipeCatalogSection } from "./pipingSpecCatalog";
+import {resection} from "./modelCommands";
 import { canvasSourceProtected } from "./pipingCanvasActions";
 import { applyInstalledDimension, promoteJunctionNode, suggestCatalogPart } from "./topoFixEngine";
 
@@ -83,13 +84,15 @@ export function spliceIsoInlineComponent(
   station: InlineStationPreset | number,
   kind: Exclude<PipingNodeKind, "free">,
   defaults: IsoRouteProcessDefaults,
-  minorNps?: string
+  minorNps?: string,
+  exactMateStation = false
 ): IsoActionResult | null {
   if (canvasSourceProtected(net)) return null;
   const seg = net.segments.find((s) => s.id === segmentId);
   const a = seg ? net.nodes.find((n) => n.id === seg.startNodeId) : undefined;
   const b = seg ? net.nodes.find((n) => n.id === seg.endNodeId) : undefined;
   if (!seg || !a || !b) return null;
+  if(seg.componentGraphic?.subtype==="FLANGE_MATE")return {net,selection:{kind:"segment",id:seg.id},activeNodeId:null,label:"Face mate",notice:"This connection is between fitting faces, not a clear pipe span."};
 
   const previewNode: PipingNodeSpec = { id: "_tmp", label: "_tmp", positionM: a.positionM, kind };
   const partPreview = suggestCatalogPart(net, previewNode, {
@@ -97,8 +100,13 @@ export function spliceIsoInlineComponent(
     valveStyle: defaults.valveStyle ?? "globe_control",
     elbowType: defaults.elbowType ?? "LR_1_5D",
   });
-  const estMm = kind === "reducer" ? 180 : partPreview?.sizeMm ?? 150;
-  const { t, error } = resolveStationFraction(net, seg, station, estMm);
+  const cls=defaults.ratingClass??net.lineClass?.ratingClass??300;
+  const estMm = kind === "reducer" ? lookupAsmeB169Reducer(seg.npsLabel,minorNps??"6").lengthMm
+    : kind === "flange" ? 2*lookupCatalogFlange(seg.npsLabel,cls).flangeThicknessMm
+    : kind === "valve" ? lookupAsmeB1610Valve(seg.npsLabel,cls,defaults.valveStyle).faceToFaceMm
+    : partPreview?.sizeMm ?? 150;
+  const { t, error } = exactMateStation&&typeof station==="number"
+    ? {t:station,error:undefined} : resolveStationFraction(net, seg, station, estMm);
   if (error) {
     return {
       net,
@@ -153,6 +161,8 @@ export function spliceIsoInlineComponent(
       npsLabel: downCat.npsLabel,
       outerDiameterMm: downCat.outerDiameterMm,
       wallThicknessMm: downCat.wallThicknessMm,
+      sectionSource: downCat.sectionSource,
+      sectionHistory: [...(seg.sectionHistory??[]), (seg.sectionSource??seg.npsLabel)+" · "+seg.outerDiameterMm+" × "+seg.wallThicknessMm+" mm"],
       label: `${downCat.npsLabel} ${midLabel} -> ${b.label}`,
     };
   }
@@ -180,6 +190,34 @@ export function spliceIsoInlineComponent(
     activeNodeId: midId,
     label: `Insert ${kind} (${midLabel})`,
   };
+}
+
+/** The native span connects fitting centers; its installed clear length is exactly zero. */
+function markMate(net:PipingNetworkSpec,a:string,b:string):PipingNetworkSpec {
+  return {...net,segments:net.segments.map(s=>
+    (s.startNodeId===a&&s.endNodeId===b||s.startNodeId===b&&s.endNodeId===a)
+      ? {...s,label:"Flange face mate · "+s.label,componentGraphic:{...s.componentGraphic,subtype:"FLANGE_MATE"}} : s)};
+}
+
+/** Two opposed flange bodies with coincident mating planes, not one flange marker. */
+export function spliceIsoFlangePair(net:PipingNetworkSpec,segmentId:string,station:InlineStationPreset|number,defaults:IsoRouteProcessDefaults):IsoActionResult|null {
+  if(canvasSourceProtected(net))return null;
+  const seg=net.segments.find(s=>s.id===segmentId);
+  const a=net.nodes.find(n=>n.id===seg?.startNodeId),b=net.nodes.find(n=>n.id===seg?.endNodeId);
+  if(!seg||!a||!b)return null;
+  const L=Math.hypot(...b.positionM.map((v,i)=>v-a.positionM[i]));
+  const flange=lookupCatalogFlange(seg.npsLabel,defaults.ratingClass??net.lineClass?.ratingClass??300);
+  const size=Math.round(2*flange.flangeThicknessMm);
+  const resolved=resolveStationFraction(net,seg,station,2*size);
+  if(resolved.error)return {net,selection:{kind:"segment",id:segmentId},activeNodeId:null,label:"Flange pair",notice:resolved.error};
+  const center=resolved.t*L, first=center-size/2000, second=center+size/2000;
+  const f1=spliceIsoInlineComponent(net,seg.id,first/L,"flange",defaults,undefined,true);
+  if(!f1?.activeNodeId)return null;
+  const tail=f1.net.segments.find(s=>s.startNodeId===f1.activeNodeId&&s.endNodeId===b.id);
+  if(!tail)return null;
+  const f2=spliceIsoInlineComponent(f1.net,tail.id,(second-first)/(L-first),"flange",defaults,undefined,true);
+  if(!f2?.activeNodeId)return null;
+  return {...f2,net:markMate(f2.net,f1.activeNodeId,f2.activeNodeId),label:"Insert flange pair",notice:"Two flange faces mated at a common plane"};
 }
 
 /** Insert a Valve along with mated upstream & downstream ASME B16.5 flanges spaced cleanly. */
@@ -223,9 +261,8 @@ export function attachFlangeAtValvePort(
         ? inc.filter((s) => s.startNodeId === vNode.id)
         : inc;
 
-  const flgSpec = lookupCatalogFlange(defaults.nps, defaults.ratingClass ?? net.lineClass?.ratingClass ?? 300);
-  const valveHalfM = (vNode.installed?.sizeMm ?? 330) / 2000;
-  const flgM = (flgSpec.flangeThicknessMm * 2) / 1000;
+  if(!vNode.installed||vNode.installed.kind!=="valve")return null;
+  const valveHalfM = vNode.installed.sizeMm / 2000;
 
   for (const seg of candidates) {
     const otherId = seg.startNodeId === vNode.id ? seg.endNodeId : seg.startNodeId;
@@ -236,15 +273,18 @@ export function attachFlangeAtValvePort(
       other.positionM[1] - vNode.positionM[1],
       other.positionM[2] - vNode.positionM[2]
     );
-    const offsetFromValveM = valveHalfM + flgM * 0.5 + 0.025;
+    const flgSpec=lookupCatalogFlange(seg.npsLabel,defaults.ratingClass??net.lineClass?.ratingClass??300);
+    const flgM=Math.round(flgSpec.flangeThicknessMm*2)/1000;
+    const offsetFromValveM = valveHalfM + flgM * 0.5;
     const minFreeM = offsetFromValveM + flgM * 0.5 + nodeTakeoutM(other) + 0.03;
     if (spanM <= minFreeM) continue;
     const rawT = offsetFromValveM / spanM;
     const stationT = seg.startNodeId === vNode.id ? rawT : 1 - rawT;
-    const res = spliceIsoInlineComponent(net, seg.id, stationT, "flange", defaults);
-    if (res) {
+    const res = spliceIsoInlineComponent(net, seg.id, stationT, "flange", defaults,undefined,true);
+    if (res?.activeNodeId) {
       return {
         ...res,
+        net: markMate(res.net,vNode.id,res.activeNodeId),
         label: `Mate flange at ${vNode.label}`,
         notice: `Mated ASME B16.5 Class ${flgSpec.ratingClass}# flange at ${vNode.label}`,
       };
@@ -264,7 +304,7 @@ export function createIsoOffsetJog(
   const seg = net.segments.find((s) => s.id === segmentId);
   const a = seg ? net.nodes.find((n) => n.id === seg.startNodeId) : undefined;
   const b = seg ? net.nodes.find((n) => n.id === seg.endNodeId) : undefined;
-  if (!seg || !a || !b) return null;
+  if (!seg || !a || !b || seg.componentGraphic?.subtype==="FLANGE_MATE") return null;
 
   const spanVec: Vec3 = [b.positionM[0] - a.positionM[0], b.positionM[1] - a.positionM[1], b.positionM[2] - a.positionM[2]];
   const L = Math.hypot(...spanVec);
@@ -337,21 +377,9 @@ export function applyIsoSectionToSegment(
     }
   }
   const npsLabel = section.nps.endsWith('"') ? section.nps : `${section.nps}"`;
-  const nextNet: PipingNetworkSpec = {
-    ...net,
-    segments: net.segments.map((s) =>
-      targets.has(s.id)
-        ? {
-            ...s,
-            npsLabel,
-            schedule: section.schedule,
-            outerDiameterMm: section.odMm,
-            wallThicknessMm: section.wallMm,
-            sectionSource: section.source,
-          }
-        : s
-    ),
-  };
+  let nextNet=net;
+  for(const id of targets)nextNet=resection(nextNet,id,{npsLabel,schedule:section.schedule,
+    outerDiameterMm:section.odMm,wallThicknessMm:section.wallMm,sectionSource:section.source});
   return {
     net: nextNet,
     selection: { kind: "segment", id: segmentId },

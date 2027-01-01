@@ -151,7 +151,12 @@ export function installPiping(net:Network){
     const a=face(s.startNodeId,s.id),b=face(s.endNodeId,s.id);
     if(!a||!b)continue;
     const d=minus(b,a),length=Math.hypot(...d);
-    if(length<1e-7||dot3(d,minus(nodes.get(s.endNodeId)!.positionM,nodes.get(s.startNodeId)!.positionM))<=0)
+    if(s.componentGraphic?.subtype==="FLANGE_MATE"){
+      const first=bodies.get(s.startNodeId),last=bodies.get(s.endNodeId);
+      const pa=first?.ports.find(p=>p.span===s.id),pb=last?.ports.find(p=>p.span===s.id);
+      if(!pa||!pb||!(first?.kind==="flange"||last?.kind==="flange")||length>1e-7||dot3(pa.outward,pb.outward)>-0.999999)
+        warn(s.id,"Mating faces are separated, overlapping or misoriented");
+    }else if(length<1e-7||dot3(d,minus(nodes.get(s.endNodeId)!.positionM,nodes.get(s.startNodeId)!.positionM))<=0)
       warn(s.id,"Overlapping faces or zero clear span");
     spans.set(s.id,{a,b,length});
   }

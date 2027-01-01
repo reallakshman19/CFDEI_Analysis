@@ -15,11 +15,13 @@ import {
   promoteIsoJunctionKind,
   resolveIsoProcessDefaults,
   spliceIsoInlineComponent,
+  spliceIsoFlangePair,
   spliceValveAssembly,
   splitIsoSpanAtStation,
   stretchIsoSegment,
   updateIsoProcessOnSegment,
   updateIsoValveSpec,
+  existingValveOptions,
   type InlineStationPreset,
   type IsoActionResult,
 } from "./isoDrawActions";
@@ -57,12 +59,13 @@ import { IsoInspectorPanel, type IsoInspectorTab } from "./IsoInspectorPanel";
 import { IsoLeftExplorer } from "./IsoLeftExplorer";
 import type { IsoPlacementTool } from "./IsoPropertyWaterfall";
 import { canvasSourceProtected } from "./pipingCanvasActions";
+import {editIsoRestraint} from "./isoRestraintEdit";
 import { matchCatalogNps, type ValveStyle } from "./pipingSpecCatalog";
 
 interface Props {
   net: PipingNetworkSpec;
   selection: PipingPickHit | null;
-  activeSection?: { npsLabel: string; schedule: string; outerDiameterMm: number; wallThicknessMm: number } | null;
+  activeSection?: { npsLabel: string; schedule: string; outerDiameterMm: number; wallThicknessMm: number; sectionSource?: string } | null;
   canUndo: boolean;
   canRedo: boolean;
   onSelect: (hit: PipingPickHit | null) => void;
@@ -97,6 +100,7 @@ export function IsoDrawCanvas({
   const [inspectorTab, setInspectorTab] = useState<IsoInspectorTab>("spec");
   const [cascadeDownstream, setCascadeDownstream] = useState(false);
   const [ratingClass, setRatingClass] = useState<AsmeFlangeClass>(net.lineClass?.ratingClass ?? 300);
+  useEffect(()=>{if(net.lineClass?.ratingClass)setRatingClass(net.lineClass.ratingClass);},[net.lineClass?.ratingClass]);
   const [valveStyle, setValveStyle] = useState<ValveStyle>("globe_control");
   const [axisLock, setAxisLock] = useState<IsoAxisLock>("AUTO");
   const [stepM, setStepM] = useState(0.25);
@@ -134,14 +138,18 @@ export function IsoDrawCanvas({
       if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA") return;
       if (e.key === "Escape") { setCtxMenu(null); setDrag(null); setActiveTool("PIPE"); }
       if ((e.key === "Delete" || e.key === "Backspace") && selection && editAllowed) {
+        e.preventDefault(); e.stopImmediatePropagation();
         const res = deleteIsoEntity(net, selection);
         if (res) { setNotice(res.label); onCommit(res.net, res.label, res.selection); }
       }
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z" && canUndo) { e.preventDefault(); onUndo(); }
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "y" && canRedo) { e.preventDefault(); onRedo(); }
+      if ((e.ctrlKey || e.metaKey) && ["z", "y"].includes(e.key.toLowerCase())) {
+        e.preventDefault(); e.stopImmediatePropagation();
+        if (e.key.toLowerCase() === "y" || e.shiftKey) { if (canRedo) onRedo(); }
+        else if (canUndo) onUndo();
+      }
     };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
   }, [selection, editAllowed, net, canUndo, canRedo, onCommit, onUndo, onRedo]);
 
   const activeNodeId = selection?.kind === "node"
@@ -153,7 +161,7 @@ export function IsoDrawCanvas({
   const activeNode = net.nodes.find((n) => n.id === activeNodeId) ?? net.nodes[0];
   const selectedSeg = selection?.kind === "segment" ? net.segments.find((s) => s.id === selection.id) : undefined;
   const defaults = useMemo(() => {
-    const base = resolveIsoProcessDefaults(net, selectedSeg);
+    const base = resolveIsoProcessDefaults(net, selectedSeg, activeNode?.id);
     return {
       ...base,
       ...(activeSection && !selectedSeg ? {
@@ -161,12 +169,13 @@ export function IsoDrawCanvas({
         schedule: activeSection.schedule,
         outerDiameterMm: activeSection.outerDiameterMm,
         wallThicknessMm: activeSection.wallThicknessMm,
+        sectionSource: activeSection.sectionSource,
       } : {}),
-      ratingClass,
-      valveStyle,
+      ratingClass: existingValveOptions(activeNode).ratingClass ?? ratingClass,
+      valveStyle: existingValveOptions(activeNode).valveStyle ?? valveStyle,
       elbowType: (elbowRatioD === 1.0 ? "SR_1_0D" : "LR_1_5D") as "LR_1_5D" | "SR_1_0D",
     };
-  }, [net, selectedSeg, activeSection, elbowRatioD, ratingClass, valveStyle]);
+  }, [net, selectedSeg, activeNode?.id, activeSection, elbowRatioD, ratingClass, valveStyle]);
 
   const autoAxis = useMemo(() => automaticIsoRouteAxis(net, activeNode?.id), [net, activeNode?.id]);
   const scene = useMemo(() => buildIsoProjectedScene(net, cam, viewport), [net, cam, viewport]);
@@ -198,6 +207,8 @@ export function IsoDrawCanvas({
   ) => {
     if (kind === "valve" && opts?.withFlanges) {
       applyResult(spliceValveAssembly(net, segId, station, defaults), "Pipe span is too short for a flanged valve assembly.");
+    } else if(kind==="flange") {
+      applyResult(spliceIsoFlangePair(net,segId,station,defaults),"Cannot place flange pair at that station.");
     } else {
       applyResult(spliceIsoInlineComponent(net, segId, station, kind, defaults, opts?.minorNps), "Cannot place fitting at that station.");
     }
@@ -206,6 +217,7 @@ export function IsoDrawCanvas({
   const startRouteDrag = (fromId: string, clientX: number, clientY: number) => {
     if (!editAllowed) { setNotice("Source-bound piping cannot be edited."); return; }
     setCtxMenu(null);
+    onSelect({kind:"node",id:fromId});
     setDrag({ mode: "route", fromNodeId: fromId, startX: clientX, startY: clientY, baseCam: cam, snap: null, tieNode: null });
   };
 
@@ -274,7 +286,7 @@ export function IsoDrawCanvas({
       const parsed = parseTypedXYZ(rawXyz, unit);
       if (!parsed) { setNotice("Enter X, Y, Z coordinates separated by commas or spaces."); return; }
       const target = resolveWorkingPlanePoint(activeNode.positionM, parsed, { plane: draftPlane, gridM: 0.01 });
-      const deltaM: Vec3 = [Number((target[0] - activeNode.positionM[0]).toFixed(4)), Number((target[1] - activeNode.positionM[1]).toFixed(4)), Number((target[2] - activeNode.positionM[2]).toFixed(4))];
+      const deltaM: Vec3 = [Number((target[0] - activeNode.positionM[0]).toFixed(9)), Number((target[1] - activeNode.positionM[1]).toFixed(9)), Number((target[2] - activeNode.positionM[2]).toFixed(9))];
       applyResult(extendIsoRoute(net, { fromNodeId: activeNode.id, deltaM, autoFittings: autoElbow, defaults }), "Target point equals origin.");
     },
     onPlaceOnSegment: (kind: "valve" | "flange" | "reducer", st: InlineStationPreset, opts?: { withFlanges?: boolean; minorNps?: string }) =>
@@ -388,6 +400,7 @@ export function IsoDrawCanvas({
           onPromoteNode={toolbarProps.onPromoteNode}
           onBranchTee={toolbarProps.onBranchTee}
           onAssignSupport={toolbarProps.onAssignSupport}
+          onEditRestraint={(nodeId,id,patch)=>applyResult(editIsoRestraint(net,nodeId,id,patch))}
           onStretchSpan={(len) => selectedSeg && applyResult(stretchIsoSegment(net, selectedSeg.id, len))}
           onCreateJog={(ax, off) => selectedSeg && applyResult(createIsoOffsetJog(net, selectedSeg.id, ax, off, defaults), "Jog axis must be perpendicular to pipe span (>=0.4m).")}
           onMoveNode={(id, pos) => applyResult(moveIsoNode(net, id, pos))}

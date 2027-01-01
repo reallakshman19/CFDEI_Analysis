@@ -1,3 +1,4 @@
+import {restoreMatedFaces} from "./matedFittingGeometry";
 import {RouteLibrary} from "./RouteLibrary";
 import {RouteSheet} from "./RouteSheet";
 import {Dimensions,Supports} from "./InstallationTools";
@@ -91,7 +92,7 @@ export default function ModelWorkbench(p:Props) {
    if(nps&&!choice)throw Error("Unresolved section. Choose an available row or explicitly use the host.");
    const part=choice??host??projectPart;
    if(!part)throw Error("Select a pipe section before drawing.");
-   const next=route(net,from,d,{...settings(host??fluid),npsLabel:part.npsLabel,schedule:part.schedule,
+   const next=route(net,from,d,{...settings(host??fluid),fluidViscosityPaS:host?.fluidViscosityPaS,npsLabel:part.npsLabel,schedule:part.schedule,
      outerDiameterMm:part.outerDiameterMm,wallThicknessMm:part.wallThicknessMm,sectionSource:part.sectionSource},to);
    if(choice&&!net.lineClass?.nps)next.net.lineClass={...net.lineClass,nps,schedule:sch};
    setSize("");setSch("");apply(next.net,next.id,to?"Connect ports":"Route pipe");
@@ -203,7 +204,7 @@ export default function ModelWorkbench(p:Props) {
             commit({...net,nodes:net.nodes.map(n=>n.id===start.id?{...n,positionM:pos}:n)},"Move "+start.label);
           }}/></label>)}</div>
         <PartEditor key={start.id+start.kind+JSON.stringify(start.installed)} node={start} layout={layout} net={net}
-          update={(next,label)=>commit({...net,nodes:net.nodes.map(n=>n.id===next.id?next:n)},label)}/></>}
+          update={(next,label)=>{const changed={...net,nodes:net.nodes.map(n=>n.id===next.id?next:n)};commit(next.installed?.sizeMm!==start.installed?.sizeMm?restoreMatedFaces(changed,next.id):changed,label);}}/></>}
       <label>{span?"Override section":"Next section"} · ASME B36
         <select aria-label="Pipe section" value={nps?nps+"/"+sch:""} onChange={e=>selectSection(e.target.value)}>
           <option value="">{origin?"Use host "+origin.npsLabel+" Sch "+origin.schedule:projectPart?"Class "+projectPart.npsLabel+" Sch "+projectPart.schedule:"Choose NPS and schedule"}</option>
@@ -213,6 +214,7 @@ export default function ModelWorkbench(p:Props) {
       {origin&&<p>Host · {origin.npsLabel} / {origin.outerDiameterMm} × {origin.wallThicknessMm} mm</p>}
       {choice&&<p className="mf-note">Selected · {choice.outerDiameterMm} × {choice.wallThicknessMm} mm</p>}
       {nps&&!choice&&<p className="mf-alert">Missing catalog row. Enter manual dimensions with a source.</p>}
+      {span?.componentGraphic?.subtype==="FLANGE_MATE"&&<p>Face connection · center-to-center span; not a clear pipe run. Review installed mating faces.</p>}
       {span?<><button disabled={!choice} onClick={()=>choice&&commit(resection(net,span.id,choice),"Override section")}>Apply to span</button>
         <p>{span.sectionSource??"No catalog receipt"}</p>
         {span.sectionHistory?.length ? <details><summary>Section history</summary>

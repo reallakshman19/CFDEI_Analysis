@@ -39,7 +39,7 @@ export function splitIsoSpanAtStation(net: PipingNetworkSpec, segmentId: string,
   const seg = net.segments.find((s) => s.id === segmentId);
   const a = seg ? net.nodes.find((n) => n.id === seg.startNodeId) : undefined;
   const b = seg ? net.nodes.find((n) => n.id === seg.endNodeId) : undefined;
-  if (!seg || !a || !b) return null;
+  if (!seg || !a || !b || seg.componentGraphic?.subtype==="FLANGE_MATE") return null;
 
   const t = Math.max(0.1, Math.min(0.9, stationT));
   const pos = roundVec3([
@@ -80,6 +80,14 @@ export function splitIsoSpanAtStation(net: PipingNetworkSpec, segmentId: string,
   };
 }
 
+export function existingValveOptions(node:PipingNodeSpec|undefined):{ratingClass?:AsmeFlangeClass;valveStyle?:ValveStyle}{
+  if(!node||!(node.kind==="valve"||node.kind==="psv"))return {};
+  const text=[node.componentGraphic?.subtype,node.installed?.reference].join(" ");
+  const m=text.match(/Class\s*(150|300|600|900)/i);
+  return {ratingClass:m?Number(m[1]) as AsmeFlangeClass:undefined,
+    valveStyle:/CHECK|NRV/i.test(text)?"check":/BALL/i.test(text)?"ball":/GATE/i.test(text)?"gate":/GLOBE|CONTROL/i.test(text)?"globe_control":undefined};
+}
+
 /** Atomically switch an existing Valve node's style (Gate/Globe/Control/Ball/Check), ASME rating class, or end prep. */
 export function updateIsoValveSpec(
   net: PipingNetworkSpec,
@@ -93,12 +101,19 @@ export function updateIsoValveSpec(
 
   const seg = net.segments.find((s) => s.startNodeId === nodeId || s.endNodeId === nodeId);
   const nps = seg ? matchCatalogNps(seg.outerDiameterMm, seg.npsLabel) : defaults.nps;
-  const cls = opts.ratingClass ?? defaults.ratingClass ?? net.lineClass?.ratingClass ?? 300;
-  const style = opts.valveStyle ?? defaults.valveStyle ?? "globe_control";
+  const inferred=existingValveOptions(node);
+  const cls = opts.ratingClass ?? inferred.ratingClass ?? defaults.ratingClass ?? net.lineClass?.ratingClass ?? 300;
+  const style = opts.valveStyle ?? inferred.valveStyle ?? defaults.valveStyle ?? "globe_control";
   const v = lookupAsmeB1610Valve(nps, cls, style);
 
   const prevDir = node.componentGraphic?.flowDirection === "REVERSE" ? "REVERSE" : "FORWARD";
   const flowDirection = opts.flipFlow ? (prevDir === "FORWARD" ? "REVERSE" : "FORWARD") : prevDir;
+
+  if(!opts.ratingClass&&!opts.valveStyle){
+    return {net:{...net,nodes:net.nodes.map(n=>n.id===nodeId?{...n,componentGraphic:{...n.componentGraphic,
+      ...(opts.endPrep?{endPrep:opts.endPrep}:{}),flowDirection}}:n)},selection:{kind:"node",id:nodeId},
+      activeNodeId:nodeId,label:"Update valve direction/end prep"};
+  }
 
   let workingNet = applyInstalledDimension(net, nodeId, {
     kind: "valve",
@@ -109,12 +124,12 @@ export function updateIsoValveSpec(
 
   // Reposition & re-rate mated inlet/outlet flanges cleanly when valve F2F or ASME rating changes
   const flgSpec = lookupCatalogFlange(nps, cls);
-  const targetFlgDistM = v.faceToFaceMm / 2000 + flgSpec.flangeThicknessMm / 1000 + 0.025;
+  const targetFlgDistM = (v.faceToFaceMm+Math.round(flgSpec.flangeThicknessMm*2))/2000;
   const incidentSegs = workingNet.segments.filter((s) => s.startNodeId === nodeId || s.endNodeId === nodeId);
   for (const s of incidentSegs) {
     const nbrId = s.startNodeId === nodeId ? s.endNodeId : s.startNodeId;
     const nbr = workingNet.nodes.find((n) => n.id === nbrId);
-    if (!nbr || nbr.kind !== "flange") continue;
+    if (!nbr || nbr.kind !== "flange" || s.componentGraphic?.subtype!=="FLANGE_MATE") continue;
     const dv: Vec3 = [nbr.positionM[0] - node.positionM[0], nbr.positionM[1] - node.positionM[1], nbr.positionM[2] - node.positionM[2]];
     const curD = Math.hypot(...dv);
     if (curD < 1e-4) continue;
@@ -196,24 +211,28 @@ export function assignIsoSupportFamily(
     };
   }
 
-  const hostSeg = net.segments.find((s) => s.startNodeId === nodeId || s.endNodeId === nodeId);
+  const existing = node.supports?.find(s => s.family === family);
+  if (existing) return {
+    net, selection: {kind:"node",id:nodeId}, activeNodeId:nodeId,
+    label:"Existing restraint", notice:"Restraint already exists; edit its individual properties in the inspector."
+  };
+  const hosts = net.segments.filter(s => s.startNodeId === nodeId || s.endNodeId === nodeId);
   const record: PipingSupportRecordSpec = {
     id: `${nodeId}_${family.toLowerCase()}`,
     tag: node.label,
     family,
     gapMm: Math.max(0, gapMm),
-    hostSegmentId: hostSeg?.id,
-    springResolved: family === "SPRING_CAN" ? true : undefined,
+    hostSegmentId: hosts.length === 1 ? hosts[0].id : undefined,
+    springResolved: family === "SPRING_CAN" ? false : undefined,
   };
   const nextKind = isFittingKind
     ? node.kind
     : family === "ANCHOR"
       ? "anchor"
+      : node.kind === "anchor" ? "anchor"
       : family === "GUIDE"
         ? "guide"
-        : node.kind === "anchor" || node.kind === "guide"
-          ? "free"
-          : node.kind;
+        : node.kind;
 
   return {
     net: {
@@ -223,8 +242,8 @@ export function assignIsoSupportFamily(
           ? {
               ...n,
               kind: nextKind,
-              supportClass: family === "ANCHOR" || family === "LINE_STOP" ? "stiff" : "medium_stiff",
-              supports: [record],
+              supportClass: node.supportClass ?? (family === "ANCHOR" || family === "LINE_STOP" ? "stiff" : "medium_stiff"),
+              supports: [...(node.supports ?? []), record],
             }
           : n
       ),
@@ -268,9 +287,7 @@ export function cascadeLineClassDefaults(
       );
     }
   }
-  if (patch.designPressureBar !== undefined) {
-    segs = segs.map((s) => ({ ...s, operatingPressurePa: patch.designPressureBar! * 1e5 }));
-  }
+  // Project design pressure is not the span operating pressure. Keep process receipts independent.
   return {
     net: { ...net, lineClass, segments: segs },
     selection: null,

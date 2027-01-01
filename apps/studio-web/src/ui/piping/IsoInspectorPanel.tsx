@@ -6,8 +6,9 @@ import type {
   Vec3,
 } from "@g3d/core-contracts";
 import type { PipingPickHit } from "@g3d/viewport-gpu";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { InlineStationPreset } from "./isoDrawFittingOps";
+import type {RestraintPatch} from "./isoRestraintEdit";
 import type { IsoSupportFamily } from "./isoDrawOpsExtra";
 import type { IsoRouteProcessDefaults } from "./isoDrawActions";
 import { IsoPropertyWaterfall, type IsoPlacementTool } from "./IsoPropertyWaterfall";
@@ -38,6 +39,7 @@ interface Props {
   onMateFlangeAtValve: (valveId: string, side: "auto" | "upstream" | "downstream") => void;
   onPromoteNode: (nodeId: string, kind: "elbow" | "tee" | "free", elbowType?: "LR_1_5D" | "SR_1_0D") => void;
   onBranchTee: (segId: string, station: InlineStationPreset, dir: Vec3, legM: number) => void;
+  onEditRestraint: (nodeId:string,id:string,patch:RestraintPatch)=>void;
   onAssignSupport: (nodeId: string, family: IsoSupportFamily, gapMm?: number) => void;
   onStretchSpan: (lenM: number) => void;
   onCreateJog: (axis: "X" | "Y" | "Z", offsetM: number) => void;
@@ -62,6 +64,8 @@ export function IsoInspectorPanel(p: Props) {
   ).length;
   const curSeg = p.selectedSeg;
   const curNode = p.activeNode;
+  useEffect(() => setStretchVal(""), [curSeg?.id, p.selectedSegLenM]);
+  useEffect(() => setXyzCoord({x:"",y:"",z:""}), [curNode?.id, curNode?.positionM.join(",")]);
   const deg = curNode
     ? p.net.segments.filter((s) => s.startNodeId === curNode.id || s.endNodeId === curNode.id).length
     : 0;
@@ -106,6 +110,7 @@ export function IsoInspectorPanel(p: Props) {
             onPromoteNode={p.onPromoteNode}
             onBranchTee={p.onBranchTee}
             onAssignSupport={p.onAssignSupport}
+            onEditRestraint={p.onEditRestraint}
             onUpdateProcess={p.onUpdateProcess}
           />
         )}

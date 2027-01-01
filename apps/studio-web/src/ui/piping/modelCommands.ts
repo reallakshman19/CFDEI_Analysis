@@ -1,5 +1,6 @@
 import type {PipingNetworkSpec as Net,PipingSegmentSpec as Span,PipeScheduleInfo,PipingNodeKind,Vec3} from "@g3d/core-contracts";
 import {canvasSourceProtected} from "./pipingCanvasActions";
+import {remapSplitNetworkHosts} from "./isoDrawTypes";
 import {extrudePipeRun,connectExistingNodes} from "./aivFivNetworkOps";
 
 export const newId = (type:string) => type+"_"+crypto.randomUUID();
@@ -60,15 +61,16 @@ export function changeKind(net:Net,id:string,kind:PipingNodeKind):Net {
 export function splitSpan(net:Net,id:string,station:number) {
   const s=net.segments.find(s=>s.id===id);
   if(!s||canvasSourceProtected(net)||s.componentClass&&s.componentClass!=="PIPE")throw Error("Select an authored straight pipe.");
-  if(net.nodes.some(n=>[n.sbc,n.thermowell,n.deadLeg,n.acousticSource,...n.supports??[]].some(a=>a?.hostSegmentId===id)))
-    throw Error("Reassign host attachments before splitting this span.");
+  if(s.componentGraphic?.subtype==="FLANGE_MATE")throw Error("Face mate has no clear pipe span to split.");
+  if(net.nodes.some(n=>[n.sbc,n.thermowell,n.deadLeg,n.acousticSource].some(a=>a?.hostSegmentId===id)))
+    throw Error("Review engineering attachment host before splitting this span.");
   const a=net.nodes.find(n=>n.id===s.startNodeId)!, b=net.nodes.find(n=>n.id===s.endNodeId)!;
   const d=b.positionM.map((v,i)=>v-a.positionM[i]), len=Math.hypot(...d);
   if(!Number.isFinite(station)||station<=0||station>=len)throw Error("Station must lie inside the span.");
   const point=a.positionM.map((v,i)=>v+d[i]*station/len) as Vec3;
   const node={id:newId("node"),kind:"free" as const,label:"J-"+(net.nodes.length+1),positionM:point};
   const head={...s,endNodeId:node.id},tail={...s,id:newId("span"),startNodeId:node.id,label:s.label+" / 2"};
-  return {net:{...net,nodes:[...net.nodes,node],segments:net.segments.flatMap(q=>q.id===id?[head,tail]:[q])},id:node.id};
+  return {net:{...net,nodes:[...remapSplitNetworkHosts(net.nodes,b.id,s.id,tail.id),node],segments:net.segments.flatMap(q=>q.id===id?[head,tail]:[q])},id:node.id};
 }
 export type RouteSection = Pick<Span,"npsLabel"|"outerDiameterMm"|"wallThicknessMm"|"schedule"|"sectionSource"|
   "fluidPhase"|"fluidViscosityPaS"|"operatingPressurePa"|"fluidDensityKgM3"|"fluidVelocityMs"|"speedOfSoundMs"|"supportClass">;

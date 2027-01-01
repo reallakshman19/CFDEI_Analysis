@@ -77,9 +77,10 @@ function applyAutoFittingAtOrigin(
 
 export function resolveIsoProcessDefaults(
   net: PipingNetworkSpec,
-  selectedSeg?: PipingSegmentSpec
+  selectedSeg?: PipingSegmentSpec,
+  originId?: string
 ): IsoRouteProcessDefaults {
-  const ref = selectedSeg ?? net.segments[net.segments.length - 1];
+  const ref = selectedSeg ?? (originId ? net.segments.find(s => s.endNodeId === originId) ?? net.segments.find(s => s.startNodeId === originId) : net.segments.at(-1));
   const nps = (ref?.npsLabel ?? net.lineClass?.nps ?? "8").replace(/[^0-9.]/g, "") || "8";
   const schedule = ref?.schedule ?? net.lineClass?.schedule ?? "40";
   const cat = lookupPipeCatalogSection(nps, schedule);
@@ -88,6 +89,8 @@ export function resolveIsoProcessDefaults(
     schedule,
     outerDiameterMm: ref?.outerDiameterMm ?? cat?.outerDiameterMm ?? 219.1,
     wallThicknessMm: ref?.wallThicknessMm ?? cat?.wallThicknessMm ?? 8.18,
+    sectionSource: ref?.sectionSource ?? cat?.sectionSource,
+    fluidViscosityPaS: ref?.fluidViscosityPaS,
     fluidPhase: ref?.fluidPhase ?? "gas",
     fluidDensityKgM3: ref?.fluidDensityKgM3 ?? 18,
     fluidVelocityMs: ref?.fluidVelocityMs ?? 24,
@@ -111,6 +114,8 @@ export function extendIsoRoute(net: PipingNetworkSpec, input: ExtendIsoRouteInpu
   if (input.snapNodeId && input.snapNodeId !== from.id) {
     const target = net.nodes.find((n) => n.id === input.snapNodeId);
     if (!target) return null;
+    if(net.segments.some(s=>[s.startNodeId,s.endNodeId].includes(from.id)&&[s.startNodeId,s.endNodeId].includes(target.id))||Math.hypot(...target.positionM.map((v,i)=>v-from.positionM[i]))<1e-8)
+      return {net,selection:{kind:"node",id:from.id},activeNodeId:from.id,label:"Connect ports",notice:"Ports are already connected or coincident."};
     const { network, newSegmentId } = connectExistingNodes(net, from.id, target.id, common);
     const outVec: Vec3 = [
       target.positionM[0] - from.positionM[0],
@@ -133,10 +138,13 @@ export function extendIsoRoute(net: PipingNetworkSpec, input: ExtendIsoRouteInpu
   const len = Math.hypot(...input.deltaM);
   if (!Number.isFinite(len) || len < 0.05) return null;
 
+  if(net.nodes.some(n=>n.id!==from.id&&n.positionM.every((v,i)=>Math.abs(v-from.positionM[i]-input.deltaM[i])<1e-8)))
+    return {net,selection:{kind:"node",id:from.id},activeNodeId:from.id,label:"Route pipe",notice:"Existing port at target; use magnetic tie to connect."};
   const endKind = input.endKind ?? "free";
   const endLabel = input.endLabel?.trim() || nextNodeLabel(net);
   const { network, newNodeId, newSegmentId } = extrudePipeRun(net, {
     fromNodeId: from.id,
+    preserveDimensions: true,
     deltaM: input.deltaM,
     endLabel,
     endKind,
@@ -200,6 +208,7 @@ export function stretchIsoSegment(net: PipingNetworkSpec, segmentId: string, nex
 export function moveIsoNode(net: PipingNetworkSpec, nodeId: string, pos: Vec3): IsoActionResult | null {
   if (canvasSourceProtected(net) || !pos.every(Number.isFinite)) return null;
   const nextPos = roundVec3(pos);
+  if(net.nodes.find(n=>n.id===nodeId)?.positionM.every((v,i)=>v===nextPos[i]))return null;
   return {
     net: { ...net, nodes: net.nodes.map((n) => (n.id === nodeId ? { ...n, positionM: nextPos } : n)) },
     selection: { kind: "node", id: nodeId },

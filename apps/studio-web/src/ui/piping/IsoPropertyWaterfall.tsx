@@ -9,7 +9,9 @@ import {
   type Vec3,
 } from "@g3d/core-contracts";
 import type { PipingPickHit } from "@g3d/viewport-gpu";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { IsoRestraintEditor } from "./IsoRestraintEditor";
+import type {RestraintPatch} from "./isoRestraintEdit";
 import { IsoSourceProperties } from "./IsoSourceProperties";
 import { ISO_AXIS_META, type IsoSignedAxis } from "./isoDrawCore";
 import type { InlineStationPreset } from "./isoDrawFittingOps";
@@ -46,6 +48,7 @@ interface Props {
   onMateFlangeAtValve: (valveId: string, side: "auto" | "upstream" | "downstream") => void;
   onPromoteNode: (nodeId: string, kind: "elbow" | "tee" | "free", elbowType?: "LR_1_5D" | "SR_1_0D") => void;
   onBranchTee: (segId: string, station: InlineStationPreset, dir: Vec3, legM: number) => void;
+  onEditRestraint: (nodeId:string,id:string,patch:RestraintPatch)=>void;
   onAssignSupport: (nodeId: string, family: IsoSupportFamily, gapMm?: number) => void;
   onUpdateProcess: (segId: string, patch: Partial<Pick<PipingSegmentSpec, "fluidPhase" | "fluidDensityKgM3" | "fluidVelocityMs" | "speedOfSoundMs" | "operatingPressurePa" | "supportClass">>) => void;
   onApplyResult?: (res: IsoActionResult | null) => void;
@@ -58,21 +61,15 @@ const VALVE_STYLES: ReadonlyArray<{ id: ValveStyle; label: string }> = [
   { id: "ball", label: "Ball" },
   { id: "check", label: "Check" },
 ];
-const SUPPORT_OPTIONS: ReadonlyArray<{ id: IsoSupportFamily; label: string }> = [
-  { id: "ANCHOR", label: "Anchor (6 DOF)" },
-  { id: "GUIDE", label: "Lateral Guide" },
-  { id: "REST", label: "Vertical Rest" },
-  { id: "LINE_STOP", label: "Axial Stop" },
-  { id: "SPRING_CAN", label: "Spring Hanger" },
-  { id: "FREE", label: "Free (Unrestrained)" },
-];
+
 
 export function IsoPropertyWaterfall(p: Props) {
   const [station, setStation] = useState<InlineStationPreset>("centre");
   const [minorNps, setMinorNps] = useState("6");
   const [manualOd, setManualOd] = useState("");
   const [manualWt, setManualWt] = useState("");
-  const [supGap, setSupGap] = useState("0");
+
+  useEffect(() => { setManualOd(""); setManualWt(""); }, [p.selectedSeg?.id, p.selectedSeg?.outerDiameterMm, p.selectedSeg?.wallThicknessMm]);
 
   if(!p.editAllowed&&p.net.structuralSource)return <IsoSourceProperties net={p.net} node={p.activeNode} seg={p.selectedSeg} lengthM={p.selectedSegLenM} onSelect={p.onSelect}/>;
 
@@ -109,6 +106,7 @@ export function IsoPropertyWaterfall(p: Props) {
           </div>
         </div>
         <div className="iso-wf-identity">
+          {seg?.componentGraphic?.subtype==="FLANGE_MATE"&&<small>Face connection · shown distance is between fitting centers, not clear pipe length. Review mating faces in Check.</small>}
           <strong>{seg ? `${seg.label} (Span)` : node ? `${node.label} (${node.kind.toUpperCase()})` : "No active selection"}</strong>
           <div className="iso-spec-pills">
             {seg && p.selectedSegLenM !== null && <span className="iso-pill">{p.selectedSegLenM.toFixed(3)} m</span>}
@@ -231,9 +229,10 @@ export function IsoPropertyWaterfall(p: Props) {
           <label>
             Line Material
             <select
-              value={p.net.lineClass?.grade ?? "SA_106_B"}
+              value={p.net.lineClass?.grade ?? ""}
               onChange={(e) => p.onCascadeLineClass({ grade: e.target.value })}
             >
+              <option value="">Choose material</option>
               {ASME_MATERIALS_DB.map((m) => <option key={m.id} value={m.id}>{m.commonName}</option>)}
             </select>
           </label>
@@ -331,11 +330,11 @@ export function IsoPropertyWaterfall(p: Props) {
           <div className="iso-form-grid">
             <label>
               Pressure (bar)
-              <input type="number" step="0.5" key={seg.id + "_p"} defaultValue={Number((seg.operatingPressurePa / 1e5).toFixed(2))} onBlur={(e) => { const v = Number(e.target.value); if (v >= 0) p.onUpdateProcess(seg.id, { operatingPressurePa: v * 1e5 }); }} />
+              <input type="number" step="0.5" key={seg.id + "_p"} defaultValue={seg.operatingPressurePa / 1e5} onBlur={(e) => { const v = Number(e.target.value); if (e.target.value.trim() && Number.isFinite(v) && v >= 0 && v !== seg.operatingPressurePa / 1e5) p.onUpdateProcess(seg.id, { operatingPressurePa: v * 1e5 }); }} />
             </label>
             <label>
               Velocity (m/s)
-              <input type="number" step="0.5" key={seg.id + "_v"} defaultValue={seg.fluidVelocityMs} onBlur={(e) => { const v = Number(e.target.value); if (v >= 0) p.onUpdateProcess(seg.id, { fluidVelocityMs: v }); }} />
+              <input type="number" step="0.5" key={seg.id + "_v"} defaultValue={seg.fluidVelocityMs} onBlur={(e) => { const v = Number(e.target.value); if (e.target.value.trim() && Number.isFinite(v) && v >= 0 && v !== seg.fluidVelocityMs) p.onUpdateProcess(seg.id, { fluidVelocityMs: v }); }} />
             </label>
             <label>
               Phase
@@ -356,25 +355,9 @@ export function IsoPropertyWaterfall(p: Props) {
             </label>
           </div>
         )}
-        {node && (
-          <div className="iso-form-grid">
-            <label>
-              Node Restraint ({node.label})
-              <select
-                aria-label="Node support restraint"
-                disabled={!p.editAllowed}
-                value={curSupFam}
-                onChange={(e) => p.onAssignSupport(node.id, e.target.value as IsoSupportFamily, Number(supGap) || 0)}
-              >
-                {SUPPORT_OPTIONS.map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}
-              </select>
-            </label>
-            <label>
-              Gap (mm)
-              <input type="number" step="0.5" min="0" value={supGap} onChange={(e) => setSupGap(e.target.value)} onBlur={() => curSupFam !== "FREE" && p.onAssignSupport(node.id, curSupFam, Number(supGap) || 0)} />
-            </label>
-          </div>
-        )}
+        {node && p.editAllowed && <IsoRestraintEditor key={node.id} net={p.net} node={node} editAllowed={p.editAllowed}
+          onAssign={family=>p.onAssignSupport(node.id,family)}
+          onEdit={(id,patch)=>p.onEditRestraint(node.id,id,patch)} />}
       </details>
     </div>
   );

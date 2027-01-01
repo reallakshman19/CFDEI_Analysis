@@ -44,6 +44,7 @@ export interface ExtrudePipeRunInput {
   deltaM: Vec3;
   endLabel: string;
   endKind: PipingNodeKind;
+  sectionSource?: string;
   npsLabel: string;
   schedule: string;
   outerDiameterMm: number;
@@ -103,6 +104,7 @@ export function extrudePipeRun(
     endNodeId: newNodeId,
     npsLabel: input.npsLabel,
     schedule: input.schedule,
+    sectionSource: input.sectionSource,
     outerDiameterMm: input.outerDiameterMm,
     wallThicknessMm: input.wallThicknessMm,
     fluidPhase: input.fluidPhase,
@@ -140,6 +142,7 @@ export function connectExistingNodes(
     endNodeId,
     npsLabel: opts.npsLabel,
     schedule: opts.schedule,
+    sectionSource: opts.sectionSource,
     outerDiameterMm: opts.outerDiameterMm,
     wallThicknessMm: opts.wallThicknessMm,
     fluidPhase: opts.fluidPhase,

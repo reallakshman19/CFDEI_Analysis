@@ -17,6 +17,8 @@ export interface IsoRouteProcessDefaults {
   schedule: string;
   outerDiameterMm: number;
   wallThicknessMm: number;
+  sectionSource?: string;
+  fluidViscosityPaS?: number;
   fluidPhase: FluidPhase;
   fluidDensityKgM3: number;
   fluidVelocityMs: number;
@@ -47,7 +49,7 @@ export interface IsoActionResult {
 }
 
 export function roundVec3(v: Vec3): Vec3 {
-  return [Number(v[0].toFixed(3)), Number(v[1].toFixed(3)), Number(v[2].toFixed(3))];
+  return [Number(v[0].toFixed(9)), Number(v[1].toFixed(9)), Number(v[2].toFixed(9))];
 }
 
 export function nextNodeLabel(net: PipingNetworkSpec, prefix = "N"): string {
@@ -122,6 +124,8 @@ export function buildCommonRouteParams(defaults: IsoRouteProcessDefaults) {
     schedule: defaults.schedule,
     outerDiameterMm: defaults.outerDiameterMm,
     wallThicknessMm: defaults.wallThicknessMm,
+    sectionSource: defaults.sectionSource,
+    fluidViscosityPaS: defaults.fluidViscosityPaS,
     fluidPhase: defaults.fluidPhase,
     fluidDensityKgM3: defaults.fluidDensityKgM3,
     fluidVelocityMs: defaults.fluidVelocityMs,
