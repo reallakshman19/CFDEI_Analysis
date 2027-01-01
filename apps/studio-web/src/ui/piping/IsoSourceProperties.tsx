@@ -32,7 +32,12 @@ export function IsoSourceProperties({net,node,seg,lengthM,onSelect}:Props){
         {seg.componentClass==="REDUCER"&&<div>Outlet OD / wall: {shown(graphic.smallOdMm,"mm")} / {shown(graphic.smallWallMm,"mm")}</div>}</>}
     </section>}
     {node&&<section className="iso-wf-tier"><div className="iso-wf-head"><span className="iso-wf-step">Source restraints</span></div>
-      {node.supports?.length?node.supports.map(s=><div key={s.id}><strong>{s.id} · {s.family}</strong><div>Direction: {s.axis?`${s.sign??""}${s.axis}`:"Not supplied"} · Gap: {shown(s.gapMm,"mm")}</div>
+      {node.supports?.length?node.supports.map(s=><div key={s.id}><strong>{s.id} · {s.family}</strong><div>Direction: {s.sourceAttrs?.nativeLawUnresolved===true?"Direction unresolved":s.axis?`${s.sign??""}${s.axis}`:"Not supplied"} · Gap: {shown(s.gapMm,"mm")}</div>
+        {s.sourceAttrs?.nativeLawUnresolved===true&&<div className="text-amber-300" role="status">Source law unresolved: {shown(s.sourceAttrs.nativeLawReviewMessage)}
+          <details><summary>Original source restraint records</summary><pre className="whitespace-pre-wrap break-all">{JSON.stringify({support:source.supports.find(r=>r.id===s.id),anchor:source.anchors.find(r=>r.id===s.sourceAttrs?.sourceSupportAnchorId)},null,2)}</pre></details>
+        </div>}
+        {s.sourceAttrs?.nativeIdealAxis===true&&<div>Explicit ideal restraint axis; no finite stiffness supplied.</div>}
+        {s.sourceAttrs?.nativeSpringRateNPerMm!==undefined&&<div>Spring stiffness: {shown(s.sourceAttrs.nativeSpringRateNPerMm,"N/mm")}</div>}
         {s.sourceAttrs&&<div>Normal stiffness: {shown(s.sourceAttrs.normalStiffnessNPerMm,"N/mm")} · Tangential stiffness: {shown(s.sourceAttrs.tangentialStiffnessNPerMm,"N/mm")} · Friction: {shown(s.sourceAttrs.frictionCoefficient)}</div>}</div>):<div>No source restraint assigned.</div>}
     </section>}
   </div>;

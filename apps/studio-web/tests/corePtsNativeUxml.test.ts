@@ -1,5 +1,6 @@
 import {describe,it,expect} from "vitest";
 import {parseUxmlToPipingNetwork,exportPipingNetworkToUxml,evaluatePipingNetwork} from "@g3d/ei-aviff";
+import {compileSupportGraphicIR} from "@g3d/viewport-gpu";
 import {hasUnresolvedPtsScreening} from "@g3d/core-contracts";
 type Row = Record<string,unknown>;
 type Graph = {Header:Row;Units:Row;Adapter:Row;Components:Row[];Anchors:Row[];Ports:Row[];Segments:Row[];Supports:Row[]};
@@ -126,4 +127,37 @@ describe("CORE06 PipingTools adapter source identity",()=>{
   expect(n.nodes.filter(x=>x.positionM[0]===1.8).map(x=>x.id)).toEqual(["N2","DIFFERENT"]);
   const a=adapter();a.Components[0].derived={};expect(()=>parseUxmlToPipingNetwork(xml(a))).toThrow(/explicit section/);
  });
+});
+
+describe("CORE14 explicit native support witnesses",()=>{
+ const contact=(g:Graph)=>((g.Supports[1].contacts as Row[])[0]);
+ const law=(g:Graph)=>parseUxmlToPipingNetwork(xml(g)).network.nodes[1].supports![0];
+ const spring=(g:Graph,rates:Row)=>{delete g.Anchors[1].contacts;delete g.Supports[1].contacts;g.Supports[1].supportKind="SPRING";g.Supports[1].springs=rates;g.Anchors[1].meta={springs:rates};};
+ it("C1 bilateral finite guide remains two-sided under right-handed Y to -Z mapping",()=>{
+  const g=fixture();g.Supports[1].supportKind="GUIDE";Object.assign(contact(g),{axis:"y",sign:1,bilateral:true,normalStiffnessNPerMm:2345});
+  expect(law(g)).toMatchObject({axis:"Z",sign:"±",gapMm:0,sourceAttrs:{bilateral:true,normalStiffnessNPerMm:2345}});
+ });
+ it("C2 signed unilateral native face depicts exactly one reaction arrow, not a bilateral guess",()=>{
+  const g=fixture();g.Supports[1].supportKind="GUIDE";Object.assign(contact(g),{axis:"y",sign:1,gapMm:7});
+  const s=law(g),ir=compileSupportGraphicIR({...s,attrs:s.sourceAttrs},{point:[0,0,0],tangent:[1,0,0],odMm:100});
+  expect(ir.primitives).toHaveLength(1);expect(ir.primitives[0]).toMatchObject({kind:"arrow",dir:[0,0,-1],tipMm:[0,0,57]});
+ });
+ it("C3 bilateral stop depicts both and only the exact X reactions",()=>{
+  const g=fixture();g.Supports[1].supportKind="STOP";Object.assign(contact(g),{axis:"x",sign:1,bilateral:true});
+  const s=law(g),ir=compileSupportGraphicIR({...s,attrs:s.sourceAttrs},{point:[0,0,0],tangent:[1,0,0],odMm:100});
+  expect(ir.primitives).toHaveLength(2);expect(ir.primitives.map(x=>x.kind==="arrow"?x.dir[0]:null).sort()).toEqual([-1,1]);
+ });
+ it("C4 exact spring direction and rate, including transverse native axes",()=>{
+  for(const [axis,mapped] of [["z","Y"],["y","Z"],["x","X"]]){const g=fixture();spring(g,{[axis]:1234});const s=law(g);expect(s).toMatchObject({axis:mapped,sign:"±",springResolved:true,sourceAttrs:{nativeSpringRateNPerMm:1234}});const ir=compileSupportGraphicIR({...s,attrs:s.sourceAttrs});expect(ir.primitives[0]).toMatchObject({kind:"coil",axisDir:mapped==="Y"?[0,1,0]:mapped==="Z"?[0,0,1]:[1,0,0]});}
+ });
+ it("C5 conflicts or invalid spring rates stay unresolved with a visible diagnostic, never a fabricated direction",()=>{
+  for(const change of [(g:Graph)=>{g.Anchors[1].meta={contacts:[{...contact(g),sign:1}]};},(g:Graph)=>spring(g,{z:-12}),(g:Graph)=>{Object.assign(contact(g),{bilateral:true,gapMm:2});}]){
+   const g=fixture();change(g);const n=parseUxmlToPipingNetwork(xml(g)).network;const sup=n.nodes[1].supports![0];expect(sup.axis).toBeUndefined();expect(sup.sourceAttrs).toMatchObject({nativeLawUnresolved:true,nativeLawReviewMessage:expect.any(String)});const ir=compileSupportGraphicIR({...sup,attrs:sup.sourceAttrs});expect(ir.primitives.map(x=>x.kind)).toEqual(["warning_badge"]);expect(ir.popupRequired).toBe(true);expect(n.uxmlMeta?.diagnostics.some(d=>d.code==="PIPETOOLS_SUPPORT_REVIEW")).toBe(true);expect(exportPipingNetworkToUxml(n)).toBe(xml(g));
+  }
+ });
+ it("C19-6 native guide, stop and spring with no explicit law render only warning badge, never guessed axes or coils",()=>{
+  for(const family of ["GUIDE","STOP","SPRING"]){const g=fixture();delete g.Anchors[1].contacts;delete g.Supports[1].contacts;g.Supports[1].supportKind=family;g.Anchors[1].meta={};const s=law(g);expect(s.sourceAttrs).toMatchObject({nativeLawUnresolved:true});expect(s.axis).toBeUndefined();const ir=compileSupportGraphicIR({...s,attrs:s.sourceAttrs});expect(ir.family).toBe("UNKNOWN_RESTRAINT");expect(ir.primitives.map(x=>x.kind)).toEqual(["warning_badge"]);}
+ });
+ it("G1 exact raw support and native snapshot across original-source export",()=>{const g=fixture();spring(g,{z:1234});const input=xml(g),n=parseUxmlToPipingNetwork(input).network;expect(n.structuralSource?.supports).toEqual(g.Supports);expect(exportPipingNetworkToUxml(n)).toBe(input);});
+ it("G2 preexisting generic guide and screening remain unchanged",()=>{expect(compileSupportGraphicIR({family:"GUIDE"},{tangent:[1,0,0]}).primitives).toHaveLength(2);expect(hasUnresolvedPtsScreening(parseUxmlToPipingNetwork(xml(fixture())).network)).toBe(true);});
 });

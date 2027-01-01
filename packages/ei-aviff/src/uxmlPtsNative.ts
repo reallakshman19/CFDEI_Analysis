@@ -29,28 +29,44 @@ function exactPoint(row:RawRecord): Vec3 {
   if (!Array.isArray(p)||p.length!==3||!p.every(v=>typeof v==="number"&&Number.isFinite(v)))fail(`invalid point at ${row.id}.`);
   const [x,y,z]=p as number[];return [x/1000,z/1000,-y/1000];
 }
+const mappedAxis=(axis:string)=>axis==="Y"?"Z":axis==="Z"?"Y":"X";
 function supportsFor(row:RawRecord, anchor:RawRecord, diagnostic:(code:string,id:string,message:string)=>void):PipingSupportRecordSpec[] {
   const id=strVal(row.id), family=strVal(row.supportKind).toUpperCase();
   if(!family) fail(`missing support kind at ${id}.`);
   if(anchor.restraint!==undefined&&row.restraint!==undefined&&anchor.restraint!==row.restraint)fail(`conflicting restraint at ${id}.`);
   if(anchor.contacts!==undefined&&JSON.stringify(anchor.contacts)!==JSON.stringify(row.contacts))fail(`conflicting native contact rows at ${id}.`);
+  const meta=rec(anchor.meta),attrs={...row,sourceSupportAnchorId:strVal(row.supportAnchorId)};
+  const review=(message:string)=>{diagnostic("PIPETOOLS_SUPPORT_REVIEW",id,message);return [{id,family,sourceAttrs:{...attrs,nativeLawUnresolved:true,nativeLawReviewMessage:message}}];};
+  // Native source duplicates are witnesses, not alternative authority.
+  if(meta.contacts!==undefined&&JSON.stringify(meta.contacts)!==JSON.stringify(row.contacts))return review("Conflicting native contact witnesses; original laws retained, direction unresolved.");
+  if(meta.springs!==undefined&&JSON.stringify(meta.springs)!==JSON.stringify(row.springs))return review("Conflicting native spring witnesses; original rates retained, direction unresolved.");
   const contacts=Array.isArray(row.contacts)?row.contacts:[];
+  const held=Object.entries(rec(rec(meta.sketcherSupport).restraint)).filter(([axis,v])=>["x","y","z"].includes(axis)&&v===true);
+  const clearances=rec(rec(row.meta).isoSupport).clearances;
+  if(Array.isArray(clearances)&&held.some(([axis])=>!clearances.some(v=>{const c=rec(v);return strVal(c.axis).toLowerCase()===axis&&c.neg===0&&c.pos===0;})))return review("Conflicting ideal-axis clearance; original support retained, direction unresolved.");
+  if(contacts.some(v=>held.some(([axis])=>axis===strVal(rec(v).axis).toLowerCase())))return review("Contact and ideal restraint on same axis; original claims retained, direction unresolved.");
   if(!contacts.length){
-    if(family!=="ANCHOR") diagnostic("PIPETOOLS_SUPPORT_REVIEW",id,`${family} source law retained; explicit directional mechanics not supplied.`);
-    return [{id,family,sourceAttrs:{...row,sourceSupportAnchorId:strVal(row.supportAnchorId)}}];
+    if(family==="SPRING"&&row.springs!==undefined){
+      const rates=Object.entries(rec(row.springs));
+      if(!rates.length||rates.some(([axis,k])=>!["x","y","z"].includes(axis)||typeof k!=="number"||!Number.isFinite(k)||k<=0))return review("Invalid or unknown native spring rate; original law retained.");
+      return rates.map(([axis,k],i)=>({id:i?id+"#"+(i+1):id,family,axis:mappedAxis(axis.toUpperCase()),sign:"±",springResolved:true,sourceAttrs:{...attrs,nativeSpringRateNPerMm:k}}));
+    }
+    if(["GUIDE","STOP","GUIDE_STOP"].includes(family)&&held.length)return held.map(([axis],i)=>({id:i?id+"#"+(i+1):id,family,axis:mappedAxis(axis.toUpperCase()),sign:"±",gapMm:0,sourceAttrs:{...attrs,nativeIdealAxis:true}}));
+    if(family!=="ANCHOR") return review(`${family} source law retained; explicit directional mechanics not supplied.`);
+    return [{id,family,sourceAttrs:attrs}];
   }
+  if(contacts.some(value=>{const c=rec(value);return c.bilateral!==undefined&&typeof c.bilateral!=="boolean"||c.bilateral===true&&c.gapMm!==0;}))return review("Uncertain bilateral contact declaration; original laws retained, direction unresolved.");
   return contacts.map((value,i)=>{
     const c=rec(value),axis=strVal(c.axis).toUpperCase(),sgn=number(c.sign);
     if(strVal(c.nodeId)!==strVal(row.supportAnchorId))fail(`contact host mismatch at ${id}.`);
     if(!["X","Y","Z"].includes(axis)||(sgn!==1&&sgn!==-1))fail(`invalid signed contact at ${id}.`);
-    const mappedAxis=axis==="Y"?"Z":axis==="Z"?"Y":"X";
-    const sign=(axis==="Y"?-sgn!:sgn!)>0?"+":"-";
+    const sign=c.bilateral===true?"±":(axis==="Y"?-sgn!:sgn!)>0?"+":"-";
     const gap=nonnegative(c.gapMm);
     if(c.gapMm!==undefined&&gap===undefined)fail(`invalid gap at ${id}.`);
     if(c.frictionCoefficient!==undefined&&nonnegative(c.frictionCoefficient)===undefined)fail(`invalid friction at ${id}.`);
     for(const k of ["normalStiffnessNPerMm","tangentialStiffnessNPerMm"])if(c[k]!==undefined&&nonnegative(c[k])===undefined)fail(`invalid ${k} at ${id}.`);
     // Source values, including contact ID and both stiffnesses, travel with the displayed law.
-    return {id:i? id+"#"+(i+1):id,family,axis:mappedAxis,sign,gapMm:gap,sourceAttrs:{...row,...c,sourceSupportAnchorId:strVal(row.supportAnchorId)}};
+    return {id:i? id+"#"+(i+1):id,family,axis:mappedAxis(axis),sign,gapMm:gap,sourceAttrs:{...attrs,...c,nativeReactionDirection:true}};
   });
 }
 function exactMemberSection(c:RawRecord,s:RawRecord) {

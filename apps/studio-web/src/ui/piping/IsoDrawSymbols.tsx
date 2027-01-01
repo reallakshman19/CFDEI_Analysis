@@ -1,4 +1,4 @@
-import type { PipingNodeSpec, PipingSegmentSpec } from "@g3d/core-contracts";
+import type { PipingNodeSpec, PipingSegmentSpec, PipingSupportRecordSpec } from "@g3d/core-contracts";
 import type { IsoProjectedPoint } from "./isoDrawCore";
 import type { IsoBasisVectors, IsoPlacedLabel } from "./isoDrawSceneModel";
 
@@ -144,7 +144,7 @@ function ArrowTowardCenter({ dir, col, dist = 6, len = 12, gap = 0 }: { dir: [nu
   );
 }
 
-function SupportMark({ fam, gap, basis, tangentDeg }: { fam: string; gap: number; basis: IsoBasisVectors; tangentDeg: number }) {
+function SupportMark({ fam, gap, basis, tangentDeg, springAxis }: { fam: string; gap: number; basis: IsoBasisVectors; tangentDeg: number; springAxis?: keyof IsoBasisVectors }) {
   if (!fam || fam === "FREE") return null;
 
   if (fam === "ANCHOR") {
@@ -167,7 +167,7 @@ function SupportMark({ fam, gap, basis, tangentDeg }: { fam: string; gap: number
     );
   }
   if (fam === "SPRING_CAN" || fam === "SPRING_HANGER" || fam === "SPRING") {
-    const up = unitVec2(basis.Y, [0, -1]);
+    const up = unitVec2(basis[springAxis??"Y"], [0, -1]);
     const angle = (Math.atan2(up[1], up[0]) * 180) / Math.PI + 90;
     return (
       <g data-iso-support-mark="spring" transform={`rotate(${angle.toFixed(1)})`}>
@@ -196,6 +196,24 @@ function SupportMark({ fam, gap, basis, tangentDeg }: { fam: string; gap: number
   );
 }
 
+function NativeReactionMark({s,basis}:{s:PipingSupportRecordSpec;basis:IsoBasisVectors}) {
+  const axis=s.axis as keyof IsoBasisVectors, v=basis[axis];
+  if(!v||!["+","-","±"].includes(s.sign??""))return null;
+  const signs=s.sign==="±"?[1,-1]:[s.sign==="+"?1:-1];
+  const col=s.family.includes("STOP")?"#fb923c":"#38bdf8";
+  return <g data-iso-support-mark="native-reaction" data-source-law={s.id} data-reaction-axis={s.axis} data-reaction-sign={s.sign} data-source-gap-mm={s.gapMm}>
+    {Math.hypot(v[0],v[1])<.02?<circle r={5} fill="none" stroke={col} strokeDasharray="2 2"/>:signs.map(sign=><ArrowTowardCenter key={sign} dir={[-sign*v[0],-sign*v[1]]} col={col} gap={s.gapMm}/>)}
+  </g>;
+}
+
+function NativeUnresolvedMark({s}:{s:PipingSupportRecordSpec}) {
+  return <g data-iso-support-mark="native-unresolved" aria-label="Source restraint direction unresolved">
+    <title>{String(s.sourceAttrs?.nativeLawReviewMessage??"Source restraint requires review")}</title>
+    <path d="M 0 -13 L 11 7 L -11 7 Z" fill="#1f2937" stroke="#fbbf24" strokeWidth={1.8}/>
+    <text textAnchor="middle" y={4} fontSize={13} fontWeight={700} fill="#fbbf24">!</text>
+  </g>;
+}
+
 function SupportGlyphSvg({ node, basis, tangentDeg }: { node: PipingNodeSpec; basis: IsoBasisVectors; tangentDeg: number }) {
   const sups = node.supports?.length
     ? node.supports
@@ -206,7 +224,7 @@ function SupportGlyphSvg({ node, basis, tangentDeg }: { node: PipingNodeSpec; ba
   return (
     <>
       {sups.map((s, idx) => (
-        <SupportMark key={`${s.family}_${idx}`} fam={s.family.toUpperCase()} gap={s.gapMm ?? 0} basis={basis} tangentDeg={tangentDeg} />
+        "sourceAttrs" in s&&s.sourceAttrs?.nativeLawUnresolved===true?<NativeUnresolvedMark key={s.id} s={s}/>: "sourceAttrs" in s&&(s.sourceAttrs?.nativeReactionDirection===true||s.sourceAttrs?.nativeIdealAxis===true)?<NativeReactionMark key={s.id} s={s} basis={basis}/>:<SupportMark key={`${s.family}_${idx}`} fam={s.family.toUpperCase()} gap={s.gapMm ?? 0} basis={basis} tangentDeg={tangentDeg} springAxis={"sourceAttrs" in s&&s.sourceAttrs?.nativeSpringRateNPerMm!==undefined?s.axis as keyof IsoBasisVectors:undefined} />
       ))}
     </>
   );

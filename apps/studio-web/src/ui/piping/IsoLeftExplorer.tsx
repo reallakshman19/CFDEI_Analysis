@@ -171,6 +171,11 @@ export function IsoLeftExplorer({ net, selection, onSelect, onOpenContext, onOpe
             {supportNodes.map((node) => {
               const sel = selection?.kind === "node" && selection.id === node.id;
               const sup = node.supports?.[0];
+              const sourceLawSummary = net.structuralSource&&node.supports?.length ? node.supports.map(law=>{
+                const direction=law.axis?`${law.sign??""}${law.axis}`:"";
+                const rate=law.sourceAttrs?.nativeSpringRateNPerMm;
+                return [direction,typeof rate==="number"?`${rate} N/mm`:law.gapMm===undefined?"Gap not supplied":`${law.gapMm} mm`].filter(Boolean).join(" ");
+              }).join(" · ") : undefined;
               return (
                 <button
                   key={node.id}
@@ -185,7 +190,7 @@ export function IsoLeftExplorer({ net, selection, onSelect, onOpenContext, onOpe
                   }}
                 >
                   <span>{node.label} · {sup?.family ?? node.kind.toUpperCase()}</span>
-                  <small>{sup?.gapMm ? `Gap ${sup.gapMm} mm` : "Zero clearance"}</small>
+                  <small>{sourceLawSummary??(sup?.gapMm ? `Gap ${sup.gapMm} mm` : "Zero clearance")}</small>
                 </button>
               );
             })}
