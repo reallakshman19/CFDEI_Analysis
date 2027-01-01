@@ -36,6 +36,7 @@ import {isPtsAdapter,logicalAnchors,joinPtsLogicalAnchors,ptsPortConflict,retain
 import { preserveStructuralSource } from "./uxmlStructuralSource";
 import { forEachCoincidentPair } from "./uxmlSpatialPairs";
 import { bindUxmlWorkingHosts } from "./uxmlWorkingHosts";
+import { readAuthoredLineClass } from "./uxmlAuthoredLineClass";
 
 const SNAP_MM = 0.5;
 
@@ -425,6 +426,7 @@ function buildNetworkFromRawUxml(doc: ParsedUxmlDocument, fileName: string): Uxm
       nodes,
       segments,
       uxmlMeta: meta,
+      ...readAuthoredLineClass(doc, diagnostics),
       structuralSource: preserveStructuralSource(doc),
     },
     meta,

@@ -257,7 +257,8 @@ export function assignIsoSupportFamily(
 
 export function cascadeLineClassDefaults(
   net: PipingNetworkSpec,
-  patch: Partial<NonNullable<PipingNetworkSpec["lineClass"]>>
+  patch: Partial<NonNullable<PipingNetworkSpec["lineClass"]>>,
+  selection: IsoActionResult["selection"] = null
 ): IsoActionResult | null {
   if (canvasSourceProtected(net)) return null;
   const lineClass: NonNullable<PipingNetworkSpec["lineClass"]> = {
@@ -290,7 +291,7 @@ export function cascadeLineClassDefaults(
   // Project design pressure is not the span operating pressure. Keep process receipts independent.
   return {
     net: { ...net, lineClass, segments: segs },
-    selection: null,
+    selection,
     activeNodeId: null,
     label: "Update Line Class",
     notice: `Line Class updated${lineClass.ratingClass ? ` · CL ${lineClass.ratingClass}#` : ""}`,

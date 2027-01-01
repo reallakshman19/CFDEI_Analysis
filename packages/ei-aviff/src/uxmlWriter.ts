@@ -1,4 +1,5 @@
-import type { PipingNetworkSpec } from "@g3d/core-contracts";
+import { ASME_MATERIALS_DB, type PipingNetworkSpec } from "@g3d/core-contracts";
+import { authoredRestraint } from "./uxmlAuthoredRestraints";
 import { computePipeSection } from "./pipeSchedules";
 import { parseXmlElementTree, decodeRawUxml, threeMToUxmlMm, UXML_PROFILE, UXML_SCHEMA } from "./uxmlModel";
 
@@ -37,6 +38,7 @@ export function exportPipingNetworkToUxml(spec: PipingNetworkSpec): string {
     purpose: "Exported EI AVIFF piping topology; round-trippable UXML-TOPOLOGY-FULL",
     createdBy: "CFDEI-Studio",
     notes: spec.description ?? "",
+    ...(spec.lineClass ? { cfdeiLineClass: spec.lineClass } : {}),
     axes: {
       version: "uxml-axes/1",
       stored: { id: "PSI116_XYZ_MM", up: "+Z", unit: "mm" },
@@ -57,6 +59,8 @@ export function exportPipingNetworkToUxml(spec: PipingNetworkSpec): string {
     idNamespace: "AUTHORED",
   };
 
+  const grade = spec.lineClass?.grade;
+  const material = ASME_MATERIALS_DB.find(row => row.id === grade);
   const components: Record<string, unknown>[] = [];
   const anchors: Record<string, unknown>[] = [];
   const ports: Record<string, unknown>[] = [];
@@ -86,7 +90,9 @@ export function exportPipingNetworkToUxml(spec: PipingNetworkSpec): string {
       "CFDEI-AUTHORED": true,
       SIZE: String(nomBore),
       SCHEDULE: seg.schedule,
-      "PRESSURE-1": Number((seg.operatingPressurePa / 1000).toFixed(3)),
+      "PRESSURE-1": seg.operatingPressurePa / 1000,
+      ...(grade ? { "CFDEI-MATERIAL-ID": grade, "MATERIAL-NAME": material?.specName ?? grade } : {}),
+      ...(material ? { "MATERIAL-DENSITY-KG-M3": material.densityKgM3 } : {}),
       "FLUID-PHASE": seg.fluidPhase,
       "FLUID-DENSITY-KG-M3": seg.fluidDensityKgM3,
       "FLUID-VELOCITY-M-S": seg.fluidVelocityMs,
@@ -178,6 +184,7 @@ export function exportPipingNetworkToUxml(spec: PipingNetworkSpec): string {
     if (!isSupport && !hasEiAttachments) continue;
 
     const hostSegId =
+      node.supports?.find(law=>law.hostSegmentId)?.hostSegmentId ??
       node.acousticSource?.hostSegmentId ??
       node.deadLeg?.hostSegmentId ??
       node.sbc?.hostSegmentId ??
@@ -192,13 +199,11 @@ export function exportPipingNetworkToUxml(spec: PipingNetworkSpec): string {
     const stationMm =
       node.id === hostSeg.startNodeId
         ? 0
-        : Math.round(
-            Math.hypot(
+        : Math.hypot(
               node.positionM[0] - startNode.positionM[0],
               node.positionM[1] - startNode.positionM[1],
               node.positionM[2] - startNode.positionM[2]
-            ) * 1000
-          );
+            ) * 1000;
 
     const compId = `SUP_${node.id}`;
     const supId = `${compId}:SUPPORT`;
@@ -214,7 +219,8 @@ export function exportPipingNetworkToUxml(spec: PipingNetworkSpec): string {
     if (node.supports?.length) rawAttrs["SUPPORTS-JSON"] = JSON.stringify(node.supports);
     if (node.componentGraphic) rawAttrs["COMPONENT-GRAPHIC-JSON"] = JSON.stringify(node.componentGraphic);
 
-    const supportKind = node.supports?.[0]?.family || (node.kind === "anchor" ? "ANCHOR" : "GUIDE");
+    const { restraint, review } = authoredRestraint(node, hostSeg.id);
+    const supportKind = restraint.kind;
     components.push({
       id: compId,
       type: "SUPPORT",
@@ -250,15 +256,8 @@ export function exportPipingNetworkToUxml(spec: PipingNetworkSpec): string {
       supportAnchorId: anchorId,
       supportKind,
       hostCandidates: [{ componentId: hostSeg.id, segmentId: `${hostSeg.id}:SEG`, stationMm, distanceMm: 0, confidence: "EXPLICIT_ENGINEERING" }],
-      restraint: {
-        kind: supportKind,
-        frame: supportKind === "GUIDE" ? "PIPE" : "GLOBAL",
-        direction: supportKind === "GUIDE" ? "LATERAL" : null,
-        unilateral: false,
-        gap: null,
-        stiffness: null,
-      },
-      diagnostics: [],
+      restraint,
+      diagnostics: review ? [{ severity: "WARNING", code: "AUTHORED_RESTRAINT_REVIEW", message: "One or more restraint laws need recipient review; original laws retained without an inferred restraint." }] : [],
     });
   }
 

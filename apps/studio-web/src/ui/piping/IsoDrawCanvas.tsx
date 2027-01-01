@@ -392,7 +392,7 @@ export function IsoDrawCanvas({
           defaults={defaults} cascadeDownstream={cascadeDownstream} onSelectTab={setInspectorTab}
           onSelect={(hit) => onSelect(hit)} onToggleCascade={() => setCascadeDownstream((v) => !v)}
           onApplySection={(sec) => selectedSeg && applyResult(applyIsoSectionToSegment(net, selectedSeg.id, sec, cascadeDownstream))}
-          onCascadeLineClass={(patch) => applyResult(cascadeLineClassDefaults(net, patch))}
+          onCascadeLineClass={(patch) => applyResult(cascadeLineClassDefaults(net, patch, selection))}
           onSetRatingAndStyle={(patch) => { if (patch.ratingClass) setRatingClass(patch.ratingClass); if (patch.valveStyle) setValveStyle(patch.valveStyle); }}
           onUpdateValve={(nId, opts) => applyResult(updateIsoValveSpec(net, nId, opts, defaults))}
           onPlaceOnSegment={(kind, st, opts) => selectedSeg && handlePlaceOnSeg(selectedSeg.id, kind, st, opts)}
