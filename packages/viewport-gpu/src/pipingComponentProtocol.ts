@@ -129,12 +129,12 @@ const mkFrus = (role: string, startMm: Vec3Tuple, endMm: Vec3Tuple, r0: number, 
   kind: "frustum", role, startMm: roundVec3(startMm), endMm: roundVec3(endMm), radiusStartMm: roundNum(Math.max(r0, 0.5), 4), radiusEndMm: roundNum(Math.max(r1, 0.5), 4), colorRole, offsetXMm, offsetYMm, spanRole, spanStartMm: s0, spanEndMm: s1,
 });
 
-function addBolts(primitives: GraphicPrimitive[], props: Record<string, unknown>, uAxis: Vec3Tuple, vAxis: Vec3Tuple, center: Vec3Tuple, plateR: number, hubBaseR: number): void {
-  const count = Math.min(Math.max(Math.round(Number(props.flangeBoltCount || 0)), 0), 24);
+function addBolts(primitives: GraphicPrimitive[], props: Record<string, unknown>, uAxis: Vec3Tuple, vAxis: Vec3Tuple, center: Vec3Tuple, plateR: number, hubBaseR: number, defaultCount = 8): void {
+  const count = Math.min(Math.max(Math.round(Number(props.flangeBoltCount ?? defaultCount)), 0), 24);
   if (count < 4) return;
   const bcdR = positiveNumber(props.flangeBoltCircleMm) ? positiveNumber(props.flangeBoltCircleMm)! * 0.5 : (hubBaseR + plateR) * 0.54;
-  if (!(bcdR > hubBaseR && bcdR < plateR)) return;
-  const boltR = clamp(positiveNumber(props.flangeBoltHoleMm, 14), 10, plateR * 0.22) * 0.5;
+  if (!(bcdR > hubBaseR * 0.96 && bcdR < plateR)) return;
+  const boltR = clamp(positiveNumber(props.flangeBoltHoleMm, Math.max(8, (plateR - hubBaseR) * 0.34)), 5, plateR * 0.2) * 0.5;
   for (let i = 0; i < count; i += 1) {
     const theta = (Math.PI * 2 * i) / count;
     const off = add(scale(uAxis, bcdR * Math.cos(theta)), scale(vAxis, bcdR * Math.sin(theta)));
@@ -240,16 +240,22 @@ export function compileComponentGraphicIR(
     const b1 = b0 + bodySpan;
     const bodyR = isBfly ? pipeR * 1.48 : clamp(pipeR * 1.32, pipeR * 1.15, pipeR * 1.68);
 
-    if (endFlangeT > 0) primitives.push(mkCyl("END_FLANGE_1", ep1, ptAt(ep1, dir, in0), endFlangeR, "flange", "inline", 0, in0));
+    if (endFlangeT > 0) {
+      primitives.push(mkCyl("END_FLANGE_1", ep1, ptAt(ep1, dir, in0), endFlangeR, "flange", "inline", 0, in0));
+      if (detailTier === "engineering_3d") addBolts(primitives, props, uAxis, vAxis, ptAt(ep1, dir, in0 * 0.5), endFlangeR, pipeR * 1.05, 8);
+    }
     if (b0 > in0 + 1e-4) primitives.push(mkFrus("NECK_1", ptAt(ep1, dir, in0), ptAt(ep1, dir, b0), pipeR * 1.02, bodyR * 0.88, "valve", "inline", in0, b0));
     if (isBall) {
-      primitives.push(mkCyl("VALVE_SEAT_SPAN", ptAt(ep1, dir, b0), ptAt(ep1, dir, b1), pipeR * 1.05, "valve", "inline", b0, b1));
-      primitives.push({ kind: "sphere", role: "VALVE_BALL_BODY", spanRole: "body", centerMm: roundVec3(ptAt(ep1, dir, (b0 + b1) * 0.5)), radiusMm: roundNum(Math.max(bodyR, bodySpan * 0.5), 4), colorRole: "valve" });
+      primitives.push(mkCyl("VALVE_SEAT_SPAN", ptAt(ep1, dir, b0), ptAt(ep1, dir, b1), pipeR * 1.08, "valve", "inline", b0, b1));
+      primitives.push({ kind: "sphere", role: "VALVE_BALL_BODY", spanRole: "body", centerMm: roundVec3(ptAt(ep1, dir, (b0 + b1) * 0.5)), radiusMm: roundNum(Math.min(bodyR * 0.92, bodySpan * 0.52), 4), colorRole: "valve" });
     } else {
       primitives.push(mkCyl("VALVE_CHEST", ptAt(ep1, dir, b0), ptAt(ep1, dir, b1), bodyR, "valve", "inline", b0, b1));
     }
     if (in1 > b1 + 1e-4) primitives.push(mkFrus("NECK_2", ptAt(ep1, dir, b1), ptAt(ep1, dir, in1), bodyR * 0.88, pipeR * 1.02, "valve", "inline", b1, in1));
-    if (endFlangeT > 0) primitives.push(mkCyl("END_FLANGE_2", ptAt(ep1, dir, in1), ep2, endFlangeR, "flange", "inline", in1, lengthMm));
+    if (endFlangeT > 0) {
+      primitives.push(mkCyl("END_FLANGE_2", ptAt(ep1, dir, in1), ep2, endFlangeR, "flange", "inline", in1, lengthMm));
+      if (detailTier === "engineering_3d") addBolts(primitives, props, uAxis, vAxis, ptAt(ep1, dir, (in1 + lengthMm) * 0.5), endFlangeR, pipeR * 1.05, 8);
+    }
 
     if (detailTier !== "compact_5p") {
       const mid = ptAt(ep1, dir, (b0 + b1) * 0.5);
@@ -268,21 +274,34 @@ export function compileComponentGraphicIR(
       } else {
         const topReach = clamp(overall.value - pipeR * 1.2, pipeR * 2.4, Math.max(overall.value, pipeR * 5.5));
         const bonBase = add(mid, scale(uAxis, bodyR * 0.72));
-        const bonTop = add(bonBase, scale(uAxis, clamp(topReach * 0.36, pipeR * 0.7, pipeR * 2.4)));
+        const bonMid = add(bonBase, scale(uAxis, clamp(topReach * 0.28, pipeR * 0.55, pipeR * 1.8)));
+        const bonFlange = add(bonMid, scale(uAxis, clamp(pipeR * 0.18, 10, 26)));
         const stemTop = add(mid, scale(uAxis, topReach));
         primitives.push(
-          mkCyl("VALVE_BONNET", bonBase, bonTop, pipeR * 0.54, "valve", "operator"),
-          mkCyl("VALVE_STEM", bonTop, stemTop, clamp(pipeR * 0.11, 6, 20), "flange_face", "operator")
+          mkCyl("VALVE_BONNET", bonBase, bonMid, pipeR * 0.58, "valve", "operator"),
+          mkCyl("VALVE_BONNET_FLANGE", bonMid, bonFlange, pipeR * 0.82, "flange", "operator"),
+          mkCyl("VALVE_STEM", bonFlange, stemTop, clamp(pipeR * 0.12, 6, 20), "flange_face", "operator")
         );
         if (cls.valveSubtype === "VALVE_PSV") {
           primitives.push(mkCyl("PSV_SPRING_DOME", stemTop, add(stemTop, scale(uAxis, pipeR * 1.1)), Math.max(pipeR * 0.78, 42), "warning", "operator"));
         } else if (cls.valveSubtype === "VALVE_CONTROL") {
-          primitives.push(mkCyl("CONTROL_ACTUATOR", sub(stemTop, scale(uAxis, pipeR * 0.25)), add(stemTop, scale(uAxis, pipeR * 0.85)), Math.max(pipeR * 0.82, 45), "warning", "operator"));
+          const yokeOff = pipeR * 0.42;
+          primitives.push(
+            mkCyl("YOKE_POST_1", add(bonFlange, scale(dir, yokeOff)), add(stemTop, scale(dir, yokeOff)), Math.max(pipeR * 0.08, 6), "flange", "operator"),
+            mkCyl("YOKE_POST_2", sub(bonFlange, scale(dir, yokeOff)), sub(stemTop, scale(dir, yokeOff)), Math.max(pipeR * 0.08, 6), "flange", "operator"),
+            mkCyl("CONTROL_ACTUATOR", sub(stemTop, scale(uAxis, pipeR * 0.18)), add(stemTop, scale(uAxis, pipeR * 0.85)), Math.max(pipeR * 1.15, 65), "warning", "operator")
+          );
         } else if ((isBall || isBfly) && !positiveNumber(props.valveHandwheelDiaMm)) {
-          primitives.push(mkCyl("VALVE_LEVER", stemTop, add(stemTop, scale(dir, Math.max(pipeR * 2.4, 180))), clamp(pipeR * 0.1, 6, 16), "warning", "operator"));
+          primitives.push(mkCyl("VALVE_LEVER", stemTop, add(stemTop, scale(dir, Math.max(pipeR * 2.4, 180))), clamp(pipeR * 0.12, 7, 18), "warning", "operator"));
         } else {
           const wR = wheel.value * 0.5;
-          primitives.push({ kind: "torus_ring", role: "VALVE_HANDWHEEL_RIM", spanRole: "operator", centerMm: roundVec3(stemTop), normalDir: roundVec3(uAxis), majorRadiusMm: roundNum(wR, 4), tubeRadiusMm: roundNum(clamp(wR * 0.11, 7, 16), 4), segments: 12, colorRole: "valve" });
+          primitives.push({ kind: "torus_ring", role: "VALVE_HANDWHEEL_RIM", spanRole: "operator", centerMm: roundVec3(stemTop), normalDir: roundVec3(uAxis), majorRadiusMm: roundNum(wR, 4), tubeRadiusMm: roundNum(clamp(wR * 0.12, 7, 16), 4), segments: 14, colorRole: "warning" });
+          primitives.push(mkCyl("VALVE_WHEEL_HUB", sub(stemTop, scale(uAxis, pipeR * 0.08)), add(stemTop, scale(uAxis, pipeR * 0.14)), clamp(wR * 0.18, 12, 32), "bolt", "operator"));
+          for (let sp = 0; sp < 5; sp += 1) {
+            const ang = (Math.PI * 2 * sp) / 5;
+            const edgePt = add(stemTop, add(scale(dir, wR * Math.cos(ang)), scale(vAxis, wR * Math.sin(ang))));
+            primitives.push(mkCyl(`VALVE_WHEEL_SPOKE_${sp + 1}`, stemTop, edgePt, clamp(wR * 0.07, 4, 10), "warning", "operator"));
+          }
         }
       }
     }

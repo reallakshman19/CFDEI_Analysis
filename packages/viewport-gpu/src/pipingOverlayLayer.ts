@@ -222,7 +222,7 @@ export class PipingOverlayLayer {
         (node.kind === "valve" || node.kind === "psv" || node.kind === "flange") && !nodesWithComponentSpan.has(node.id);
 
       if(body){
-        this.root.add(installedGraphic(body,this.pickTargets));
+        this.root.add(installedGraphic(body,this.pickTargets,node,band));
       } else if (inlineNodeComp) {
         const spanMm = node.kind === "flange" ? Math.max(odMm * 0.45, 90) : Math.max(odMm * 1.45, 220);
         const cMm: Vec3Tuple = scale(center, 1000);

@@ -36,3 +36,12 @@ export interface UxmlParseResult {
   network: PipingNetworkSpec;
   meta: UxmlDocumentMeta;
 }
+
+/** A PipingTools source model may have no fluid definition. Preserve its geometry
+ * and explicit zero values; do not display an EI screening pass for absent data. */
+export function hasUnresolvedPtsScreening(net: PipingNetworkSpec): boolean {
+  return !!net.uxmlMeta?.diagnostics.some(d=>d.code==="PIPETOOLS_SCREENING_INPUTS_UNRESOLVED") &&
+    net.segments.some(s=>s.fluidPhase==="unknown" || !Number.isFinite(s.fluidDensityKgM3) || s.fluidDensityKgM3<=0 ||
+      !Number.isFinite(s.fluidVelocityMs) || s.fluidVelocityMs<0 || !Number.isFinite(s.speedOfSoundMs) || s.speedOfSoundMs<=0 ||
+      !Number.isFinite(s.operatingPressurePa) || s.operatingPressurePa<0);
+}

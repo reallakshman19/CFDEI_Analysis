@@ -1,5 +1,6 @@
 import type { EmpiricalWorkspaceTabId } from "@g3d/core-contracts";
 import { WORKSPACE_CATALOG } from "./empiricalWorkspaceCatalog";
+import { CadIcon, METHOD_ICON } from "../EngineeringIcons";
 
 export interface EmpiricalBrowserProps {
   activeMethod: EmpiricalWorkspaceTabId;
@@ -28,18 +29,24 @@ export function EmpiricalBrowser({ activeMethod, linkedByTab, staleByTab, onSele
         key={id}
         type="button"
         data-testid={`emp-nav-${id}`}
+        title={`${meta.label} (${meta.standardRef} ${meta.edition})`}
         onClick={() => onSelect(id)}
-        className={`flex w-full items-center justify-between rounded px-2 py-1.5 text-left text-[11px] transition ${
-          active ? "bg-sky-900/70 text-white ring-1 ring-sky-500/60" : "text-slate-300 hover:bg-slate-800/80"
+        className={`flex w-full items-center justify-between gap-1.5 rounded px-2 py-1.5 text-left text-[11px] transition ${
+          active ? "bg-sky-900/75 text-white ring-1 ring-sky-500/70" : "text-slate-300 hover:bg-slate-800/80"
         }`}
       >
-        <div className="min-w-0">
-          <div className="truncate font-medium">{meta.shortLabel}</div>
-          <div className="truncate text-[9px] text-slate-400">{meta.code} · {meta.edition}</div>
+        <div className="flex min-w-0 items-center gap-2">
+          <span className={active ? "text-sky-300" : "text-slate-400"}>
+            <CadIcon id={METHOD_ICON[id]} size={15} />
+          </span>
+          <div className="min-w-0">
+            <div className="truncate font-medium">{meta.shortLabel}</div>
+            <div className="truncate text-[9px] text-slate-400">{meta.standardRef}</div>
+          </div>
         </div>
         <div className="ml-1 flex shrink-0 items-center gap-1">
-          {isLinked && <span className="rounded bg-emerald-950 px-1 text-[9px] text-emerald-300">L</span>}
-          {isStale && <span className="rounded bg-amber-950 px-1 text-[9px] text-amber-300">*</span>}
+          {isLinked && <span title="Linked to 3D Pipe" className="rounded bg-emerald-950 px-1 text-[9px] text-emerald-300">L</span>}
+          {isStale && <span title="Modified since last check" className="rounded bg-amber-950 px-1 text-[9px] text-amber-300">*</span>}
         </div>
       </button>
     );
@@ -48,12 +55,12 @@ export function EmpiricalBrowser({ activeMethod, linkedByTab, staleByTab, onSele
   return (
     <aside className="flex w-52 shrink-0 flex-col border-r border-slate-800 bg-slate-950 p-2 text-xs">
       <div className="mb-1 px-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-        EI &amp; Code Screening (10)
+        Piping &amp; Component Checks
       </div>
       <div className="space-y-0.5 overflow-y-auto">{CORE_IDS.map(renderBtn)}</div>
 
-      <div className="mb-1 mt-3 border-t border-slate-800 pt-2 px-1 text-[10px] font-semibold uppercase tracking-wider text-indigo-300">
-        Mechanism Workspaces (2)
+      <div className="mb-1 mt-3 border-t border-slate-800 px-1 pt-2 text-[10px] font-semibold uppercase tracking-wider text-indigo-300">
+        Detailed Mechanics
       </div>
       <div className="space-y-0.5">{MECH_IDS.map(renderBtn)}</div>
 
@@ -62,11 +69,12 @@ export function EmpiricalBrowser({ activeMethod, linkedByTab, staleByTab, onSele
           type="button"
           data-testid="emp-nav-benchmarks"
           onClick={() => onSelect("benchmarks")}
-          className={`w-full rounded px-2 py-1.5 text-left text-[11px] font-medium ${
+          className={`flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-[11px] font-medium ${
             activeMethod === "benchmarks" ? "bg-emerald-900/70 text-white ring-1 ring-emerald-500/60" : "text-slate-300 hover:bg-slate-800"
           }`}
         >
-          Benchmarks (35 EI Cases)
+          <CadIcon id="bench" size={14} />
+          <span>Benchmarks (35 Verified)</span>
         </button>
       </div>
     </aside>

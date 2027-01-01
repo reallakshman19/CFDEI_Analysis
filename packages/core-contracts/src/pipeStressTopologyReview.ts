@@ -19,14 +19,15 @@ export function projectReviewedVisualMarkers(network:PipingNetworkSpec, selected
   for(const n of network.nodes) for(const r of n.supports??[]){
     const anchorId=r.sourceAttrs?.sourceSupportAnchorId,station=r.sourceAttrs?.stationMm;
     if(typeof anchorId!=="string"||!anchorId||!r.hostSegmentId||typeof station!=="number"||!Number.isFinite(station))continue;
+    const sourceHost=typeof r.sourceAttrs?.sourceHostSegmentId==="string"?r.sourceAttrs.sourceHostSegmentId:r.hostSegmentId;
     const actualHost=(incident.get(n.id)??[]).some(s=>{
       const b=s.sourceBinding;
-      if(!b||b.segmentId!==r.hostSegmentId)return false;
+      if(!b||b.segmentId!==sourceHost||(r.hostSegmentId!==sourceHost&&s.id!==r.hostSegmentId))return false;
       const pos=s.startNodeId===n.id?b.startStationMm:b.endStationMm;
       return typeof pos==="number"&&Math.abs(pos-station)<=1e-6;
     });
     if(!actualHost)continue;
-    const list=byAnchor.get(anchorId)??[];list.push({hostNodeId:n.id,hostSegmentId:r.hostSegmentId,restraintId:r.id});byAnchor.set(anchorId,list);
+    const list=byAnchor.get(anchorId)??[];list.push({hostNodeId:n.id,hostSegmentId:sourceHost,restraintId:r.id});byAnchor.set(anchorId,list);
   }
   const proposals:VisualMarkerProposal[]=[];
   for(const n of network.nodes){

@@ -188,7 +188,7 @@ export function compileSupportGraphicIR(record: SupportProtocolInput = {}, conte
   const signToken = firstText(record.sign, attrs.SUPPORT_SIGN_MAPPED, attrs.SUPPORT_SIGN, attrs.SIGN);
   const worldUp = context.worldUp || WORLD_UP_PRESETS.Y_UP;
   const parsedAxis = parseAxisToken(axisToken || rawKind, signToken, worldUp);
-  const family = classifyFamily(rawKind, parsedAxis);
+  const family = attrs.nativeLawUnresolved===true ? "UNKNOWN_RESTRAINT" : classifyFamily(rawKind, parsedAxis);
   const colorRole = FAMILY_COLOR_ROLE[family] || "warning";
   const gap = normalizeRecordGapMm(record);
   const explicitSignedDir = parsedAxis?.hasExplicitSign ? parsedAxis.dir : null;
@@ -236,7 +236,11 @@ export function compileSupportGraphicIR(record: SupportProtocolInput = {}, conte
   const raw: GraphicPrimitive[] = [];
   const halfSep = visualGapSeparationMm * 0.5;
 
-  if (family === "REST") {
+  if (attrs.nativeLawUnresolved!==true&&(attrs.nativeReactionDirection===true||attrs.nativeIdealAxis===true)&&parsedAxis&&["+","-","±"].includes(signToken)) {
+    // Native PTS signs are reaction vectors, not the side from which the arrow starts.
+    const reactions=signToken==="±"?[parsedAxis.dir,scale(parsedAxis.dir,-1)]:[parsedAxis.dir];
+    reactions.forEach((d,i)=>raw.push(makeArrow(add(pointMm,scale(d,-(contactRadiusMm+radialGapMm))),d,`PTS_NATIVE_REACTION_${i+1}`,colorRole,m)));
+  } else if (family === "REST") {
     raw.push(makeArrow(add(pointMm, scale(frame.worldUp, -(contactRadiusMm + radialGapMm))), frame.worldUp, "REST_PLUS_UP", colorRole, m));
   } else if (family === "HOLDDOWN") {
     raw.push(
@@ -286,7 +290,13 @@ export function compileSupportGraphicIR(record: SupportProtocolInput = {}, conte
     const coilRadiusMm = Math.max(odMm * 0.28, 30) * supportScale;
     const wireRadiusMm = Math.max(odMm * 0.065, 6.5) * supportScale;
     const coilLen = Math.max(symbolLengthMm * 0.72, odMm * 0.85 * supportScale);
-    if (frame.isVertical) {
+    if (attrs.nativeSpringRateNPerMm!==undefined&&parsedAxis) {
+      const dir=parsedAxis.dir,side=scale(dir,-1),contact=add(pointMm,scale(side,contactRadiusMm)),center=add(contact,scale(side,symbolLengthMm*.55));
+      raw.push({kind:"coil",role:"PTS_NATIVE_SPRING",centerMm:roundVec3(center),axisDir:roundVec3(dir),
+        crossDir:roundVec3(derivePipeFrame(dir,frame.worldUp).lateralH),bracketStartMm:roundVec3(contact),
+        bracketEndMm:roundVec3(sub(center,scale(side,coilLen*.5))),coilCount:5,coilRadiusMm:roundNum(coilRadiusMm,4),lengthMm:roundNum(coilLen,4),
+        wireRadiusMm:roundNum(wireRadiusMm,4),colorRole,warningState:resolutionState!=="RESOLVED"});
+    } else if (frame.isVertical) {
       const lat = frame.lateralH;
       const center = add(pointMm, scale(lat, contactRadiusMm + radialGapMm + Math.max(odMm * 0.55 * supportScale, 48)));
       raw.push({

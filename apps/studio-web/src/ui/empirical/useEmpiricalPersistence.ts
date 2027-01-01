@@ -163,7 +163,7 @@ export function useEmpiricalPersistence(
     const r=(redo?stepRedo:stepUndo)(historyByTab[k],drafts[k]);
     if(r){setHistory({...historyByTab,[k]:r.stack});setDrafts({...drafts,[k]:r.value});}
   }
-  function change(k:MethodKey,patch:EmpiricalFieldMap,undo=true,detail="Direct input"){
+  function change(k:MethodKey,patch:EmpiricalFieldMap,undo=true,detail="Direct input",forceSrc?:"database"){
     const prior=drafts[k];setInputError("");
     const provenance={...prior.provenance},overrides={...prior.overrides};
     let inputs=prior.inputs;
@@ -176,7 +176,7 @@ export function useEmpiricalPersistence(
     if(computeInputDigest(k,inputs)===computeInputDigest(k,prior.inputs))return;
     for(const key of Object.keys(inputs))if(inputs[key]!==prior.inputs[key]){
       if(k==="fit"&&patch.units&&key!=="units")continue;
-      provenance[key]={source:inputs[key]===""?"missing":prior.model?"override":"user",detail};
+      provenance[key]={source:inputs[key]===""?"missing":forceSrc&&!prior.model?forceSrc:prior.model?"override":"user",detail};
       if(prior.model)overrides[key]=true;
     }
     if(undo)saveUndo(k,prior);
@@ -308,6 +308,7 @@ export function useEmpiricalPersistence(
   return {activeTab,setActiveTab,inputsByTab,provenanceByTab,overridesByTab,linkedByTab,snapshotsByTab,
     historyByTab,undoOpenByTab,templates,activeTemplateByTab,batchReport,storageError:inputError||storageError,exportState,draftTemplate,
     updateField:(k:MethodKey,key:string,value:number|string|boolean)=>change(k,{[key]:value}),
+    applySpecPatch:(k:MethodKey,patch:EmpiricalFieldMap,detail:string)=>change(k,patch,true,detail,"database"),
     applyDragPatch:(k:MethodKey,patch:EmpiricalFieldMap)=>change(k,patch,false,"2D drag"),
     beginGesture:(k:MethodKey)=>setDrag(drafts[k]),commitDragGesture,
     undoTab:(k:MethodKey)=>restore(k),redoTab:(k:MethodKey)=>restore(k,true),runTabCalculation,

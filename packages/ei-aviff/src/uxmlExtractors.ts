@@ -15,6 +15,7 @@ import type {
   UxmlParseResult,
   Vec3,
 } from "@g3d/core-contracts";
+import { isPtsSourceAdapter, ptsProcessProjection } from "./uxmlPtsProcess";
 import { ASME_PIPE_SCHEDULES, lookupPipeSchedule } from "./pipeSchedules";
 import {
   checkedJsonParse,
@@ -81,6 +82,11 @@ export function resolveOperatingProps(comp: RawRecord, pressScaleToPa: number, d
   const attrs = rec(comp.rawAttributes);
   const dims = rec(rec(comp.derived).dimensions);
   const pRaw = numOrNull(attrs["PRESSURE-1"]);
+  if(isPtsSourceAdapter(comp))return ptsProcessProjection({
+    phase:attrs["FLUID-PHASE"],density:attrs["FLUID-DENSITY-KG-M3"]??dims.fluidDensityKgM3,
+    velocity:attrs["FLUID-VELOCITY-M-S"],sound:attrs["SPEED-OF-SOUND-M-S"],
+    pressurePa:pRaw===null?undefined:pRaw*pressScaleToPa,viscosity:attrs["FLUID-VISCOSITY-PA-S"],supportClass:attrs["SUPPORT-CLASS"]
+  },diags,compId);
   const operatingPressurePa = pRaw !== null && pRaw >= 0 ? pRaw * pressScaleToPa : 1e6;
   const rhoRaw = numOrNull(attrs["FLUID-DENSITY-KG-M3"]) ?? numOrNull(dims.fluidDensityKgM3);
   const muRaw = numOrNull(attrs["FLUID-VISCOSITY-PA-S"]);
@@ -190,6 +196,7 @@ export function extractUxmlComponentGraphic(
     cpPointM: cpRaw ? uxmlPointToThreeM(cpRaw, unitScaleToM, storedUp) : undefined,
     valveOverallHeightMm: numOrNull(geom.valveOverallHeightMm) ?? numOrNull(attrs.valveOverallHeightMm) ?? undefined,
     valveHandwheelDiaMm: numOrNull(geom.valveHandwheelDiaMm) ?? numOrNull(attrs.valveHandwheelDiaMm) ?? undefined,
+    smallWallMm: numOrNull(geom.reducerSmallWallThicknessMm) ?? numOrNull(attrs.reducerSmallWallThicknessMm) ?? undefined,
     smallOdMm: numOrNull(geom.reducerSmallOdMm) ?? numOrNull(attrs.reducerSmallOdMm) ?? numOrNull(attrs.smallOdMm) ?? numOrNull(geom.oletOdMm) ?? undefined,
     isEccentric: kindUpper.includes("ECCENTRIC") || strVal(norm.subtype).toUpperCase().includes("ECC"),
   };

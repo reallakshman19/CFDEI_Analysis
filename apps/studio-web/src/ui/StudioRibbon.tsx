@@ -169,6 +169,7 @@ export function StudioRibbon(props: StudioRibbonProps) {
           <button type="button" onClick={props.onOpenAcousticNet} className={`${BTN} bg-purple-700 text-white hover:bg-purple-600`}>Acoustic Net (V1.1)</button>
           <button type="button" onClick={props.onOpenSurgeNet} className={`${BTN} bg-sky-700 text-white hover:bg-sky-600`}>Surge Net (V1.2)</button>
           <button type="button" onClick={props.onOpenFluidDynamics} className={`${BTN} bg-indigo-700 text-white hover:bg-indigo-600`}>Surge / TMM</button>
+          <button type="button" onClick={props.onOpenPipeStress} className={`${BTN} bg-orange-700 text-white hover:bg-orange-600`}>B31.3 Stress (V1.3)</button>
           <button type="button" onClick={props.onOpenFoamDaemon} className={`${BTN} bg-cyan-600 text-white hover:bg-cyan-500`}>OpenFOAM (V3)</button>
           <button type="button" onClick={props.onOpenStandardsDossier} className={`${BTN} bg-emerald-600 text-white hover:bg-emerald-500`}>ASME / Dossier (P4)</button>
           <button type="button" onClick={props.onOpenCfdLbm} className={`${BTN} bg-slate-800 text-cyan-300 hover:bg-slate-700`}>LBM CFD</button>

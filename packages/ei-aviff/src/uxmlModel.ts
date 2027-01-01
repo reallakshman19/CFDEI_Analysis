@@ -308,18 +308,12 @@ export function decodeRawUxml(root: XmlNode): ParsedUxmlDocument {
 
 /** Converts stored UXML point (Z-up right-handed mm by default) into Three.js Y-up meters. */
 export function uxmlPointToThreeM(p: PointMm, scaleToM: number, storedUp: string): Vec3 {
-  if (storedUp.toUpperCase() === "+Y") {
-    return [
-      Number((p.x * scaleToM).toFixed(4)),
-      Number((p.y * scaleToM).toFixed(4)),
-      Number((p.z * scaleToM).toFixed(4)),
-    ];
-  }
-  return [
-    Number((p.x * scaleToM).toFixed(4)),
-    Number((p.z * scaleToM).toFixed(4)),
-    Number((-p.y * scaleToM).toFixed(4)),
-  ];
+  // Keep source precision; quantization here moves working nodes away from their
+  // retained source anchors. Normalize signed zero without rounding coordinates.
+  const scale = (value: number) => value === 0 ? 0 : value * scaleToM;
+  return storedUp.toUpperCase() === "+Y"
+    ? [scale(p.x), scale(p.y), scale(p.z)]
+    : [scale(p.x), scale(p.z), scale(-p.y)];
 }
 
 /** Converts Three.js Y-up meters into stored PSI116 Z-up right-handed millimeters. */

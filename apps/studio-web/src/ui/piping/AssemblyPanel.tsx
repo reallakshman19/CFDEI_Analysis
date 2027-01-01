@@ -8,6 +8,7 @@ import type {StudyProps} from "./studyProps";
 import type {Level} from "./meshStudies";
 import {LevelResult} from "./LevelResult";
 import {triggerTextDownload} from "../eiReportExporter";
+import {ValidateFixPanel} from "./ValidateFixPanel";
 
 import {ServiceStudy} from "./ServiceStudy";
 export function AssemblyPanel(props:StudyProps){
@@ -86,7 +87,11 @@ export function AssemblyPanel(props:StudyProps){
      {!service&&<>{data?<><p>{data.bodies.length} bodies · {data.deck.supports.length} restraints · {data.deck.nodesM.length} ports</p>
        <details><summary>Inspect projection</summary>{data.members.map(m=><p key={m.id}>{m.id} · {m.lengthM.toFixed(4)} m · {m.massKgM.toFixed(3)} kg/m</p>)}
          {data.deck.supports.map((s,i)=><p key={i}>S{i+1} · {s.kind} · port {s.nodeIndex+1}</p>)}</details>
-       <button onClick={()=>download()}>Export assembly deck</button></>:<p>{error}</p>}
+       <button onClick={()=>download()}>Export assembly deck</button></>:
+       <div className="space-y-2">
+         <p className="mf-alert">{error?.replace(/^Error:\s*/,"")}</p>
+         {error&&<ValidateFixPanel compact net={net} commit={commit} focus={(_kind,id)=>pick(id)}/>}
+       </div>}
      <label><input type="checkbox" checked={review} onChange={e=>accept(e.target.checked)}/>I reviewed {values.thrust==="off"?"zero pressure":"axial thrust and closure ownership"}, no thermal strain in rigid bodies, uniform material, bend factors and support laws.</label>
      <button className="mf-primary" onClick={solve}>Solve assembly</button></>}
    </fieldset>}

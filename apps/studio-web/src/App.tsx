@@ -2,7 +2,7 @@ import {emptyNetwork} from "./ui/piping/modelCommands";
 import {blankStudy,parseAndMigrateProjectJson,prepareProjectSave} from "./ui/projectFileActions";
 import {
   APP_NAME,
-  buildInternalCfdSpecFromPiping,
+  buildInternalCfdSpecFromPiping, hasUnresolvedPtsScreening,
   type AcousticNetworkPort, type CfdExporterPort, type ContactMpcPort, type DisplayUnit, type DynamicsCheckPort,
   type EitProjectData, type EmpiricalCalculatorPort, type FeaResultPayload, type FeaStudySpec, type FluidDynamicsPort,
   type LbmSolverPort, type ModalResultPayload, type OpenFoamCaseSpec, type OpenFoamDaemonPort, type PipeStressPort,
@@ -125,8 +125,8 @@ export function App({
   const setPipingNet = (next: PipingNetworkSpec, label = "Update EI Piping") => commitEngineeringPatch(doc, { pipingNetwork: next }, label);
   const [pipingSel, setPipingSel] = useState<PipingPickHit | null>(null);
   useEffect(() => { viewportRef.current?.setPipeStressOverlay(null, null); }, [pipingNet, doc.engineering?.pipeStressSpec, doc.engineering?.asmeMaterialId, doc.engineering?.designTempC]);
-  const pipingReport = useMemo(() => (pipingEngine ? pipingEngine.evaluateNetwork(pipingNet) : null), [pipingEngine, pipingNet]);
-  const aivPaths = useMemo(() => (pipingEngine?.traceAivPaths ? pipingEngine.traceAivPaths(pipingNet) : []), [pipingEngine, pipingNet]);
+  const pipingReport = useMemo(() => (pipingEngine && !hasUnresolvedPtsScreening(pipingNet) ? pipingEngine.evaluateNetwork(pipingNet) : null), [pipingEngine, pipingNet]);
+  const aivPaths = useMemo(() => (pipingEngine?.traceAivPaths && !hasUnresolvedPtsScreening(pipingNet) ? pipingEngine.traceAivPaths(pipingNet) : []), [pipingEngine, pipingNet]);
   const schedules = useMemo(() => (pipingEngine?.listPipeSchedules ? pipingEngine.listPipeSchedules() : []), [pipingEngine]);
   const setModal = (key: keyof StudioModalFlags, open: boolean, focus?: string) => { if(open)setEiFocus(focus??null); if (open && key !== "licences" && key !== "sketch") void onEnsureEngineeringPorts?.(); setModals((m) => ({ ...m, [key]: open })); };
   const crossOriginIsolated = typeof globalThis.crossOriginIsolated === "boolean" && globalThis.crossOriginIsolated;

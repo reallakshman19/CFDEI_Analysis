@@ -1,3 +1,4 @@
+import {restoreMatedFaces} from "./matedFittingGeometry";
 import {RouteLibrary} from "./RouteLibrary";
 import {RouteSheet} from "./RouteSheet";
 import {Dimensions,Supports} from "./InstallationTools";
@@ -19,6 +20,8 @@ import {triggerTextDownload} from "../eiReportExporter";
 import "./workbench.css";
 
 import {StudyPanel} from "./StudyPanel";
+import {IsoDrawCanvas} from "./IsoDrawCanvas";
+import {ValidateFixPanel} from "./ValidateFixPanel";
 import type {Engines} from "./meshStudies";
 type Props={
  engines:Engines;
@@ -28,7 +31,7 @@ type Props={
  draw:MutableRefObject<((c:PipingDrawCommit)=>void)|null>;
  transfer:(input:PipeStressReviewInput,grade?:string,temp?:number)=>void;
 };
-const tabs=["Project","3D Model","Validate","Analysis","Results"] as const;
+const tabs=["Project","3D Model","ISO Draw","Validate","Analysis","Results"] as const;
 const xyz=["X","Y","Z"];
 const types=["free","anchor","guide","tee","elbow","reducer","valve","flange","dead_leg"] as const;
 const processFields=[
@@ -89,7 +92,7 @@ export default function ModelWorkbench(p:Props) {
    if(nps&&!choice)throw Error("Unresolved section. Choose an available row or explicitly use the host.");
    const part=choice??host??projectPart;
    if(!part)throw Error("Select a pipe section before drawing.");
-   const next=route(net,from,d,{...settings(host??fluid),npsLabel:part.npsLabel,schedule:part.schedule,
+   const next=route(net,from,d,{...settings(host??fluid),fluidViscosityPaS:host?.fluidViscosityPaS,npsLabel:part.npsLabel,schedule:part.schedule,
      outerDiameterMm:part.outerDiameterMm,wallThicknessMm:part.wallThicknessMm,sectionSource:part.sectionSource},to);
    if(choice&&!net.lineClass?.nps)next.net.lineClass={...net.lineClass,nps,schedule:sch};
    setSize("");setSch("");apply(next.net,next.id,to?"Connect ports":"Route pipe");
@@ -122,7 +125,7 @@ export default function ModelWorkbench(p:Props) {
  return <>
   <header className="mf mf-top">
     <strong>CFDEI <span>/ PIPING</span></strong>
-    <nav>{tabs.map(t=><button key={t} aria-pressed={tab===t} onClick={()=>{show(t);setTree(false);warn("");}}>{t}</button>)}</nav>
+    <nav>{tabs.map(t=><button key={t} aria-pressed={tab===t} onClick={()=>{show(t);setTree(false);warn("");if(t==="3D Model")setTimeout(()=>p.fit(),40);}}>{t}</button>)}</nav>
     <div className="mf-actions">
       <button onClick={()=>historyManager.undo()} title={historyManager.undoLabel()}>Undo</button>
       <button onClick={()=>historyManager.redo()} title={historyManager.redoLabel()}>Redo</button>
@@ -131,11 +134,17 @@ export default function ModelWorkbench(p:Props) {
       <button onClick={p.exit}>All tools</button>
     </div>
   </header>
-  {tab!=="Results"&&!p.focused&&p.report&&net.segments.length>0&&<div className="mf-legend">
+  {tab==="ISO Draw"&&<div className="iso-workbench-stage" data-focused={p.focused?"true":"false"}>
+    <IsoDrawCanvas net={net} selection={sel} activeSection={choice??origin??projectPart}
+      canUndo={historyManager.canUndo()} canRedo={historyManager.canRedo()} onSelect={pick}
+      onCommit={(nextNet,label,nextSel)=>{commit(nextNet,label);if(nextSel!==undefined)pick(nextSel);}}
+      onUndo={()=>historyManager.undo()} onRedo={()=>historyManager.redo()} onSwitchTo3dSolid={()=>{show("3D Model");setTimeout(()=>p.fit(),40);}}/>
+  </div>}
+  {tab!=="Results"&&tab!=="ISO Draw"&&!p.focused&&p.report&&net.segments.length>0&&<div className="mf-legend">
     <span>EI screening</span> · {p.report.governingMechanism} {p.report.maxLof.toFixed(2)} · {p.report.governingBand}
     <br/><small>Green low · Amber medium · Red high</small>
   </div>}
-  {!p.focused&&<aside className={"mf mf-panel"+(tab==="Analysis"||tab==="Results"?" mf-wide":"")} aria-label="Piping properties">
+  {!p.focused&&tab!=="ISO Draw"&&<aside className={"mf mf-panel"+(tab==="Analysis"||tab==="Results"?" mf-wide":"")} aria-label="Piping properties">
     <div className="mf-line"><span>REV {p.doc.engineering?.pipingRevision??0} · {lineLength.toFixed(3)} m</span>
       <button onClick={()=>{setTree(!tree);show("3D Model");}}>{tree?"Properties":"Tree"} ({net.nodes.length})</button></div>
     {net.segments.length>=500&&<button title="Line view, grid pauses during orbit" aria-pressed={lines} onClick={()=>simplify(!lines)}>Centerlines</button>}
@@ -183,6 +192,7 @@ export default function ModelWorkbench(p:Props) {
       {!bound&&!span&&<RouteSheet net={net} rows={rows} process={fluid} apply={apply}/>}
       {!bound&&net.segments.length>0&&<Dimensions net={net} commit={commit}/>}
       {bound?<><p>Source geometry · {net.segments.length} displayed spans, {anchorCount} restraint laws. Edit source gaps in Validate.</p>
+        {net.uxmlMeta?.diagnostics.some(d=>d.code==="PIPETOOLS_SCREENING_INPUTS_UNRESOLVED")&&<p className="mf-alert">Source process data unresolved or dry; EI screening not evaluated. Original source and explicit process values retained.</p>}
         {span&&<p>{span.npsLabel} · OD {span.outerDiameterMm} × {span.wallThicknessMm} mm</p>}
         <button onClick={()=>show("Validate")}>Review source</button></>:<>
       {start&&!span&&<>
@@ -193,8 +203,8 @@ export default function ModelWorkbench(p:Props) {
             const pos=[...start.positionM] as Vec3;pos[i]=v;
             commit({...net,nodes:net.nodes.map(n=>n.id===start.id?{...n,positionM:pos}:n)},"Move "+start.label);
           }}/></label>)}</div>
-        <PartEditor key={start.id+start.kind+JSON.stringify(start.installed)} node={start} layout={layout}
-          update={(next,label)=>commit({...net,nodes:net.nodes.map(n=>n.id===next.id?next:n)},label)}/></>}
+        <PartEditor key={start.id+start.kind+JSON.stringify(start.installed)} node={start} layout={layout} net={net}
+          update={(next,label)=>{const changed={...net,nodes:net.nodes.map(n=>n.id===next.id?next:n)};commit(next.installed?.sizeMm!==start.installed?.sizeMm?restoreMatedFaces(changed,next.id):changed,label);}}/></>}
       <label>{span?"Override section":"Next section"} · ASME B36
         <select aria-label="Pipe section" value={nps?nps+"/"+sch:""} onChange={e=>selectSection(e.target.value)}>
           <option value="">{origin?"Use host "+origin.npsLabel+" Sch "+origin.schedule:projectPart?"Class "+projectPart.npsLabel+" Sch "+projectPart.schedule:"Choose NPS and schedule"}</option>
@@ -204,6 +214,7 @@ export default function ModelWorkbench(p:Props) {
       {origin&&<p>Host · {origin.npsLabel} / {origin.outerDiameterMm} × {origin.wallThicknessMm} mm</p>}
       {choice&&<p className="mf-note">Selected · {choice.outerDiameterMm} × {choice.wallThicknessMm} mm</p>}
       {nps&&!choice&&<p className="mf-alert">Missing catalog row. Enter manual dimensions with a source.</p>}
+      {span?.componentGraphic?.subtype==="FLANGE_MATE"&&<p>Face connection · center-to-center span; not a clear pipe run. Review installed mating faces.</p>}
       {span?<><button disabled={!choice} onClick={()=>choice&&commit(resection(net,span.id,choice),"Override section")}>Apply to span</button>
         <p>{span.sectionSource??"No catalog receipt"}</p>
         {span.sectionHistory?.length ? <details><summary>Section history</summary>
@@ -237,10 +248,8 @@ export default function ModelWorkbench(p:Props) {
       </>}
     </div>}
     {tab==="Validate"&&<>
-      <h3>Model review</h3>
-      {!bound&&<><p>{layout.bodies.size} installed parts · {layout.issues.length} geometry warnings</p>
-        {layout.issues.map((i,k)=><button key={k} className="mf-issue"
-          onClick={()=>focus(selectedIds.has(i.id)?"node":"segment",i.id)}>{i.message}</button>)}</>}
+      <h3>Continuity &amp; Topology Review</h3>
+      {!bound&&<ValidateFixPanel net={net} commit={commit} focus={focus}/>}
       <p>{net.segments.length} spans · {anchorCount} restraint laws</p>
       {net.nodes.flatMap(n=>(n.supports??[]).filter(s=>s.family==="GUIDE"&&s.gapMm!==undefined&&net.structuralSource).map(s=>
         <label key={s.id}>{s.id} · guide gap (mm)
