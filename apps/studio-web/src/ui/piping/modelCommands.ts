@@ -1,6 +1,6 @@
 import type {PipingNetworkSpec as Net,PipingSegmentSpec as Span,PipeScheduleInfo,PipingNodeKind,Vec3} from "@g3d/core-contracts";
 import {canvasSourceProtected} from "./pipingCanvasActions";
-import {remapSplitNetworkHosts} from "./isoDrawTypes";
+import {remapSplitNetworkHosts} from "./segmentHostRemap";
 import {extrudePipeRun,connectExistingNodes} from "./aivFivNetworkOps";
 
 export const newId = (type:string) => type+"_"+crypto.randomUUID();
