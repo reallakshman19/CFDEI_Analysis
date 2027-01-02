@@ -274,7 +274,7 @@ export default function ModelWorkbench(p:Props) {
         else warn(i.id+" · "+i.message);
       }}>{i.code} · {i.message}</button>)}
     </>}
-    {tab==="Benchmarks"&&<BenchmarkStudyPanel empirical={p.engines.empirical} shell={p.shell} fluid={p.fluid} exporter={p.exporter} show3D={displayBenchmark}/>}
+    {tab==="Benchmarks"&&<BenchmarkStudyPanel empirical={p.engines.empirical} shell={p.shell} fluid={p.fluid} exporter={p.exporter} beam={p.engines.beam} show3D={displayBenchmark}/>}
     {(tab==="Analysis"||tab==="Results")&&<StudyPanel commit={commit} key={p.doc.engineering?.pipingRevision}
       state={p.doc.engineering??{pipingNetwork:net}} layout={layout} engines={p.engines} viewport={p.viewport} results={tab==="Results"}
       selected={sel?.id} pick={id=>pick({kind:"node",id})} show={show} saved={<>

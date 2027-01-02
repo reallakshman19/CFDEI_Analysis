@@ -1,3 +1,4 @@
+import {FIT_PSD_ID,FIP_CAP_ID,FIT_ROUND_ID} from "./fitFipBenchmarks";
 import {CA_G05_ID} from "./caG05Benchmark";
 import type { DirectCylinderHarmonicResult, DirectCylinderHarmonicSpec, EmpiricalBenchmarkCase, EmpiricalCalculatorPort, ShellPsdPort } from "@g3d/core-contracts";
 import type { ShellSubmodelRenderData } from "@g3d/viewport-gpu";
@@ -16,25 +17,31 @@ export const cylinderReference = Object.freeze({
 });
 export interface BenchmarkEntry {
   id:string; label:string; mechanism:string; kind:"empirical"|"physical";
-  source:string; limit:string; geometry:"source-only"|"pending"|"exact";
+  source:string; limit:string; geometry:"source-only"|"pending"|"exact"|"partial";
   empirical?:EmpiricalBenchmarkCase;
 }
 export function benchmarkRegistry(engine?:EmpiricalCalculatorPort):BenchmarkEntry[]{
   const cases=(engine?.listBenchmarks()??[]).map(c=>({
-    id:c.id,label:c.label,mechanism:c.methodId==="aiv_t27"?"AIV":c.method,
+    id:c.id,label:c.label,mechanism:c.methodId==="aiv_t27"?"AIV":c.methodId==="fip_t26"?"FIP":c.method,
     kind:"empirical" as const,source:[c.source,c.locator].filter(Boolean).join(" · "),
-    geometry:(c.methodId==="aiv_t27"?"source-only":"pending") as BenchmarkEntry["geometry"],empirical:c,
-    limit:c.methodId==="aiv_t27"?"Source-power reference only; dimensions, CFD inlet/outlet geometry, pressure PSD and structural boundaries are absent. No presumed geometry or detailed result.":"Scalar reference; detailed physical adapter not yet qualified for this case.",
+    geometry:(c.methodId==="aiv_t27"?"source-only":c.methodId==="fit"||c.methodId==="fip_t26"?"partial":"pending") as BenchmarkEntry["geometry"],empirical:c,
+    limit:c.methodId==="aiv_t27"?"Source-power reference only; dimensions, CFD inlet/outlet geometry, pressure PSD and structural boundaries are absent. No presumed geometry or detailed result.":c.methodId==="fit"?"Source OD/wall/span only. Preview canonical straight span; physical routing, boundary/support laws and pressure-force histories absent.":c.methodId==="fip_t26"?"Branch bore and length only; main run dimensions, wall and actual connection/supports absent. No physical source excitation.":"Scalar reference; detailed physical adapter not yet qualified for this case.",
   }));
   return [...cases,{
     id:AIV_CYLINDER_ID,label:"Uniform smooth cylinder · complex harmonic pressure",mechanism:"AIV",kind:"physical",
     source:"CA-EI04 synthetic numerical control · reviewed harmonic pressure, no fluid solve",
     geometry:"exact",limit:"Exact structural control, 505 × 5 mm, L = 0.5 m. Prescribed spatially uniform harmonic pressure; CFD not applicable to this control. Not a valve source, junction or fatigue qualification.",
-  },{id:CA_G05_ID,label:"Bubbly venturi · archived coherent pressure → transient shell",mechanism:"Cavitation / Flashing",kind:"physical",source:"CA-G05 exact numerical source, native reference and reviewed shell",geometry:"exact",limit:"Archived CFD replay only; fresh FEA on same verified source. No measured force or fatigue qualification."}];
+  },{id:CA_G05_ID,label:"Bubbly venturi · archived coherent pressure → transient shell",mechanism:"Cavitation / Flashing",kind:"physical",source:"CA-G05 exact numerical source, native reference and reviewed shell",geometry:"exact",limit:"Archived CFD replay only; fresh FEA on same verified source. No measured force or fatigue qualification."},
+  {id:FIT_PSD_ID,label:"Coherent point-force PSD → nominal root stress",mechanism:"FIT",kind:"physical",source:"CA-EI02 exact synthetic 64-sample structural control",geometry:"exact",limit:"Prescribed force, not measured or CFD-derived turbulence."},
+  {id:FIT_ROUND_ID,label:"Developed laminar round-pipe CFD",mechanism:"FIT",kind:"physical",source:"CA-EI02 archived actual OpenFOAM v2512 three meshes",geometry:"exact",limit:"Laminar numerical control only; no turbulent excitation or FEA."},
+  {id:FIP_CAP_ID,label:"Coherent acoustic cap → axial harmonic FEA",mechanism:"FIP",kind:"physical",source:"CA-EI03 exact synthetic closed-cap acoustic/beam control",geometry:"exact",limit:"Prescribed acoustic source and bounded structure; not physical turbulent dead-leg excitation."}];
 }
 export type BenchmarkCapability="READY"|"SOURCE_REQUIRED"|"NOT_APPLICABLE"|"ADAPTER_PENDING"|"ANALYTICAL_REFERENCE"|"VERIFIED_REPLAY"|"RUNNER_UNSUPPORTED";
 export function benchmarkCapabilities(e:BenchmarkEntry):Record<"check"|"geometry"|"cfd"|"fea"|"coupled",BenchmarkCapability>{
   if(e.id===CA_G05_ID)return {check:"VERIFIED_REPLAY",geometry:"READY",cfd:"RUNNER_UNSUPPORTED",fea:"READY",coupled:"VERIFIED_REPLAY"};
+  if(e.id===FIT_ROUND_ID)return {check:"VERIFIED_REPLAY",geometry:"READY",cfd:"VERIFIED_REPLAY",fea:"NOT_APPLICABLE",coupled:"NOT_APPLICABLE"};
+  if(e.id===FIT_PSD_ID||e.id===FIP_CAP_ID)return {check:"ANALYTICAL_REFERENCE",geometry:"READY",cfd:"SOURCE_REQUIRED",fea:"READY",coupled:e.id===FIP_CAP_ID?"READY":"SOURCE_REQUIRED"};
+  if(e.geometry==="partial")return {check:"READY",geometry:"READY",cfd:"SOURCE_REQUIRED",fea:"SOURCE_REQUIRED",coupled:"SOURCE_REQUIRED"};
   const exact=e.geometry==="exact"&&e.id===AIV_CYLINDER_ID;
   return {
     check:e.kind==="empirical"?"READY":"ANALYTICAL_REFERENCE",

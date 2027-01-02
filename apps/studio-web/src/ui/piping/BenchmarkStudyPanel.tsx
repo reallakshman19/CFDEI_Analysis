@@ -1,17 +1,19 @@
+import {FitFipBenchmarkPanel} from "./FitFipBenchmarkPanel";
+import {FIT_FIP_PHYSICAL,empiricalTube,tubeOverlay} from "./fitFipBenchmarks";
 import {CaG05BenchmarkPanel} from "./CaG05BenchmarkPanel";
 import {CA_G05_ID} from "./caG05Benchmark";
 import {useEffect,useMemo,useRef,useState} from "react";
-import type {EmpiricalCalculatorPort,ShellPsdPort,DirectCylinderHarmonicResult,FluidDynamicsPort,CfdExporterPort} from "@g3d/core-contracts";
+import type {EmpiricalCalculatorPort,ShellPsdPort,DirectCylinderHarmonicResult,FluidDynamicsPort,CfdExporterPort,PipeStressPort} from "@g3d/core-contracts";
 import type {ShellSubmodelRenderData} from "@g3d/viewport-gpu";
 import {AIV_CYLINDER_ID,AIV_CYLINDER_MESHES,benchmarkRegistry,benchmarkCapabilities,checkEmpiricalBenchmark,cylinderReference,cylinderSpec,cylinderPreview,cylinderResultOverlay,runCylinderBenchmark,type compareCylinderResult} from "./benchmarkStudies";
 import {triggerTextDownload} from "../eiReportExporter";
 
 type EmpReceipt=ReturnType<typeof checkEmpiricalBenchmark>;
 type FeRow=ReturnType<typeof compareCylinderResult>;
-type Props={empirical?:EmpiricalCalculatorPort;shell?:ShellPsdPort;fluid?:FluidDynamicsPort;exporter?:CfdExporterPort;show3D:(data:ShellSubmodelRenderData|null)=>void};
+type Props={empirical?:EmpiricalCalculatorPort;shell?:ShellPsdPort;fluid?:FluidDynamicsPort;exporter?:CfdExporterPort;beam?:PipeStressPort;show3D:(data:ShellSubmodelRenderData|null)=>void};
 const text=(v:number|string|null|undefined)=>typeof v==="number"?v.toPrecision(8):v??"—";
 const label=(s:string)=>s.replaceAll("_"," ");
-export function BenchmarkStudyPanel({empirical,shell,fluid,exporter,show3D}:Props){
+export function BenchmarkStudyPanel({empirical,shell,fluid,exporter,beam,show3D}:Props){
   const registry=useMemo(()=>benchmarkRegistry(empirical),[empirical]);
   const [mechanism,setMechanism]=useState("AIV"),[id,setId]=useState(AIV_CYLINDER_ID),[view,setView]=useState<"model"|"result"|null>(null);
   const [emp,setEmp]=useState<EmpReceipt>(),[rows,setRows]=useState<FeRow[]>([]),[last,setLast]=useState<DirectCylinderHarmonicResult>();
@@ -23,7 +25,7 @@ export function BenchmarkStudyPanel({empirical,shell,fluid,exporter,show3D}:Prop
   function reset(){ticket.current++;setBusy(false);setView(null);setEmp(undefined);setRows([]);setLast(undefined);setError("");display.current(null);}
   function select(next:string){reset();setId(next);}
   function changeMechanism(next:string){reset();setMechanism(next);setId(registry.find(r=>next==="ALL"||r.mechanism===next)?.id??"");}
-  const showShape=()=>{display.current(cylinderPreview());setView("model");};
+  const showShape=()=>{setError("");try{if(selected?.geometry==="partial"&&selected.empirical&&empirical){display.current(tubeOverlay(empiricalTube(selected.empirical,empirical)));}else if(selected?.id===AIV_CYLINDER_ID)display.current(cylinderPreview());else throw Error("Source geometry unavailable.");setView("model");}catch(e){setError(String(e));}};
   function runCheck(){
     if(!selected?.empirical||!empirical)return;
     setError("");try{setEmp(checkEmpiricalBenchmark(empirical,selected.empirical));}catch(e){setError(String(e));}
@@ -45,7 +47,7 @@ export function BenchmarkStudyPanel({empirical,shell,fluid,exporter,show3D}:Prop
       <option value="ALL">All ({registry.length})</option>{[...new Set(registry.map(r=>r.mechanism))].map(m=><option key={m}>{m}</option>)}</select></label>
     <label>Benchmark<select aria-label="Benchmark case" value={selected?.id??""} onChange={e=>select(e.target.value)}>
       {filtered.map(r=><option key={r.id} value={r.id}>{r.label} · {r.id}</option>)}</select></label>
-    {selected?.id===CA_G05_ID?<CaG05BenchmarkPanel fluid={fluid} exporter={exporter} show3D={show3D}/>:selected&&capabilities&&<>
+    {selected&&FIT_FIP_PHYSICAL.some(id=>id===selected.id)?<FitFipBenchmarkPanel key={selected.id} id={selected.id} beam={beam} exporter={exporter} show3D={show3D}/>:selected?.id===CA_G05_ID?<CaG05BenchmarkPanel fluid={fluid} exporter={exporter} show3D={show3D}/>:selected&&capabilities&&<>
       <p className="mf-note">{selected.id}</p><p>{selected.source}</p><p className="mf-alert">{selected.limit}</p>
       <dl className="mf-benchmark-status">{Object.entries(capabilities).map(([k,v])=><div key={k}><dt>{k==="coupled"?"CFD → FEA":k.toUpperCase()}</dt><dd>{label(v)}</dd></div>)}</dl>
       <button className="mf-primary" disabled={selected.kind!=="empirical"||!empirical} onClick={runCheck}>Load &amp; check</button>
@@ -55,7 +57,7 @@ export function BenchmarkStudyPanel({empirical,shell,fluid,exporter,show3D}:Prop
         <button disabled={capabilities.fea!=="READY"||!shell?.solveDirectCylinderHarmonic||busy} onClick={()=>void solve()}>Run FEA</button>
         <button disabled={capabilities.coupled!=="READY"} title={selected.limit}>Run CFD → FEA</button>
       </div>
-      {view&&<p className="mf-note">Isolated benchmark overlay · physical project unchanged · shell midsurface (OD 505 mm, wall 5 mm, L 0.5 m)</p>}
+      {view&&<p className="mf-note">Isolated benchmark overlay · physical project unchanged · {selected.geometry==="partial"&&selected.empirical&&empirical?(()=>{const t=empiricalTube(selected.empirical!,empirical!);return `${t.kind==="SPAN"?"OD "+(t.outerDiameterM*1000).toPrecision(6)+" mm · wall "+((t.outerDiameterM-t.innerDiameterM)*500).toPrecision(6)+" mm · ":""}Bore ${(t.innerDiameterM*1000).toPrecision(6)} mm · length ${t.lengthM.toPrecision(5)} m · ${t.reportedFlowBoreM===undefined?"":"Reported flow bore "+(t.reportedFlowBoreM*1000).toPrecision(6)+" mm · "}${t.mainBoreM===undefined?"":"Source main bore "+(t.mainBoreM*1000).toPrecision(6)+" mm · "}${t.description}`;})():"shell midsurface (OD 505 mm, wall 5 mm, L 0.5 m)"}</p>}
       {view==="result"&&last&&<p className="mf-alert">Phase 0° · instantaneous von Mises stress; red is relative maximum, not failure. Scale 0–{text(cylinderResultOverlay(last).nodalVonMisesF32!.reduce((a,v)=>Math.max(a,v),0)/1e6)} MPa; deformation ×100.</p>}
       {view&&<button onClick={()=>{display.current(null);setView(null);}}>Return to project canvas</button>}
       {selected.id===AIV_CYLINDER_ID&&<details open><summary>Analytical reference &amp; physical basis</summary>

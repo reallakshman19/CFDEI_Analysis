@@ -29,7 +29,7 @@ try{
  const [dirtyDownload]=await Promise.all([page.waitForEvent("download"),click("Export network JSON")]);const dirtyNet=JSON.parse(await readFile(await dirtyDownload.path(),"utf8"));
  await click("Benchmarks");
  await inp("Benchmark mechanism").waitFor();await inp("Benchmark mechanism").selectOption("ALL");
- const ids=await inp("Benchmark case").locator("option").evaluateAll(o=>o.map(v=>v.value));check("catalogue 35 empirical plus two physical",ids.length,37);
+ const ids=await inp("Benchmark case").locator("option").evaluateAll(o=>o.map(v=>v.value));check("catalogue 35 empirical plus five physical",ids.length,40);
  await inp("Benchmark mechanism").selectOption("AIV");
  check("AIV three distinct controls",await inp("Benchmark case").locator("option").count(),3);
  for(const [id,expected] of [["EI08-AIV-D2-RELIEF",164.68326964253205],["EI08-AIV-D2-RECYCLE",159.3667225476451]]){
@@ -68,6 +68,27 @@ try{
  check("all signed measures numerically matched",c.status,"PASS");check("33 pressure frames",c.sourceFrames,33);check("257 new responses",c.responseSamples,257);
  check("physical qualification held",c.engineeringStatus,"HOLD_DYNAMIC_WELD_FATIGUE_QUALIFICATION");assert(c.balance<1e-10);assert(c.residual<1e-6);
  await shot("cavitation-replay-fea");
+ await click("Return to project canvas");
+ for(const [mechanism,expectedCount] of [["FIT",22],["FIP",3]]){
+  await inp("Benchmark mechanism").selectOption(mechanism);
+  const ids=(await inp("Benchmark case").locator("option").evaluateAll(o=>o.map(v=>v.value))).filter(id=>!id.startsWith("CA-EI"));
+  check(mechanism+" empirical case count",ids.length,expectedCount);
+  for(const id of ids){
+   await inp("Benchmark case").selectOption(id);assert(await b("Run CFD").isDisabled());assert(await b("Run FEA").isDisabled());assert(await b("Run CFD → FEA").isDisabled());
+   await click("Load to 3D");await page.getByText(/Isolated benchmark overlay/).waitFor();
+   await click("Load & check");await page.getByRole("region",{name:"Empirical benchmark result"}).waitFor();
+   const rr=await receipt(id);assert.equal(rr.status,"PASS");assert.equal(rr.caseId,id);
+  }
+  check(mechanism+" all empirical geometry/check journeys",ids.length,expectedCount);await shot(mechanism+"-source-preview");
+ }
+ await inp("Benchmark case").selectOption("CA-EI03-COHERENT-CAP-HARMONIC");assert(await b("Run CFD").isDisabled());await click("Run acoustics → FEA");await page.getByText("PASS · numerical control only",{exact:true}).waitFor();
+ const fip=await receipt("FIP-cap");check("FIP cap 3 meshes",fip.rows.map(r=>r.mesh),[4,8,16]);check("FIP signed pressure/force/stress/displacement witnesses",fip.rows.flatMap(r=>r.checks).filter(c=>c.passed).length,24);await shot("FIP-cap-solved");
+ await inp("Benchmark mechanism").selectOption("FIT");await inp("Benchmark case").selectOption("CA-EI02-COHERENT-POINT-FORCE-PSD");await click("Run FEA");await page.getByText("PASS · numerical control only",{exact:true}).waitFor();
+ const fit=await receipt("FIT-PSD");check("FIT PSD 3 meshes",fit.rows.map(r=>r.mesh),[4,8,16]);for(const r of fit.rows)assert(Math.abs(r.result.rootStressRmsMpa/4.888747336309816-1)<.005);check("FIT PSD comparison passes",fit.rows.every(r=>r.passed),true);await shot("FIT-PSD-solved");
+ await inp("Benchmark case").selectOption("CA-EI02-LAMINAR-ROUND-PIPE");assert(await b("Run CFD").isDisabled());await click("Replay CFD & check");await page.getByRole("region",{name:"FIT CFD replay result"}).waitFor();
+ const lam=await receipt("FIT-round-pipe");check("FIT CFD archived mesh sizes",lam.rows.map(r=>r.cells),[640,1280,1920]);check("FIT CFD replay scope",lam.execution,"REPLAYED_ACTUAL_CFD_FIELDS");check("FIT CFD all signed checks",lam.rows.every(r=>r.passed),true);
+ for(const n of [16,32,48]){await inp("CFD deck mesh").selectOption(String(n));const [d]=await Promise.all([page.waitForEvent("download"),click("Export exact CFD deck")]);await d.saveAs(resolve(out,"round_pipe_"+n+".tar"));}
+ await shot("FIT-round-pipe-replay");
  await click("Return to project canvas");await click("3D Model");
  check("dirty project remains dirty",await b(/^Save \*/).isVisible(),true);
  check("undo history label retained",await b("Undo").getAttribute("title"),undoBefore);
