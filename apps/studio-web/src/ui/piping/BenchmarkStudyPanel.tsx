@@ -1,3 +1,5 @@
+import {SURGE_ID} from "./surgeBenchmark";
+import {SurgeBenchmarkPanel} from "./SurgeBenchmarkPanel";
 import {FitFipBenchmarkPanel} from "./FitFipBenchmarkPanel";
 import {FIT_FIP_PHYSICAL,empiricalTube,tubeOverlay} from "./fitFipBenchmarks";
 import {CaG05BenchmarkPanel} from "./CaG05BenchmarkPanel";
@@ -47,7 +49,7 @@ export function BenchmarkStudyPanel({empirical,shell,fluid,exporter,beam,show3D}
       <option value="ALL">All ({registry.length})</option>{[...new Set(registry.map(r=>r.mechanism))].map(m=><option key={m}>{m}</option>)}</select></label>
     <label>Benchmark<select aria-label="Benchmark case" value={selected?.id??""} onChange={e=>select(e.target.value)}>
       {filtered.map(r=><option key={r.id} value={r.id}>{r.label} · {r.id}</option>)}</select></label>
-    {selected&&FIT_FIP_PHYSICAL.some(id=>id===selected.id)?<FitFipBenchmarkPanel key={selected.id} id={selected.id} beam={beam} exporter={exporter} show3D={show3D}/>:selected?.id===CA_G05_ID?<CaG05BenchmarkPanel fluid={fluid} exporter={exporter} show3D={show3D}/>:selected&&capabilities&&<>
+    {selected?.id===SURGE_ID?<SurgeBenchmarkPanel beam={beam} show3D={show3D}/>:selected&&FIT_FIP_PHYSICAL.some(id=>id===selected.id)?<FitFipBenchmarkPanel key={selected.id} id={selected.id} beam={beam} exporter={exporter} show3D={show3D}/>:selected?.id===CA_G05_ID?<CaG05BenchmarkPanel fluid={fluid} exporter={exporter} show3D={show3D}/>:selected&&capabilities&&<>
       <p className="mf-note">{selected.id}</p><p>{selected.source}</p><p className="mf-alert">{selected.limit}</p>
       <dl className="mf-benchmark-status">{Object.entries(capabilities).map(([k,v])=><div key={k}><dt>{k==="coupled"?"CFD → FEA":k.toUpperCase()}</dt><dd>{label(v)}</dd></div>)}</dl>
       <button className="mf-primary" disabled={selected.kind!=="empirical"||!empirical} onClick={runCheck}>Load &amp; check</button>

@@ -15,7 +15,8 @@ export function empiricalTube(c:EmpiricalBenchmarkCase,engine:EmpiricalCalculato
   const id=positive(c.inputs.diameter_m),l=positive(c.inputs.length_m);
   return {lengthM:l,outerDiameterM:id,innerDiameterM:id,mainBoreM:positive(c.inputs.main_id_m),kind:"BORE_ONLY",description:"Source branch bore and length only; main bore is known but main run length, connection, wall and support geometry are missing. No structural tube or cap invented."};
  }
- throw Error("No FIT/FIP source geometry");
+ if(c.methodId==="transient"&&c.inputs.reach_m!==undefined){const id=positive(c.inputs.pipe_id_m);return {lengthM:positive(c.inputs.reach_m),outerDiameterM:id,innerDiameterM:id,kind:"BORE_ONLY",description:"Source hydraulic bore and reach only. No structural wall, supports or cap invented."};}
+ throw Error("No complete source geometry");
 }
 /** Canonical display, not a solved shell mesh. The two surfaces/end rings represent exact wall thickness when supplied. */
 export function tubeOverlay(t:SourceTube):ShellSubmodelRenderData{

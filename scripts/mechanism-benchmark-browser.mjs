@@ -29,7 +29,7 @@ try{
  const [dirtyDownload]=await Promise.all([page.waitForEvent("download"),click("Export network JSON")]);const dirtyNet=JSON.parse(await readFile(await dirtyDownload.path(),"utf8"));
  await click("Benchmarks");
  await inp("Benchmark mechanism").waitFor();await inp("Benchmark mechanism").selectOption("ALL");
- const ids=await inp("Benchmark case").locator("option").evaluateAll(o=>o.map(v=>v.value));check("catalogue 35 empirical plus five physical",ids.length,40);
+ const ids=await inp("Benchmark case").locator("option").evaluateAll(o=>o.map(v=>v.value));check("catalogue 35 empirical plus six physical",ids.length,41);
  await inp("Benchmark mechanism").selectOption("AIV");
  check("AIV three distinct controls",await inp("Benchmark case").locator("option").count(),3);
  for(const [id,expected] of [["EI08-AIV-D2-RELIEF",164.68326964253205],["EI08-AIV-D2-RECYCLE",159.3667225476451]]){
@@ -89,6 +89,21 @@ try{
  const lam=await receipt("FIT-round-pipe");check("FIT CFD archived mesh sizes",lam.rows.map(r=>r.cells),[640,1280,1920]);check("FIT CFD replay scope",lam.execution,"REPLAYED_ACTUAL_CFD_FIELDS");check("FIT CFD all signed checks",lam.rows.every(r=>r.passed),true);
  for(const n of [16,32,48]){await inp("CFD deck mesh").selectOption(String(n));const [d]=await Promise.all([page.waitForEvent("download"),click("Export exact CFD deck")]);await d.saveAs(resolve(out,"round_pipe_"+n+".tar"));}
  await shot("FIT-round-pipe-replay");
+ await click("Return to project canvas");
+ await inp("Benchmark mechanism").selectOption("TRANS");
+ await inp("Benchmark case").selectOption("EI08-TRANS-D4");assert(await b("Load to 3D").isDisabled());await click("Load & check");await page.getByRole("region",{name:"Empirical benchmark result"}).waitFor();check("TRANS D4 reference",(await receipt("TRANS-D4")).status,"PASS");
+ await inp("Benchmark case").selectOption("TRANS-01");assert(await b("Load to 3D").isEnabled());await click("Load to 3D");await page.getByText(/Isolated benchmark overlay/).waitFor();await click("Load & check");check("TRANS reach reference",(await receipt("TRANS-01")).status,"PASS");
+ await inp("Benchmark case").selectOption("CA-EI06-COHERENT-SURGE-CAP");assert(await b("Run CFD").isDisabled());await click("Load to 3D");await page.getByText(/Isolated benchmark overlay/).waitFor();await click("Run hydraulics → FEA");await page.getByText("PASS · numerical control only",{exact:true}).waitFor({timeout:180000});
+ const surge=await receipt("surge-transient");
+ check("surge six signed mesh runs",surge.rows.map(r=>[r.step,r.mesh]),[[100000,16],[100000,32],[100000,64],[-100000,16],[-100000,32],[-100000,64]]);
+ for(const row of surge.rows){
+  assert(row.passed);const cap=row.receipt.cap,history=row.receipt.result.history,area=Math.PI*.20274**2/4;
+  check("fresh MOC "+row.step+" "+row.mesh,row.receipt.sourcePressure.runtime,"Rust WASM");
+  for(const [i,mult] of [[10,0],[30,2],[65,0]]){assert(Math.abs(cap.history[i].deltaPressurePa-mult*row.step)<.001);assert(Math.abs(history[i].forceN-mult*row.step*area)<.001);}
+  assert(row.rmsPct<5);assert(row.peakPct<5);
+ }
+ for(let n=0;n<3;n++)assert(surge.rows[n].receipt.result.history.every((h,i)=>Math.abs(h.tipAxialM+surge.rows[n+3].receipt.result.history[i].tipAxialM)<1e-10));
+ check("surge engineering hold",surge.engineeringStatus,"HOLD_PHYSICAL_SURGE_FATIGUE");await shot("surge-transient-solved");
  await click("Return to project canvas");await click("3D Model");
  check("dirty project remains dirty",await b(/^Save \*/).isVisible(),true);
  check("undo history label retained",await b("Undo").getAttribute("title"),undoBefore);

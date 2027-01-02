@@ -1,3 +1,4 @@
+import {SURGE_ID} from "./surgeBenchmark";
 import {FIT_PSD_ID,FIP_CAP_ID,FIT_ROUND_ID} from "./fitFipBenchmarks";
 import {CA_G05_ID} from "./caG05Benchmark";
 import type { DirectCylinderHarmonicResult, DirectCylinderHarmonicSpec, EmpiricalBenchmarkCase, EmpiricalCalculatorPort, ShellPsdPort } from "@g3d/core-contracts";
@@ -24,8 +25,8 @@ export function benchmarkRegistry(engine?:EmpiricalCalculatorPort):BenchmarkEntr
   const cases=(engine?.listBenchmarks()??[]).map(c=>({
     id:c.id,label:c.label,mechanism:c.methodId==="aiv_t27"?"AIV":c.methodId==="fip_t26"?"FIP":c.method,
     kind:"empirical" as const,source:[c.source,c.locator].filter(Boolean).join(" · "),
-    geometry:(c.methodId==="aiv_t27"?"source-only":c.methodId==="fit"||c.methodId==="fip_t26"?"partial":"pending") as BenchmarkEntry["geometry"],empirical:c,
-    limit:c.methodId==="aiv_t27"?"Source-power reference only; dimensions, CFD inlet/outlet geometry, pressure PSD and structural boundaries are absent. No presumed geometry or detailed result.":c.methodId==="fit"?"Source OD/wall/span only. Preview canonical straight span; physical routing, boundary/support laws and pressure-force histories absent.":c.methodId==="fip_t26"?"Branch bore and length only; main run dimensions, wall and actual connection/supports absent. No physical source excitation.":"Scalar reference; detailed physical adapter not yet qualified for this case.",
+    geometry:(c.methodId==="aiv_t27"?"source-only":c.methodId==="fit"||c.methodId==="fip_t26"||c.id==="TRANS-01"?"partial":c.methodId==="transient"?"source-only":"pending") as BenchmarkEntry["geometry"],empirical:c,
+    limit:c.methodId==="aiv_t27"?"Source-power reference only; dimensions, CFD inlet/outlet geometry, pressure PSD and structural boundaries are absent. No presumed geometry or detailed result.":c.methodId==="fit"?"Source OD/wall/span only. Preview canonical straight span; physical routing, boundary/support laws and pressure-force histories absent.":c.methodId==="fip_t26"?"Branch bore and length only; main run dimensions, wall and actual connection/supports absent. No physical source excitation.":c.methodId==="transient"?"Scalar hydraulic reference. Only supplied reach and bore may be visualized; no wall/supports or equivalent structural response.":"Scalar reference; detailed physical adapter not yet qualified for this case.",
   }));
   return [...cases,{
     id:AIV_CYLINDER_ID,label:"Uniform smooth cylinder · complex harmonic pressure",mechanism:"AIV",kind:"physical",
@@ -34,10 +35,11 @@ export function benchmarkRegistry(engine?:EmpiricalCalculatorPort):BenchmarkEntr
   },{id:CA_G05_ID,label:"Bubbly venturi · archived coherent pressure → transient shell",mechanism:"Cavitation / Flashing",kind:"physical",source:"CA-G05 exact numerical source, native reference and reviewed shell",geometry:"exact",limit:"Archived CFD replay only; fresh FEA on same verified source. No measured force or fatigue qualification."},
   {id:FIT_PSD_ID,label:"Coherent point-force PSD → nominal root stress",mechanism:"FIT",kind:"physical",source:"CA-EI02 exact synthetic 64-sample structural control",geometry:"exact",limit:"Prescribed force, not measured or CFD-derived turbulence."},
   {id:FIT_ROUND_ID,label:"Developed laminar round-pipe CFD",mechanism:"FIT",kind:"physical",source:"CA-EI02 archived actual OpenFOAM v2512 three meshes",geometry:"exact",limit:"Laminar numerical control only; no turbulent excitation or FEA."},
-  {id:FIP_CAP_ID,label:"Coherent acoustic cap → axial harmonic FEA",mechanism:"FIP",kind:"physical",source:"CA-EI03 exact synthetic closed-cap acoustic/beam control",geometry:"exact",limit:"Prescribed acoustic source and bounded structure; not physical turbulent dead-leg excitation."}];
+  {id:FIP_CAP_ID,label:"Coherent acoustic cap → axial harmonic FEA",mechanism:"FIP",kind:"physical",source:"CA-EI03 exact synthetic closed-cap acoustic/beam control",geometry:"exact",limit:"Prescribed acoustic source and bounded structure; not physical turbulent dead-leg excitation."},{id:SURGE_ID,label:"Signed reservoir step → hydraulic MOC → axial transient FEA",mechanism:"TRANS",kind:"physical",source:"CA-EI06 synthetic intact-liquid blind cap reflection",geometry:"exact",limit:"Rust/WASM one-dimensional MOC and fresh axial FE; not 3D CFD, FSI, real network or fatigue qualification."}];
 }
 export type BenchmarkCapability="READY"|"SOURCE_REQUIRED"|"NOT_APPLICABLE"|"ADAPTER_PENDING"|"ANALYTICAL_REFERENCE"|"VERIFIED_REPLAY"|"RUNNER_UNSUPPORTED";
 export function benchmarkCapabilities(e:BenchmarkEntry):Record<"check"|"geometry"|"cfd"|"fea"|"coupled",BenchmarkCapability>{
+  if(e.id===SURGE_ID)return {check:"ANALYTICAL_REFERENCE",geometry:"READY",cfd:"NOT_APPLICABLE",fea:"READY",coupled:"READY"};
   if(e.id===CA_G05_ID)return {check:"VERIFIED_REPLAY",geometry:"READY",cfd:"RUNNER_UNSUPPORTED",fea:"READY",coupled:"VERIFIED_REPLAY"};
   if(e.id===FIT_ROUND_ID)return {check:"VERIFIED_REPLAY",geometry:"READY",cfd:"VERIFIED_REPLAY",fea:"NOT_APPLICABLE",coupled:"NOT_APPLICABLE"};
   if(e.id===FIT_PSD_ID||e.id===FIP_CAP_ID)return {check:"ANALYTICAL_REFERENCE",geometry:"READY",cfd:"SOURCE_REQUIRED",fea:"READY",coupled:e.id===FIP_CAP_ID?"READY":"SOURCE_REQUIRED"};
