@@ -296,6 +296,7 @@ export function parseImportedEmpiricalPayload(rawJson: string, fallbackName = "I
       rec.linkedModelId=empCandidate.linkIds?.[k]||null;
       rec.linkedModelRevision=empCandidate.linkedModelRevisionByTab?.[k]??null;
       rec.nodeOrSegmentRef=empCandidate.segmentIds?.[k]||null;
+      rec.attachmentNodeRef=empCandidate.attachmentIds?.[k]||null;
     }
     const existingTemplates = (empCandidate.templates??[]).filter(t=>Object.hasOwn(WORKSPACE_CATALOG,t.method)).map(t=>cloneTemplateForEdit(t,t.name));
     const merged = [...templates, ...existingTemplates];

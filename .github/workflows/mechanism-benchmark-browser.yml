@@ -6,6 +6,13 @@ on:
       - 'apps/studio-web/src/ui/piping/BenchmarkStudyPanel.tsx'
       - 'apps/studio-web/src/ui/piping/benchmarkStudies.ts'
       - 'apps/studio-web/src/ui/piping/caG05Benchmark.ts'
+      - 'apps/studio-web/src/ui/empirical/**'
+      - 'packages/core-contracts/src/empiricalContracts.ts'
+      - 'packages/core-contracts/src/pipingContracts.ts'
+      - 'packages/core-contracts/src/installedPiping.ts'
+      - 'apps/studio-web/src/ui/piping/modelCommands.ts'
+      - 'apps/studio-web/tests/empiricalTransferValidator.test.ts'
+      - 'scripts/empirical-transfer-browser.mjs'
       - 'apps/studio-web/src/ui/piping/slugBenchmark.ts'
       - 'apps/studio-web/src/ui/piping/SlugBenchmarkPanel.tsx'
       - 'apps/studio-web/public/benchmarks/slug/**'
@@ -48,7 +55,7 @@ jobs:
           node-version: '24'
           cache: npm
       - run: npm ci
-      - run: npm run typecheck:src && npm run typecheck:test && npm test -- apps/studio-web/tests/mechanismBenchmarkStudies.test.ts apps/studio-web/tests/caG05Benchmark.test.ts apps/studio-web/tests/fitFipBenchmark.test.ts apps/studio-web/tests/surgeBenchmark.test.ts apps/studio-web/tests/appendageBenchmark.test.ts apps/studio-web/tests/mechanicalFatigueBenchmark.test.ts apps/studio-web/tests/slugBenchmark.test.ts apps/studio-web/tests/empiricalTab.test.ts apps/studio-web/tests/archBoundaries.test.ts
+      - run: npm run typecheck:src && npm run typecheck:test && npm test -- apps/studio-web/tests/mechanismBenchmarkStudies.test.ts apps/studio-web/tests/caG05Benchmark.test.ts apps/studio-web/tests/fitFipBenchmark.test.ts apps/studio-web/tests/surgeBenchmark.test.ts apps/studio-web/tests/appendageBenchmark.test.ts apps/studio-web/tests/mechanicalFatigueBenchmark.test.ts apps/studio-web/tests/slugBenchmark.test.ts apps/studio-web/tests/empiricalTransferValidator.test.ts apps/studio-web/tests/coreProductionElbowTransfer.test.ts apps/studio-web/tests/specTopoFix.test.ts apps/studio-web/tests/parametric2dTemplates.test.ts apps/studio-web/tests/empiricalTab.test.ts apps/studio-web/tests/archBoundaries.test.ts
       - run: npm run build && npm run check:dist
       - run: npm install --no-save --package-lock=false playwright@1.51.1 && npx playwright install --with-deps chromium
       - name: Exact packaged browser benchmark and ISO preservation
@@ -56,10 +63,12 @@ jobs:
           npm --workspace=@g3d/studio-web run preview -- --host 127.0.0.1 --port 4194 > preview.log 2>&1 &
           for i in $(seq 1 60); do curl -sf http://127.0.0.1:4194/ >/dev/null && break; sleep 1; done
           APP_URL=http://127.0.0.1:4194/ EVIDENCE_DIR="$PWD/mechanism-benchmark-evidence" node scripts/mechanism-benchmark-browser.mjs
+          APP_URL=http://127.0.0.1:4194/ EVIDENCE_DIR="$PWD/empirical-transfer-evidence" node scripts/empirical-transfer-browser.mjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: mechanism-benchmark-browser
           path: |
             mechanism-benchmark-evidence/
+            empirical-transfer-evidence/
             preview.log

@@ -147,6 +147,8 @@ try{
  await inp("Benchmark case").selectOption("CA-EI07-PRESCRIBED-ELBOW-MOMENTUM");assert(await b("Run FEA").isDisabled());assert(await b("Run CFD").isDisabled());
  for(const length of [.4,.1])for(const rot of ["original","rotated"]){await inp("Plug length").selectOption(String(length));await inp("Elbow rotation").selectOption(rot);await click("Run analytical momentum");await page.getByText("PASS · numerical control only",{exact:true}).waitFor();const q=await receipt("slug-elbow-"+length+"-"+rot);await page.waitForTimeout(700);assert(q.passed);assert(q.maxForceErrorN<.0001);assert(q.impulseErrorPct<.2);assert.equal(q.result.status,"HOLD_TOTAL_FORCE_AND_STRUCTURAL_TRANSFER");if(length===.1){assert(Math.abs(q.maxExcess-15.389400725088148)<1e-7);assert(Math.abs(q.referenceImpulse[0]-1.5550883635269477)<1e-10);assert(q.maxWet<q.result.bendLengthM);}}
  check("four fresh signed elbow controls",4,4);await shot("slug-elbow-short-rotated");await click("Return to project canvas");
+ await inp("Benchmark mechanism").selectOption("ALL");
+ for(const id of ["EI08-CAV-FLASH-1","EI08-CAV-FLASH-2","CAV_FLASH-01","EI08-SBC-D5"]){await inp("Benchmark case").selectOption(id);for(const action of ["Load to 3D","Run CFD","Run FEA","Run CFD → FEA"])assert(await b(action).isDisabled());await click("Load & check");const r=await receipt(id);check(id+" pressure/score-only reference",r.status,"PASS");await page.waitForTimeout(700);}
  await click("3D Model");
  check("dirty project remains dirty",await b(/^Save \*/).isVisible(),true);
  check("undo history label retained",await b("Undo").getAttribute("title"),undoBefore);

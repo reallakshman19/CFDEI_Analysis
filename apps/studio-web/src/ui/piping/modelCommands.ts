@@ -1,3 +1,4 @@
+import {deadLegTracksHostGeometry} from "@g3d/core-contracts";
 import type {PipingNetworkSpec as Net,PipingSegmentSpec as Span,PipeScheduleInfo,PipingNodeKind,Vec3} from "@g3d/core-contracts";
 import {canvasSourceProtected} from "./pipingCanvasActions";
 import {remapSplitNetworkHosts} from "./segmentHostRemap";
@@ -30,7 +31,7 @@ export function resection(net:Net,id:string,change:Partial<Span>):Net {
   }
   const nodes=net.nodes.map(n=>{
     if(n.id!==span.endNodeId)return n;
-    const deadLeg=n.deadLeg?.hostSegmentId===span.id
+    const deadLeg=n.deadLeg?.hostSegmentId===span.id&&deadLegTracksHostGeometry(n.deadLeg)
       ? {...n.deadLeg,branchIdMm:next.outerDiameterMm-2*next.wallThicknessMm}:n.deadLeg;
     return {...n,branchOdMm:next.outerDiameterMm,deadLeg};
   });

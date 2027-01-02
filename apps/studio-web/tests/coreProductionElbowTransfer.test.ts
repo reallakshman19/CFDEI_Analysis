@@ -6,7 +6,7 @@ const base={od_mm:273.05,wall_mm:9.27,bend_radius_m:0.381,pressure_bar:35,moment
 const dirs=(p:number[],q:number[])=>{const d=p.map((v,i)=>v-q[i]);const n=Math.hypot(...d);return d.map(x=>x/n);};
 function verify(plane:string,angle:number,inlet:number[],outlet:number[]){
  const old=emptyNetwork();
- const inserted=insertEmpiricalIntoPipingNetwork(old,"b313_elbow",{...base,bend_plane:plane,bend_angle_deg:angle})!;
+ const inserted=insertEmpiricalIntoPipingNetwork(old,"b313_elbow",{...base,bend_plane:plane,bend_angle_deg:angle},undefined,undefined,true)!;
  expect(inserted).not.toBeNull();
  const net=inserted.network, elbow=net.nodes.find(n=>n.kind==="elbow")!;
  expect(net.nodes).toHaveLength(old.nodes.length+2);
@@ -33,23 +33,23 @@ describe("CORE03 explicit empirical elbow geometry transfer",()=>{
  it("C5 missing, 0, 180°, unsupported plane and impossible radius never fabricate a corner",()=>{
   const net=emptyNetwork(),json=JSON.stringify(net);
   for(const edit of [{bend_angle_deg:""},{bend_angle_deg:0},{bend_angle_deg:180},{bend_plane:"not-plane"},{bend_radius_m:0.01},{od_mm:""},{wall_mm:0}])
-   expect(insertEmpiricalIntoPipingNetwork(net,"b313_elbow",{...base,bend_angle_deg:90,bend_plane:"XY",...edit})).toBeNull();
+   expect(insertEmpiricalIntoPipingNetwork(net,"b313_elbow",{...base,bend_angle_deg:90,bend_plane:"XY",...edit},undefined,undefined,true)).toBeNull();
   expect(JSON.stringify(net)).toBe(json);
  });
  it("C6 explicit zero pressure remains exactly zero, no 20bar substitution",()=>{
-  const net=insertEmpiricalIntoPipingNetwork(emptyNetwork(),"b313_elbow",{...base,bend_angle_deg:90,bend_plane:"XY",pressure_bar:0})!.network;
+  const net=insertEmpiricalIntoPipingNetwork(emptyNetwork(),"b313_elbow",{...base,bend_angle_deg:90,bend_plane:"XY",pressure_bar:0},undefined,undefined,true)!.network;
   expect(net.segments.map(s=>s.operatingPressurePa)).toEqual([0,0]);
  });
  it("G1 existing model is not mutated and previous span records are unchanged",()=>{
-  const old=emptyNetwork(), first=insertEmpiricalIntoPipingNetwork(old,"fit",{od_m:.1683,wall_m:.00711,span_m:4,density_kg_m3:4,velocity_m_s:8,pressure_barg:0})!.network;
+  const old=emptyNetwork(), first=insertEmpiricalIntoPipingNetwork(old,"fit",{od_m:.1683,wall_m:.00711,span_m:4,density_kg_m3:4,velocity_m_s:8,pressure_barg:0},undefined,undefined,true)!.network;
   const before=JSON.stringify(first),beforeSpans=JSON.stringify(first.segments);
-  const result=insertEmpiricalIntoPipingNetwork(first,"b313_elbow",{...base,bend_angle_deg:45,bend_plane:"XZ"},first.nodes[1].id)!;
+  const result=insertEmpiricalIntoPipingNetwork(first,"b313_elbow",{...base,bend_angle_deg:45,bend_plane:"XZ"},first.nodes[1].id,first.segments[0].id,true)!;
   expect(JSON.stringify(first)).toBe(before);
   expect(JSON.stringify(result.network.segments.slice(0,first.segments.length))).toBe(beforeSpans);
  });
  it("G2 explicit matching line class retains its schedule without guessing a custom OD",()=>{
   const old={...emptyNetwork(),lineClass:{nps:"10",schedule:"40"}};
-  const net=insertEmpiricalIntoPipingNetwork(old,"b313_elbow",{...base,od_mm:273.1,bend_angle_deg:90,bend_plane:"XY"})!.network;
+  const net=insertEmpiricalIntoPipingNetwork(old,"b313_elbow",{...base,od_mm:273.1,bend_angle_deg:90,bend_plane:"XY"},undefined,undefined,true)!.network;
   expect(net.segments.map(s=>s.schedule)).toEqual(["40","40"]);
  });
 });

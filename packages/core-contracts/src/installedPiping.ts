@@ -164,6 +164,10 @@ export function installPiping(net:Network){
 }
 export type InstalledLayout=ReturnType<typeof installPiping>;
 
+/** Mainline attachment dimensions authored explicitly must not follow the host bore or clear span. */
+export function deadLegTracksHostGeometry(deadLeg:Network["nodes"][number]["deadLeg"]):boolean{
+  return !!deadLeg&&deadLeg.geometryAuthority!=="EXPLICIT_ATTACHMENT";
+}
 /** Keep materialized support directions aligned after edits and JSON round trips. */
 export function updateInstalledHosts(net:Network):Network{
   if(net.structuralSource||net.uxmlMeta||!net.nodes.some(n=>n.deadLeg||n.supports?.some(s=>s.localGuide)))return net;
@@ -172,7 +176,7 @@ export function updateInstalledHosts(net:Network):Network{
     const guide=n.supports?.find(s=>s.localGuide);
     const span=layout.edges.get(n.id)?.find(s=>s.id===n.deadLeg?.hostSegmentId);
     const lengthM=span&&layout.spans.get(span.id)?.length;
-    const next=n.deadLeg&&span&&lengthM?{...n,deadLeg:{...n.deadLeg,lengthM,branchIdMm:span.outerDiameterMm-2*span.wallThicknessMm}}:n;
+    const next=n.deadLeg&&deadLegTracksHostGeometry(n.deadLeg)&&span&&lengthM?{...n,deadLeg:{...n.deadLeg,lengthM,branchIdMm:span.outerDiameterMm-2*span.wallThicknessMm}}:n;
     if(!guide?.localGuide||!guide.hostSegmentId)return next;
     const host=layout.spans.get(guide.hostSegmentId);
     if(!host)return next;
