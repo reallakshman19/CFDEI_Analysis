@@ -17,6 +17,7 @@ import { computeInputDigest, WORKSPACE_CATALOG } from "./empiricalModelBridge";
 import { exportEmpiricalJsonFile, exportMarkdownReceiptFile, exportTemplateJsonFile } from "./empiricalReportExport";
 import { buildEmpirical3dPreview, planEmpiricalTransfer } from "./empiricalToPipingPreview";
 import {acceptTransfer,attachmentKind,attachmentCandidates,type TransferIntent,type TransferPlan} from "./empiricalTransferValidation";
+import {isExplicitGeometryMethod,buildMechanismGeometry} from "./mechanismAuthoringGeometry";
 import { GeometryFields, geometryKeys } from "./GeometryFields";
 import { SpecBar } from "./SpecBar";
 import { fitUsUnits, formatDimValue, PARAM_BOUNDS, ProvenanceBadge } from "./parametric2dCore";
@@ -40,7 +41,7 @@ export interface EmpiricalWorkspaceProps {
 }
 
 function formatPlainStatus(snap: { revision: number; result: EmpiricalResult } | null, stale: boolean): string {
-  if (!snap) return "Ready to Check";
+  if (!snap) return "Not checked";
   if (stale) return "Modified · Recalc";
   const st = snap.result.domainStatus;
   if (st === "in_domain") return `In Method Domain · ${snap.result.band}`;
@@ -96,7 +97,8 @@ export function EmpiricalWorkspace({
     if (method) p.updateField(method, key, toDraft({ [key]: value })[key] ?? "");
   };
   const ready = method && geometryKeys[method].some((k) => typeof drawing[k] === "number" && Number(drawing[k]) > 0);
-  const canApply = method && method !== "cavitation" && method !== "transient";
+  const canApply = !!method;
+  const geometryPlan=method&&isExplicitGeometryMethod(method)?buildMechanismGeometry(method,drawing):undefined;
   const preview3d = useMemo(() => (method && ready ? buildEmpirical3dPreview(method, drawing) : null), [method, drawing, ready]);
 
   const staleByTab = useMemo(() => {
@@ -147,8 +149,9 @@ export function EmpiricalWorkspace({
 
   const activeTpl = method ? p.templates.find((t) => t.id === p.activeTemplateByTab[method]) : undefined;
   const hist = method ? p.historyByTab[method] : undefined;
-  const currentOdMm = typeof drawing.od_mm === "number" ? drawing.od_mm : typeof drawing.main_od_mm === "number" ? drawing.main_od_mm : typeof drawing.od_m === "number" ? drawing.od_m * 1000 : undefined;
-  const pressureBar = Number(drawing.pressure_bar ?? drawing.pressure_barg ?? 20) || 20;
+  const currentOdMm = typeof drawing.od_mm === "number" ? drawing.od_mm : typeof drawing.main_od_mm === "number" ? drawing.main_od_mm : typeof drawing.od_m === "number" ? drawing.od_m * 1000 : typeof drawing.pipe_id_m==="number"&&typeof drawing.wall_m==="number"?(drawing.pipe_id_m+2*drawing.wall_m)*1000:undefined;
+  const pressureValue=drawing.pressure_bar??drawing.pressure_barg;
+  const pressureBar=typeof pressureValue==="number"&&Number.isFinite(pressureValue)?pressureValue:undefined;
 
   return (
     <div onKeyDownCapture={(e) => {
@@ -289,6 +292,7 @@ export function EmpiricalWorkspace({
                 <SpecBar method={method} currentOdMm={currentOdMm} designTempC={designTempC} pressureBar={pressureBar}
                   onApplySpec={(patch, detail) => { p.applySpecPatch(method, toDraft(patch), detail); setStatusBanner(`Applied ${detail}`); }} />
                 <GeometryFields key={method} method={method} inputs={drawing} provenance={curProv} commit={commit} />
+                {geometryPlan&&<div data-testid="authoring-geometry-status" className={"px-3 py-1 text-xs "+(geometryPlan.geometry?"text-emerald-300":"text-amber-300")}>{geometryPlan.geometry?"Explicit geometry ready for transfer review · "+geometryPlan.geometry.note:method==="b313_elbow"&&drawing.span_m===undefined&&drawing.outlet_m===undefined?"Elbow lead lengths not supplied; generated leads require explicit review. Enter both leads for exact transfer.":geometryPlan.error}</div>}
               </>
             )}
 
@@ -318,7 +322,7 @@ export function EmpiricalWorkspace({
                 <div className={`relative min-h-0 overflow-hidden ${subtab === "split" ? "w-1/2" : "flex-1"}`}>
                   <Empirical3dCanvas network={preview3d.network} />
                   <div className="pointer-events-none absolute left-2 top-2 rounded border border-slate-700/80 bg-slate-950/85 px-2 py-1 text-[11px] text-slate-200">
-                    {preview3d.missing.length ? `Preview scale only — missing: ${preview3d.missing.map((m) => PARAM_BOUNDS[m]?.label ?? m).join(", ")}` : "Live 3D Component & Hardware Preview"}
+                    {preview3d.missing.length ? `Preview scale only — missing: ${preview3d.missing.map((m) => PARAM_BOUNDS[m]?.label ?? m).join(", ")}` : preview3d.authoringNote??"Live 3D Component & Hardware Preview"}
                   </div>
                 </div>
               )}

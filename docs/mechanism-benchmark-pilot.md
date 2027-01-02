@@ -54,3 +54,33 @@ The Benchmarks view remains immutable. The editable empirical template Insert an
 - Explicit zero gauge pressure and velocity survive. Selected mass-flow basis derives velocity and discloses conflicts with any separate velocity input. Missing service inputs that can only be inherited or supplied by a generic template appear as explicit review assumptions; confirm or cancel, and the reviewed proposal must still match current model/revision/inputs. Assumption history stays on newly inserted spans; no engineering approval.
 - FIP, SBC and thermowell create/update actual host-bound attachment records when explicit geometry and endpoint/host are supplied. Host-only ambiguity is held symmetrically on read and write; explicit attachment selection resolves a same-host sibling and retains persisted node identity/source digest across reorder, refresh and reopen. Explicit dead-leg geometry authority prevents installed-host reconciliation/resection from substituting mainline ID and clear span; legacy materialized branch geometry still tracks its actual span. Deleted or retargeted binding stays HOLD. AIV, multiphase, fatigue and transient incomplete geometry must be authored/reviewed in 3D rather than generating a generic run. A cavitation valve template needs explicit geometry/class/host and review, not a source-only pressure record. Existing explicit elbow geometry remains supported with its generated lead dimensions clearly reviewed.
 - Candidate source remains unchanged until transaction acceptance; no solver kernel/default changes. Regression controls for F01–F03 plus explicit zero, missing, source-bound, invalid span, attachment order/identity, no-op, single-property change, stale transaction, cancel, and actual packaged browser checks. Shared 47 benchmark entries and dedicated ISO Draw retained. Full model-specific engineering qualification remains HOLD.
+
+### MF-06B — explicit local mechanism authoring and reverse transfer
+
+The shared MF-06A transaction now supports bounded, explicitly dimensioned local
+patterns: AIV equal-run tee with a perpendicular branch, multiphase slug elbow,
+transient reach, cavitation inline valve, fatigue host pipe (not a weld), and
+B31.3 elbow with explicit inlet/outlet centreline chords. Missing dimensions,
+invalid annuli, overlapping tangent faces, unsupported orientations, ambiguous
+ports, and source-protected geometry remain non-mutating HOLD. The local AIV,
+slug and valve patterns use a +X inlet and an XZ plane; arbitrary spatial
+networks stay editable in the main 3D canvas. B31.3 supports XY/XZ/YZ planes.
+The original reviewed generated-lead elbow and explicitly reviewed catalogue
+valve compatibility paths are retained, but do not imply source-exact geometry.
+
+Reverse transfer is selected by exact incoming span and checked node/port
+topology. It reads actual geometry without assigning source pressure, acoustic
+trim, weld geometry, flow waveform or CFD load histories. A geometry-only update
+preserves span IDs and service records; external attached geometry, supports,
+attachments and invalid fitting clearances are checked before committing.
+Explicit local previews share the same geometry definition. Transient/valve
+pipe schedule selection uses actual DB bore/wall when the user chooses it.
+No new solver or engineering qualification is implied; fatigue weld and physical
+source coverage remain limited. The previous benchmark and ISO Draw remain.
+
+Actual browser inspection also found an asynchronous remount defect: returning
+from an empirical workspace could deliver the piping network before the common
+viewport engine initialized, dropping the geometry update and leaving the
+canvas blank despite valid project data. The viewport now retains the latest
+piping presentation command until initialization, including explicit clears.
+The browser gate requires positive rendered triangle counts after handoff.

@@ -1,3 +1,4 @@
+import {isExplicitGeometryMethod,geometryFieldKeys,readMechanismGeometry} from "./mechanismAuthoringGeometry";
 import {resolveAttachment} from "./empiricalTransferValidation";
 import {
   evaluateAsmeMaterialAtTemp,
@@ -359,6 +360,15 @@ export function applyLinkedModelToMethod(
       applyField("wave_speed_m_s", seg.speedOfSoundMs, "model", seg.label);
       applyField("reach_m", segLen, "model", seg.label);
     }
+  }
+
+  if(isExplicitGeometryMethod(tabId)){
+    const binding=readMechanismGeometry(tabId,net,seg);
+    const sectionFields=["main_od_mm","main_wall_mm","od_m","wall_m","od_mm","wall_mm","pipe_id_m"];
+    for(const k of geometryFieldKeys(tabId))if(binding||!sectionFields.includes(k))applyField(k,binding?.inputs[k],"model",binding?"Explicit local geometry · "+seg.label:"No matching editable local geometry; source-owned fields not fabricated");
+    if(binding)for(const k of ["route_z_m","elev_y_m","axis_x_sign"])if(binding.inputs[k]!==undefined)applyField(k,binding.inputs[k],"model","Bound route direction");
+    if(binding?.inputs.device_kind)applyField("device_kind",binding.inputs.device_kind,"model","Bound valve");
+    if(binding?.inputs.bend_plane)applyField("bend_plane",binding.inputs.bend_plane,"model","Bound elbow plane");
   }
 
   for (const [k, v] of Object.entries(next)) {

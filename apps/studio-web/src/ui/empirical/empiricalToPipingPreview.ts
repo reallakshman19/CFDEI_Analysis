@@ -1,3 +1,4 @@
+import {buildMechanismGeometry,isExplicitGeometryMethod,geometryFieldKeys} from "./mechanismAuthoringGeometry";
 import type { EmpiricalFieldMap, EmpiricalResult, EmpiricalWorkspaceTabId } from "@g3d/core-contracts";
 import type { SectionScene, SectionPoint } from "@g3d/viewport-gpu";
 import { lookupCatalogFlange, matchCatalogNps } from "../piping/pipingSpecCatalog";
@@ -17,6 +18,17 @@ export function buildEmpirical3dPreview(method: Tab, i: EmpiricalFieldMap, _resu
   const run = (id: string, a: SectionPoint, b: SectionPoint, od: number, bore = 0, tip = od) => {
     network.segments.push({ id, a, b, od, tip, bore });
   };
+  if(isExplicitGeometryMethod(method)){
+    const exact=buildMechanismGeometry(method,i);
+    if(exact.geometry){
+      const g=exact.geometry;
+      g.points.forEach((p,j)=>node("p"+j,p.p));
+      g.edges.forEach((e,j)=>run("span"+j,g.points[e.a].p,g.points[e.b].p,e.od/1000,(e.od-2*e.t)/1000));
+      return {network,missing,authoringNote:g.note+" Route/section preview only; installed fitting surfaces are on the common canvas."};
+    }
+    for(const k of geometryFieldKeys(method))if(i[k]===undefined||i[k]==="")missing.push(k);
+    if(!missing.length)missing.push(exact.error);
+  }
   const origin = node("inlet", [0, 0, 0]);
   if (method === "thermowell_ei_t4" || method === "thermowell_ptc193" || method === "sbc") {
     const ptc = method === "thermowell_ptc193", sbc = method === "sbc", f = ptc ? 1000 : 1;

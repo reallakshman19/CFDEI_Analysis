@@ -1,3 +1,5 @@
+import {installPiping} from "@g3d/core-contracts";
+import {buildMechanismGeometry,isExplicitGeometryMethod,readMechanismGeometry,type GeometryMethod} from "./mechanismAuthoringGeometry";
 import type {EmpiricalFieldMap,PipingNetworkSpec,PipingNodeSpec,PipingSegmentSpec,Vec3} from "@g3d/core-contracts";
 import {lookupAsmeB1610Valve,lookupPipeCatalogSection,matchCatalogNps} from "../piping/pipingSpecCatalog";
 import {newId} from "../piping/modelCommands";
@@ -48,10 +50,58 @@ function attachValues(method:TransferMethod,i:EmpiricalFieldMap,c:Context,existi
  if(shape==="stepped"&&(!positive(reduced)||reduced!>=length!)){c.hold("GEOMETRY","Stepped thermowell requires a valid reduced length.");return;}
  return {thermowell:{...existing?.thermowell,shape,lengthMm:length!,rootOdMm:root!,tipOdMm:tip!,boreMm:bore!,...(shape==="stepped"?{reducedLengthMm:reduced}:{}),hostSegmentId:c.host!.id}};
 }
+function explicitMechanism(net:PipingNetworkSpec,intent:TransferIntent,c:Context,method:GeometryMethod):Candidate|undefined{
+ const i=intent.inputs,plan=buildMechanismGeometry(method,i);
+ if(!plan.geometry){c.hold("SOURCE_GEOMETRY",plan.error);return;}
+ const g=plan.geometry,old=intent.mode==="update"?readMechanismGeometry(method,net,c.host!):undefined;
+ if(intent.mode==="update"&&!old){c.hold("TOPOLOGY","Select the inlet of a matching explicit local geometry; arbitrary/ambiguous topology remains model-owned.");return;}
+ const root=old?.nodes[0]??c.node,origin=root?.positionM??[0,0,0],nodeIds=g.points.map((_,j)=>old?.nodes[j]?.id??(j===0?root?.id:undefined)??newId("node"));
+ const spanIds=g.edges.map((_,j)=>old?.spans[j]?.id??newId("seg"));
+ const close=(a:number,b:number)=>Math.abs(a-b)<=1e-8*Math.max(1,Math.abs(a),Math.abs(b));
+ if(!old&&root){
+  const adjoining=net.segments.filter(s=>s.startNodeId===root.id||s.endNodeId===root.id);
+  if(adjoining.length){
+   const e=g.edges[0],v=g.points[e.b].p,prev=adjoining[0],other=net.nodes.find(n=>n.id===(prev.startNodeId===root.id?prev.endNodeId:prev.startNodeId));
+   const q=other?.positionM.map((x,j)=>root.positionM[j]-x)??[],len=Math.hypot(...q)*Math.hypot(...v);
+   if(adjoining.length!==1||root.installed||!other||!len||q.reduce((sum,x,j)=>sum+x*v[j],0)/len<.999999||!close(prev.outerDiameterMm,e.od)||!close(prev.wallThicknessMm,e.t)){c.hold("TOPOLOGY","This local pattern cannot append without an explicit matching collinear connection; author the junction/transition in 3D.");return;}
+  }
+ }
+ const scope=new Set(spanIds);
+ const moving=(a:Vec3,b:Vec3)=>a.some((v,j)=>!close(v,b[j]));
+ const nodes=g.points.map((p,j):PipingNodeSpec=>{
+  const existing=old?.nodes[j]??(j===0?root:undefined),position=p.p.map((v,k)=>origin[k]+v) as Vec3;
+  if(existing){
+   if(j>0&&moving(existing.positionM,position)&&(net.segments.some(s=>!scope.has(s.id)&&(s.startNodeId===existing.id||s.endNodeId===existing.id))||existing.supports?.length||existing.sbc||existing.deadLeg||existing.thermowell||existing.acousticSource||existing.kind==="anchor"||existing.kind==="guide"))c.hold("TOPOLOGY","Cannot move "+existing.label+" with adjoining geometry, restraints or attachments. Edit in 3D.");
+   if(j===0)return existing;
+   const changedPart=p.installed&&(!close(existing.installed?.sizeMm??NaN,p.installed.sizeMm)||(p.installed.branchMm!==undefined&&!close(existing.installed?.branchMm??NaN,p.installed.branchMm))||(p.installed.bodyOdMm!==undefined&&!close(existing.installed?.bodyOdMm??NaN,p.installed.bodyOdMm)));
+   return {...existing,...(moving(existing.positionM,position)?{positionM:position}:{}),...(changedPart&&p.installed?{installed:{...existing.installed,...p.installed,reference:"Reviewed 2D fitting-dimension update"}}:{}),...(p.branchOdMm!==undefined&&p.branchOdMm!==existing.branchOdMm?{branchOdMm:p.branchOdMm}:{})};
+  }
+  return {id:nodeIds[j],label:p.label,kind:p.kind,positionM:position,...(p.installed?{installed:p.installed}:{}),...(p.branchOdMm!==undefined?{branchOdMm:p.branchOdMm}:{})};
+ });
+ const spans=g.edges.map((e,j):PipingSegmentSpec=>{
+  const existing=old?.spans[j];
+  if(existing){
+   if(close(existing.outerDiameterMm,e.od)&&close(existing.wallThicknessMm,e.t))return existing;
+   if(existing.componentClass&&existing.componentClass!=="PIPE"||existing.componentGraphic){c.hold("SECTION","Non-plain source component section must be edited in 3D.");return existing;}
+   return {...existing,outerDiameterMm:e.od,wallThicknessMm:e.t,npsLabel:"OD "+e.od+" mm",schedule:"Custom",sectionSource:"Reviewed explicit method geometry"};
+  }
+  // Preserve explicit source phase and speed when physically usable; not invent an acoustic/slug load.
+  const source={...i,...(method==="transient"?{sound_m_s:i.wave_speed_m_s}:{}),...(method==="multiphase_slug"?{phase:"two_phase"}:{})};
+  return {id:spanIds[j],label:e.label,startNodeId:nodeIds[e.a],endNodeId:nodeIds[e.b],outerDiameterMm:e.od,wallThicknessMm:e.t,npsLabel:"OD "+e.od+" mm",schedule:"Custom",sectionSource:"Explicit EI local authoring; "+g.note,...service(source,method,c.host,c,e.od,e.t)};
+ });
+ if(c.issues.some(x=>x.severity==="HOLD"))return;
+ const byNode=new Map(nodes.map(n=>[n.id,n])),bySpan=new Map(spans.map(s=>[s.id,s]));
+ const candidate={...net,nodes:[...net.nodes.map(n=>byNode.get(n.id)??n),...nodes.filter(n=>!net.nodes.some(o=>o.id===n.id))],segments:[...net.segments.map(s=>bySpan.get(s.id)??s),...spans.filter(s=>!net.segments.some(o=>o.id===s.id))]};
+ const prior=new Set(installPiping(net).issues.map(x=>JSON.stringify(x)));
+ const issues=installPiping(candidate).issues.filter(x=>!prior.has(JSON.stringify(x)));
+ if(issues.length){for(const x of issues)c.hold("FITTING",x.message);return;}
+ if(intent.mode==="insert")c.review("LOCAL_GEOMETRY",g.note+" Service assumptions and source limitations remain visible.");
+ return {network:candidate,summary:(intent.mode==="insert"?"Inserted explicit local geometry: ":"Updated bound local geometry: ")+g.note};
+}
 function update(net:PipingNetworkSpec,intent:TransferIntent,c:Context):Candidate|undefined{
  const {method,inputs:i}=intent,s=c.host!,start=net.nodes.find(n=>n.id===s.startNodeId)!,end=net.nodes.find(n=>n.id===s.endNodeId)!;
  if(c.kind){const a=attachValues(method,i,c,c.attachment);if(!a)return;return {network:{...net,nodes:net.nodes.map(n=>n.id===c.attachment!.id?{...n,...a}:n)},summary:"Updated bound "+c.kind+" at "+c.attachment!.label};}
- if(method==="cavitation"||method==="transient"){c.hold("UNSUPPORTED","No reviewed editable transfer for this source-only hydraulic method.");return;}
+ if(isExplicitGeometryMethod(method))return explicitMechanism(net,intent,c,method);
  const [od,t]=dimension(i,method);if(!positive(od,t)||od!<=2*t!){c.hold("GEOMETRY","Enter valid explicit OD and wall.");return;}
  let nodes=net.nodes;
  if(["fit","mechanical","multiphase_slug"].includes(method)){
@@ -101,9 +151,8 @@ function service(i:EmpiricalFieldMap,method:TransferMethod,host:PipingSegmentSpe
 function insert(net:PipingNetworkSpec,intent:TransferIntent,c:Context):Candidate|undefined{
  const {method,inputs:i}=intent,attach=c.node;
  if(c.kind){const a=attachValues(method,i,c);if(!a||!attach)return;return {network:{...net,nodes:net.nodes.map(n=>n.id===attach.id?{...n,...a}:n)},summary:"Inserted "+c.kind+" at "+attach.label+" on explicitly selected host."};}
- if(method==="aiv_t27"||method==="bs7608_fatigue"||method==="multiphase_slug"||method==="transient"){
-  c.hold("SOURCE_GEOMETRY","This study does not define a complete editable "+method+" network. Author/review geometry in 3D and link the study; a generic run is not equivalent.");return;
- }
+ const legacyCatalogValve=method==="cavitation"&&i.pipe_id_m===undefined&&i.valve_ftf_mm===undefined&&i.valve_body_od_mm===undefined&&positive(numberInput(i,"od_m"),numberInput(i,"wall_m"),numberInput(i,"span_m"));
+ if(isExplicitGeometryMethod(method)&&!legacyCatalogValve&&(method!=="b313_elbow"||i.span_m!==undefined||i.outlet_m!==undefined))return explicitMechanism(net,intent,c,method);
  const [od,t]=dimension(i,method);
  if(!positive(od,t)||od!<=2*t!){c.hold("GEOMETRY","Enter explicit positive OD and wall with a positive bore. No geometry created from missing inputs.");return;}
  const base:Vec3=attach?[...attach.positionM]:[0,0,0],startId=attach?.id??newId("node"),nodes:PipingNodeSpec[]=attach?net.nodes:[...net.nodes,{id:startId,label:"Origin",kind:"anchor",positionM:base}];
@@ -136,7 +185,7 @@ export function planEmpiricalTransfer(net:PipingNetworkSpec,intent:TransferInten
  const c=validateTransfer(net,intent),sourceKey=transferKey(net,intent.revision);
  let candidate:Candidate|undefined;
  if(!c.issues.some(x=>x.severity==="HOLD"))candidate=intent.mode==="insert"?insert(net,intent,c):update(net,intent,c);
- const issues:TransferIssue[]=c.issues;
+ const issues:TransferIssue[]=[...new Map(c.issues.map(x=>[JSON.stringify(x),x])).values()];
  if(candidate&&intent.mode==="insert"){
   const history=issues.filter(x=>x.severity==="REVIEW").map(x=>x.code+": "+x.message);
   if(history.length){const ids=new Set(net.segments.map(s=>s.id));candidate={...candidate,network:{...candidate.network,segments:candidate.network.segments.map(s=>ids.has(s.id)?s:{...s,sectionHistory:[...(s.sectionHistory??[]),...history]})}};}

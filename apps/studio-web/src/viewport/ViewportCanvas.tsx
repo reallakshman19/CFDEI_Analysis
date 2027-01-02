@@ -176,6 +176,7 @@ export const ViewportCanvas = forwardRef<ViewportCanvasHandle, ViewportCanvasPro
   ) {
     const canvasRef = useRef<HTMLCanvasElement | null>(null);
     const engineRef = useRef<ViewportEngine | null>(null);
+    const pendingPipingRef=useRef<Parameters<ViewportEngine["setPipingNetwork"]>|null>(null); // Parent may supply model before async GPU initialization.
     const viewCubeRef = useRef<ViewCubeHandle | null>(null);
     const statsHudRef = useRef<HTMLDivElement | null>(null);
     const hoverHudRef = useRef<HTMLSpanElement | null>(null);
@@ -272,6 +273,7 @@ export const ViewportCanvas = forwardRef<ViewportCanvasHandle, ViewportCanvasPro
           engineRef.current = engine;
           const initialDoc = useSceneStore.getState().document;
           if (initialDoc.activeCamera) engine.setCamera(initialDoc.activeCamera);
+          if(pendingPipingRef.current)engine.setPipingNetwork(...pendingPipingRef.current);
           void syncDocumentToViewport(engine, kernel, initialDoc, syncedIds, nodeSignatures, syncAbort.signal, onStatusRef.current);
 
           unsubStore = useSceneStore.subscribe((state, prev) => {
@@ -346,8 +348,8 @@ export const ViewportCanvas = forwardRef<ViewportCanvasHandle, ViewportCanvasPro
         centerlines(enabled,ratio,combine,solid){engineRef.current?.centerlines(enabled,ratio,combine,solid);},
         studyArrow(pos,d,m){engineRef.current?.studyArrow(pos,d,m);},
         pipeAt(x,y){return engineRef.current?.pipeAt(x,y)??null;},
-        setPipingNetwork(spec, report, selectedId = null) { engineRef.current?.setPipingNetwork(spec, report, selectedId); },
-        clearPipingNetwork() { engineRef.current?.clearPipingNetwork(); },
+        setPipingNetwork(spec, report, selectedId = null) { pendingPipingRef.current=[spec,report,selectedId]; engineRef.current?.setPipingNetwork(spec, report, selectedId); },
+        clearPipingNetwork() { pendingPipingRef.current=null; engineRef.current?.clearPipingNetwork(); },
         setShellSubmodel(data) { engineRef.current?.setShellSubmodel(data); },
         setPipeStressOverlay(spec, res, sc = 25) { engineRef.current?.setPipeStressOverlay(spec, res, sc); },
         setOpenFoamSliceOverlay(slice, f = "velocity") { engineRef.current?.setOpenFoamSliceOverlay(slice, f); },
