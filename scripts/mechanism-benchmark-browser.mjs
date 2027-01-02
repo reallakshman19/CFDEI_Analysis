@@ -29,7 +29,7 @@ try{
  const [dirtyDownload]=await Promise.all([page.waitForEvent("download"),click("Export network JSON")]);const dirtyNet=JSON.parse(await readFile(await dirtyDownload.path(),"utf8"));
  await click("Benchmarks");
  await inp("Benchmark mechanism").waitFor();await inp("Benchmark mechanism").selectOption("ALL");
- const ids=await inp("Benchmark case").locator("option").evaluateAll(o=>o.map(v=>v.value));check("catalogue 35 empirical plus six physical",ids.length,41);
+ const ids=await inp("Benchmark case").locator("option").evaluateAll(o=>o.map(v=>v.value));check("catalogue 35 empirical plus seven physical",ids.length,42);
  await inp("Benchmark mechanism").selectOption("AIV");
  check("AIV three distinct controls",await inp("Benchmark case").locator("option").count(),3);
  for(const [id,expected] of [["EI08-AIV-D2-RELIEF",164.68326964253205],["EI08-AIV-D2-RECYCLE",159.3667225476451]]){
@@ -104,6 +104,15 @@ try{
  }
  for(let n=0;n<3;n++)assert(surge.rows[n].receipt.result.history.every((h,i)=>Math.abs(h.tipAxialM+surge.rows[n+3].receipt.result.history[i].tipAxialM)<1e-10));
  check("surge engineering hold",surge.engineeringStatus,"HOLD_PHYSICAL_SURGE_FATIGUE");await shot("surge-transient-solved");
+ await click("Return to project canvas");
+ await inp("Benchmark mechanism").selectOption("SBC");await inp("Benchmark case").selectOption("SBC-01");assert(await b("Run FEA").isDisabled());await click("Load to 3D");await page.getByText(/Isolated benchmark overlay/).waitFor();await click("Load & check");
+ const sbc=await receipt("SBC-01");check("SBC source check",sbc.status,"PASS");assert.equal(sbc.inputs.tip_force_n,10);await shot("SBC-original");
+ await inp("Benchmark mechanism").selectOption("Thermowell");await inp("Benchmark case").selectOption("TW-TT-001");assert(await b("Run FEA").isDisabled());await click("Load to 3D");await page.getByText(/Root OD.*Tip OD/).waitFor();await click("Load & check");
+ const tw=await receipt("TW-TT-001");check("TW source check",tw.status,"PASS");check("published excitation separate",tw.published.excitation_hz,100.8);await shot("TW-tapered");
+ await inp("Benchmark case").selectOption("CA-EI08-UNIFORM-APPENDAGE");assert(await b("Run CFD").isDisabled());await click("Run FEA");await page.getByText("PASS · numerical control only",{exact:true}).waitFor({timeout:180000});
+ const app=await receipt("appendage-fe");check("12 fresh uniform FE runs",app.rows.length,12);check("TypeScript scope",app.rows.every(r=>r.runtime==="TYPESCRIPT_BEAM_FE"&&r.passed),true);
+ for(const row of app.rows){const v=row.result,expected=row.tip===0?[60.359002,56.132732]:[31.330722,30.700689];assert(Math.abs(v.dryFrequencyHz/expected[0]-1)<.001);assert(Math.abs(v.wetFrequencyHz/expected[1]-1)<.001);assert(Math.abs(v.signedRootMomentNm/(row.load*.6**2/2)-1)<1e-6);assert(Math.sign(v.staticTipM)===Math.sign(row.load));assert(Math.sign(v.signedRootStressPa)===Math.sign(row.load));}
+ check("appendage engineering hold",app.engineeringStatus,"HOLD_WELD_WAKE_MOUNTING_FATIGUE");await shot("appendage-fe-solved");
  await click("Return to project canvas");await click("3D Model");
  check("dirty project remains dirty",await b(/^Save \*/).isVisible(),true);
  check("undo history label retained",await b("Undo").getAttribute("title"),undoBefore);

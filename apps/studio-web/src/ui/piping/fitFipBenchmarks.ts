@@ -3,7 +3,7 @@ import type {ShellSubmodelRenderData} from "@g3d/viewport-gpu";
 export const FIT_PSD_ID="CA-EI02-COHERENT-POINT-FORCE-PSD",FIP_CAP_ID="CA-EI03-COHERENT-CAP-HARMONIC",FIT_ROUND_ID="CA-EI02-LAMINAR-ROUND-PIPE";
 export const FIT_FIP_PHYSICAL=[FIT_PSD_ID,FIP_CAP_ID,FIT_ROUND_ID] as const;
 export const FIT_FIP_MESHES=[4,8,16] as const;
-export type SourceTube={lengthM:number;outerDiameterM:number;innerDiameterM:number;kind:"SPAN"|"BORE_ONLY";description:string;reportedFlowBoreM?:number;mainBoreM?:number};
+export type SourceTube={lengthM:number;outerDiameterM:number;tipOuterDiameterM?:number;innerDiameterM:number;kind:"SPAN"|"BORE_ONLY";description:string;reportedFlowBoreM?:number;mainBoreM?:number};
 const positive=(n:unknown):number=>{if(typeof n!=="number"||!Number.isFinite(n)||n<=0)throw Error("Missing/invalid source dimension");return n;};
 export function empiricalTube(c:EmpiricalBenchmarkCase,engine:EmpiricalCalculatorPort):SourceTube{
  if(c.methodId==="fit"){
@@ -21,12 +21,12 @@ export function empiricalTube(c:EmpiricalBenchmarkCase,engine:EmpiricalCalculato
 /** Canonical display, not a solved shell mesh. The two surfaces/end rings represent exact wall thickness when supplied. */
 export function tubeOverlay(t:SourceTube):ShellSubmodelRenderData{
  const n=32,nx=16,coords:number[]=[],q:number[]=[],regions:number[]=[];
- const add=(radius:number,region:number)=>{
-  const base=coords.length/3;for(let j=0;j<=nx;j++)for(let i=0;i<n;i++)coords.push(j*t.lengthM/nx,radius*Math.cos(2*Math.PI*i/n),radius*Math.sin(2*Math.PI*i/n));
+ const add=(radius:number,region:number,tip=radius)=>{
+  const base=coords.length/3;for(let j=0;j<=nx;j++)for(let i=0;i<n;i++)coords.push(j*t.lengthM/nx,(radius+(tip-radius)*j/nx)*Math.cos(2*Math.PI*i/n),(radius+(tip-radius)*j/nx)*Math.sin(2*Math.PI*i/n));
   for(let j=0;j<nx;j++)for(let i=0;i<n;i++){const a=base+j*n+i,b=base+j*n+(i+1)%n;q.push(a,b,b+n,a+n);regions.push(region);}
   return base;
  };
- const a=add(t.outerDiameterM/2,0);
+ const a=add(t.outerDiameterM/2,0,(t.tipOuterDiameterM??t.outerDiameterM)/2);
  if(t.kind==="SPAN"){const b=add(t.innerDiameterM/2,2);for(const j of [0,nx])for(let i=0;i<n;i++){const k=j*n+i,h=j*n+(i+1)%n;q.push(a+k,b+k,b+h,a+h);regions.push(2);}}
  return {nodeCoordsF32:Float32Array.from(coords),quadConnU32:Uint32Array.from(q),elemRegion:Uint8Array.from(regions),weldToeRing:new Uint32Array()};
 }

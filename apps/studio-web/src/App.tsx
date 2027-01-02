@@ -375,7 +375,7 @@ export function App({
             )}
           </main>
           {workbench && <Suspense fallback={<div>Loading piping tools…</div>}>
-            <ModelWorkbench shell={shellPsdEngine} fluid={fluidEngine} exporter={cfdExporter} benchmarkMode={active=>{benchmarkMode.current=active;}} engines={{empirical:empiricalEngine,beam:pipeStressPort,tee:teeSubmodelPort,acoustic:acousticNetPort}} viewport={viewportRef} key={pipingNet.id} doc={doc} net={pipingNet} report={pipingReport} rows={schedules} sel={pipingSel}
+            <ModelWorkbench dynamics={dynamicsEngine} shell={shellPsdEngine} fluid={fluidEngine} exporter={cfdExporter} benchmarkMode={active=>{benchmarkMode.current=active;}} engines={{empirical:empiricalEngine,beam:pipeStressPort,tee:teeSubmodelPort,acoustic:acousticNetPort}} viewport={viewportRef} key={pipingNet.id} doc={doc} net={pipingNet} report={pipingReport} rows={schedules} sel={pipingSel}
               dirty={dirty} commit={setPipingNet} pick={setPipingSel} draw={drawRoute} focused={canvasFocused}
               status={status} save={saveProject} open={()=>fileInputRef.current?.click()}
               templates={()=>{void onEnsureEngineeringPorts?.();setWorkspace("empirical");setCanvasFocused(false);}}
