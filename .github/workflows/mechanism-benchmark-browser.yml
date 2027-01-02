@@ -6,6 +6,10 @@ on:
       - 'apps/studio-web/src/ui/piping/BenchmarkStudyPanel.tsx'
       - 'apps/studio-web/src/ui/piping/benchmarkStudies.ts'
       - 'apps/studio-web/src/ui/piping/caG05Benchmark.ts'
+      - 'apps/studio-web/src/ui/piping/slugBenchmark.ts'
+      - 'apps/studio-web/src/ui/piping/SlugBenchmarkPanel.tsx'
+      - 'apps/studio-web/public/benchmarks/slug/**'
+      - 'apps/studio-web/tests/slugBenchmark.test.ts'
       - 'apps/studio-web/src/ui/piping/mechanicalFatigueBenchmark.ts'
       - 'apps/studio-web/src/ui/piping/MechanicalFatigueBenchmarkPanel.tsx'
       - 'apps/studio-web/tests/mechanicalFatigueBenchmark.test.ts'
@@ -44,7 +48,7 @@ jobs:
           node-version: '24'
           cache: npm
       - run: npm ci
-      - run: npm run typecheck:src && npm run typecheck:test && npm test -- apps/studio-web/tests/mechanismBenchmarkStudies.test.ts apps/studio-web/tests/caG05Benchmark.test.ts apps/studio-web/tests/fitFipBenchmark.test.ts apps/studio-web/tests/surgeBenchmark.test.ts apps/studio-web/tests/appendageBenchmark.test.ts apps/studio-web/tests/mechanicalFatigueBenchmark.test.ts apps/studio-web/tests/empiricalTab.test.ts apps/studio-web/tests/archBoundaries.test.ts
+      - run: npm run typecheck:src && npm run typecheck:test && npm test -- apps/studio-web/tests/mechanismBenchmarkStudies.test.ts apps/studio-web/tests/caG05Benchmark.test.ts apps/studio-web/tests/fitFipBenchmark.test.ts apps/studio-web/tests/surgeBenchmark.test.ts apps/studio-web/tests/appendageBenchmark.test.ts apps/studio-web/tests/mechanicalFatigueBenchmark.test.ts apps/studio-web/tests/slugBenchmark.test.ts apps/studio-web/tests/empiricalTab.test.ts apps/studio-web/tests/archBoundaries.test.ts
       - run: npm run build && npm run check:dist
       - run: npm install --no-save --package-lock=false playwright@1.51.1 && npx playwright install --with-deps chromium
       - name: Exact packaged browser benchmark and ISO preservation

@@ -1,3 +1,5 @@
+import {SLUG_IDS} from "./slugBenchmark";
+import {SlugBenchmarkPanel} from "./SlugBenchmarkPanel";
 import {MECHANICAL_ID,HAND_FATIGUE_ID} from "./mechanicalFatigueBenchmark";
 import {MechanicalFatigueBenchmarkPanel} from "./MechanicalFatigueBenchmarkPanel";
 import {APPENDAGE_ID,isAppendageSource,appendageSourceTube} from "./appendageBenchmark";
@@ -53,7 +55,7 @@ export function BenchmarkStudyPanel({empirical,shell,fluid,exporter,beam,dynamic
       <option value="ALL">All ({registry.length})</option>{[...new Set(registry.map(r=>r.mechanism))].map(m=><option key={m}>{m}</option>)}</select></label>
     <label>Benchmark<select aria-label="Benchmark case" value={selected?.id??""} onChange={e=>select(e.target.value)}>
       {filtered.map(r=><option key={r.id} value={r.id}>{r.label} · {r.id}</option>)}</select></label>
-    {selected&&(selected.id===MECHANICAL_ID||selected.id===HAND_FATIGUE_ID)?<MechanicalFatigueBenchmarkPanel key={selected.id} id={selected.id} beam={beam} dynamics={dynamics} show3D={show3D}/>:selected?.id===APPENDAGE_ID?<AppendageBenchmarkPanel engine={dynamics} show3D={show3D}/>:selected?.id===SURGE_ID?<SurgeBenchmarkPanel beam={beam} show3D={show3D}/>:selected&&FIT_FIP_PHYSICAL.some(id=>id===selected.id)?<FitFipBenchmarkPanel key={selected.id} id={selected.id} beam={beam} exporter={exporter} show3D={show3D}/>:selected?.id===CA_G05_ID?<CaG05BenchmarkPanel fluid={fluid} exporter={exporter} show3D={show3D}/>:selected&&capabilities&&<>
+    {selected&&SLUG_IDS.some(id=>id===selected.id)?<SlugBenchmarkPanel key={selected.id} id={selected.id} fluid={fluid} exporter={exporter} show3D={show3D}/>:selected&&(selected.id===MECHANICAL_ID||selected.id===HAND_FATIGUE_ID)?<MechanicalFatigueBenchmarkPanel key={selected.id} id={selected.id} beam={beam} dynamics={dynamics} show3D={show3D}/>:selected?.id===APPENDAGE_ID?<AppendageBenchmarkPanel engine={dynamics} show3D={show3D}/>:selected?.id===SURGE_ID?<SurgeBenchmarkPanel beam={beam} show3D={show3D}/>:selected&&FIT_FIP_PHYSICAL.some(id=>id===selected.id)?<FitFipBenchmarkPanel key={selected.id} id={selected.id} beam={beam} exporter={exporter} show3D={show3D}/>:selected?.id===CA_G05_ID?<CaG05BenchmarkPanel fluid={fluid} exporter={exporter} show3D={show3D}/>:selected&&capabilities&&<>
       <p className="mf-note">{selected.id}</p><p>{selected.source}</p><p className="mf-alert">{selected.limit}</p>
       <dl className="mf-benchmark-status">{Object.entries(capabilities).map(([k,v])=><div key={k}><dt>{k==="coupled"?"CFD → FEA":k.toUpperCase()}</dt><dd>{label(v)}</dd></div>)}</dl>
       <button className="mf-primary" disabled={selected.kind!=="empirical"||!empirical} onClick={runCheck}>Load &amp; check</button>

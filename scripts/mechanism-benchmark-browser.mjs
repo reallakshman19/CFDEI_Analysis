@@ -29,7 +29,7 @@ try{
  const [dirtyDownload]=await Promise.all([page.waitForEvent("download"),click("Export network JSON")]);const dirtyNet=JSON.parse(await readFile(await dirtyDownload.path(),"utf8"));
  await click("Benchmarks");
  await inp("Benchmark mechanism").waitFor();await inp("Benchmark mechanism").selectOption("ALL");
- const ids=await inp("Benchmark case").locator("option").evaluateAll(o=>o.map(v=>v.value));check("catalogue 35 empirical plus nine controls",ids.length,44);
+ const ids=await inp("Benchmark case").locator("option").evaluateAll(o=>o.map(v=>v.value));check("catalogue 35 empirical plus twelve controls",ids.length,47);
  await inp("Benchmark mechanism").selectOption("AIV");
  check("AIV three distinct controls",await inp("Benchmark case").locator("option").count(),3);
  for(const [id,expected] of [["EI08-AIV-D2-RELIEF",164.68326964253205],["EI08-AIV-D2-RECYCLE",159.3667225476451]]){
@@ -125,6 +125,28 @@ try{
  check("same fixed-fiber fatigue witness",mech.rows.every(r=>r.fibers.every(f=>f.passed)),true);check("mechanical engineering hold",mech.engineeringStatus,"HOLD_PHYSICAL_EXCITATION_WELD_FATIGUE");await shot("mechanical-linked-fatigue");
  await click("Return to project canvas");await inp("Benchmark mechanism").selectOption("Fatigue");await inp("Benchmark case").selectOption("CA-EI09-HAND-HISTORY");assert(await b("Load to 3D").isDisabled());assert(await b("Run FEA").isDisabled());assert(await b("Run CFD").isDisabled());assert.equal(await page.getByRole("region",{name:"Linked mechanical fatigue benchmark result"}).count(),0);
  await click("Load & check");await page.getByRole("region",{name:"Hand fatigue benchmark result"}).waitFor();const hand=await receipt("fatigue-hand");check("hand fatigue remains separate",hand.passed,true);check("hand history cycles",hand.result.blockResults.map(b=>b.cycles),[20,10]);assert(Math.abs(hand.result.totalDamage-.0002064)<1e-12);await shot("fatigue-hand");
+ await inp("Benchmark mechanism").selectOption("Multiphase slugging");await inp("Benchmark case").selectOption("CA-G04-WASP-SLUG-REPLAY");assert(await b("Run CFD").isDisabled());assert(await b("Run FEA").isDisabled());
+ await click("View 37 m source bore");await page.getByText(/Isolated benchmark overlay/).waitFor();await shot("slug-wasp-source-bore");
+ await click("Replay CFD & check");await page.getByRole("region",{name:"Slug CFD replay result"}).waitFor();
+ for(const tag of ["coarse","fine","fine_time","fine_seed"]){
+  await inp("Archived slug case").selectOption(tag);
+  for(const t of ["0.7","0.8","0.9"]){
+   await inp("Slug threshold").selectOption(t);const w=await receipt("slug-"+tag+"-"+t);await page.waitForTimeout(700);
+   assert.equal(w.execution,"REPLAYED_ACTUAL_SOLVER_RECEIPT");assert.equal(w.freshCfd,false);assert.equal(w.fea,"SOURCE_REQUIRED");
+   assert(Math.abs(w.rows[2].qualifiedWindowS-5.866692058655494)<1e-12);assert(Math.abs(w.rows[3].qualifiedWindowS-5.723862121500667)<1e-12);assert.equal(w.rows[6].qualifiedCount,null);assert.equal(w.rows[6].qualifiedHz,null);assert.equal(w.rows[6].qualifiedState,"NOT_PAIRABLE_NO_DOWNSTREAM_STATION");if(tag==="fine_seed"&&t==="0.7"){assert.equal(w.rows[3].rawCount,3);assert.equal(w.rows[3].qualifiedCount,2);assert(Math.abs(w.rows[3].qualifiedHz-.34941442640404574)<1e-12);}if(tag==="fine"&&t==="0.7"){assert.equal(w.rows[3].rawCount,2);assert.equal(w.rows[3].qualifiedCount,0);}
+  }
+  const [d]=await Promise.all([page.waitForEvent("download"),click("Export exact CFD deck")]);await d.saveAs(resolve(out,"slug_"+tag+".tar"));
+ }
+ check("12 WASP archived threshold/mesh journeys",12,12);await shot("slug-wasp-replay");
+ await click("Return to project canvas");await inp("Benchmark case").selectOption("CA-H02-MOHMMED-SLUG-REPLAY");assert(await b("Run FEA").isDisabled());await click("Replay CFD & check");await page.getByRole("region",{name:"Slug CFD replay result"}).waitFor();
+ for(const tag of ["h02_coarse","h02_fine"]){await inp("Archived slug case").selectOption(tag);
+  for(const t of ["0.8","0.85","0.9"]){await inp("Slug threshold").selectOption(t);const h=await receipt("slug-"+tag+"-"+t);await page.waitForTimeout(700);assert.equal(h.h02.speedQualifiedEvents,0);assert.equal(h.h02.meanTransitLengthProxyOverD,null);assert.equal(h.h02.publishedApproxHz,.671841);assert(h.h02.observationSeconds>=30);}
+  const [d]=await Promise.all([page.waitForEvent("download"),click("Export exact CFD deck")]);await d.saveAs(resolve(out,tag+".tar"));
+ }
+ check("6 H02 source-qualified replay journeys",6,6);await shot("slug-h02-replay");
+ await inp("Benchmark case").selectOption("CA-EI07-PRESCRIBED-ELBOW-MOMENTUM");assert(await b("Run FEA").isDisabled());assert(await b("Run CFD").isDisabled());
+ for(const length of [.4,.1])for(const rot of ["original","rotated"]){await inp("Plug length").selectOption(String(length));await inp("Elbow rotation").selectOption(rot);await click("Run analytical momentum");await page.getByText("PASS · numerical control only",{exact:true}).waitFor();const q=await receipt("slug-elbow-"+length+"-"+rot);await page.waitForTimeout(700);assert(q.passed);assert(q.maxForceErrorN<.0001);assert(q.impulseErrorPct<.2);assert.equal(q.result.status,"HOLD_TOTAL_FORCE_AND_STRUCTURAL_TRANSFER");if(length===.1){assert(Math.abs(q.maxExcess-15.389400725088148)<1e-7);assert(Math.abs(q.referenceImpulse[0]-1.5550883635269477)<1e-10);assert(q.maxWet<q.result.bendLengthM);}}
+ check("four fresh signed elbow controls",4,4);await shot("slug-elbow-short-rotated");await click("Return to project canvas");
  await click("3D Model");
  check("dirty project remains dirty",await b(/^Save \*/).isVisible(),true);
  check("undo history label retained",await b("Undo").getAttribute("title"),undoBefore);
