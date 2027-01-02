@@ -8,7 +8,7 @@ describe("MF-B AIV benchmark registry",()=>{
  const engine=new EmpiricalEngine(),entries=benchmarkRegistry(engine);
  it("lists all 35 individual original controls before any run and replays sealed expected metrics",()=>{
    const empirical=entries.filter(e=>e.empirical);expect(empirical).toHaveLength(35);
-   expect(new Set(entries.map(e=>e.id)).size).toBe(36);
+   expect(new Set(entries.map(e=>e.id)).size).toBe(37);
    for(const e of empirical)expect(checkEmpiricalBenchmark(engine,e.empirical!).status,e.id).toBe("PASS");
    expect(engine.runReferenceBatch().passedCases).toBe(35);
  });

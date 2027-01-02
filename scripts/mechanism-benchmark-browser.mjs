@@ -29,7 +29,7 @@ try{
  const [dirtyDownload]=await Promise.all([page.waitForEvent("download"),click("Export network JSON")]);const dirtyNet=JSON.parse(await readFile(await dirtyDownload.path(),"utf8"));
  await click("Benchmarks");
  await inp("Benchmark mechanism").waitFor();await inp("Benchmark mechanism").selectOption("ALL");
- const ids=await inp("Benchmark case").locator("option").evaluateAll(o=>o.map(v=>v.value));check("catalogue 35 empirical plus one physical",ids.length,36);
+ const ids=await inp("Benchmark case").locator("option").evaluateAll(o=>o.map(v=>v.value));check("catalogue 35 empirical plus two physical",ids.length,37);
  await inp("Benchmark mechanism").selectOption("AIV");
  check("AIV three distinct controls",await inp("Benchmark case").locator("option").count(),3);
  for(const [id,expected] of [["EI08-AIV-D2-RELIEF",164.68326964253205],["EI08-AIV-D2-RECYCLE",159.3667225476451]]){
@@ -55,6 +55,19 @@ try{
  for(const level of r.rows){assert(100*Math.hypot(level.radialRealM-re,level.radialImagM-im)/Math.hypot(re,im)<5);assert(level.residual<=1e-6);}
  check("engineering qualification held",r.engineeringStatus,"HOLD_JUNCTION_FATIGUE_QUALIFICATION");
  await click("Show FEA phase-zero result in 3D");await shot("cylinder-solved");
+ await click("Return to project canvas");
+ await inp("Benchmark mechanism").selectOption("Cavitation / Flashing");
+ await inp("Benchmark case").selectOption("CA-G05-VENTURI-PRESSURE-TRANSFER");
+ check("fresh CFD unsupported",await b("Run CFD").isDisabled(),true);
+ await click("Load CFD wall to 3D");await page.getByText(/Verified original frame/).waitFor();await shot("cavitation-cfd-wall");
+ await click("Load to 3D");await page.getByText(/Reviewed structural midsurface/).waitFor();await shot("cavitation-shell");
+ const [deck]=await Promise.all([page.waitForEvent("download"),click("Export exact CFD deck")]);await deck.saveAs(resolve(out,"ca-g05-deck.tar"));
+ await click("Replay CFD → Run FEA");await page.getByRole("region",{name:"Coupled benchmark result"}).waitFor({timeout:180000});
+ const coupled=await receipt("ca-g05-replay-fea"),c=coupled.comparison;
+ check("fresh FEA versus verified archived CFD",c.cfd,"REPLAYED_VERIFIED_ARCHIVE");check("new structural execution",c.fea,"FRESH_EXECUTION");
+ check("all signed measures numerically matched",c.status,"PASS");check("33 pressure frames",c.sourceFrames,33);check("257 new responses",c.responseSamples,257);
+ check("physical qualification held",c.engineeringStatus,"HOLD_DYNAMIC_WELD_FATIGUE_QUALIFICATION");assert(c.balance<1e-10);assert(c.residual<1e-6);
+ await shot("cavitation-replay-fea");
  await click("Return to project canvas");await click("3D Model");
  check("dirty project remains dirty",await b(/^Save \*/).isVisible(),true);
  check("undo history label retained",await b("Undo").getAttribute("title"),undoBefore);

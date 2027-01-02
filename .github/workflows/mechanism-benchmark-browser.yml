@@ -5,6 +5,10 @@ on:
       - 'apps/studio-web/src/App.tsx'
       - 'apps/studio-web/src/ui/piping/BenchmarkStudyPanel.tsx'
       - 'apps/studio-web/src/ui/piping/benchmarkStudies.ts'
+      - 'apps/studio-web/src/ui/piping/caG05Benchmark.ts'
+      - 'apps/studio-web/src/ui/piping/CaG05BenchmarkPanel.tsx'
+      - 'apps/studio-web/public/benchmarks/ca-g05/**'
+      - 'apps/studio-web/tests/caG05Benchmark.test.ts'
       - 'apps/studio-web/src/ui/piping/ModelWorkbench.tsx'
       - 'apps/studio-web/src/ui/piping/workbench.css'
       - 'apps/studio-web/tests/mechanismBenchmarkStudies.test.ts'
@@ -26,7 +30,7 @@ jobs:
           node-version: '24'
           cache: npm
       - run: npm ci
-      - run: npm run typecheck:src && npm run typecheck:test && npm test -- apps/studio-web/tests/mechanismBenchmarkStudies.test.ts apps/studio-web/tests/empiricalTab.test.ts apps/studio-web/tests/archBoundaries.test.ts
+      - run: npm run typecheck:src && npm run typecheck:test && npm test -- apps/studio-web/tests/mechanismBenchmarkStudies.test.ts apps/studio-web/tests/caG05Benchmark.test.ts apps/studio-web/tests/empiricalTab.test.ts apps/studio-web/tests/archBoundaries.test.ts
       - run: npm run build && npm run check:dist
       - run: npm install --no-save --package-lock=false playwright@1.51.1 && npx playwright install --with-deps chromium
       - name: Exact packaged browser benchmark and ISO preservation

@@ -21,12 +21,12 @@ import "./workbench.css";
 
 import {StudyPanel} from "./StudyPanel";
 import {BenchmarkStudyPanel} from "./BenchmarkStudyPanel";
-import type {ShellPsdPort} from "@g3d/core-contracts";
+import type {ShellPsdPort,FluidDynamicsPort,CfdExporterPort} from "@g3d/core-contracts";
 import {IsoDrawCanvas} from "./IsoDrawCanvas";
 import {ValidateFixPanel} from "./ValidateFixPanel";
 import type {Engines} from "./meshStudies";
 type Props={
- engines:Engines; shell?:ShellPsdPort; benchmarkMode?:(active:boolean)=>void;
+ engines:Engines; shell?:ShellPsdPort; fluid?:FluidDynamicsPort; exporter?:CfdExporterPort; benchmarkMode?:(active:boolean)=>void;
  viewport:MutableRefObject<ViewportCanvasHandle|null>;report:PipingScreeningReport|null;doc:Generic3dDocument;net:Net;rows:readonly PipeScheduleInfo[];sel:Hit|null;dirty:boolean;
  pick:(h:Hit|null)=>void;commit:(net:Net,label:string)=>void;save:()=>void;open:()=>void;
  templates?:()=>void;exit:()=>void;fit:()=>void;solve:()=>void;exportXml:()=>void;status:string;focused:boolean;
@@ -274,7 +274,7 @@ export default function ModelWorkbench(p:Props) {
         else warn(i.id+" · "+i.message);
       }}>{i.code} · {i.message}</button>)}
     </>}
-    {tab==="Benchmarks"&&<BenchmarkStudyPanel empirical={p.engines.empirical} shell={p.shell} show3D={displayBenchmark}/>}
+    {tab==="Benchmarks"&&<BenchmarkStudyPanel empirical={p.engines.empirical} shell={p.shell} fluid={p.fluid} exporter={p.exporter} show3D={displayBenchmark}/>}
     {(tab==="Analysis"||tab==="Results")&&<StudyPanel commit={commit} key={p.doc.engineering?.pipingRevision}
       state={p.doc.engineering??{pipingNetwork:net}} layout={layout} engines={p.engines} viewport={p.viewport} results={tab==="Results"}
       selected={sel?.id} pick={id=>pick({kind:"node",id})} show={show} saved={<>

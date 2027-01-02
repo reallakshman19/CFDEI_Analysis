@@ -1,15 +1,17 @@
+import {CaG05BenchmarkPanel} from "./CaG05BenchmarkPanel";
+import {CA_G05_ID} from "./caG05Benchmark";
 import {useEffect,useMemo,useRef,useState} from "react";
-import type {EmpiricalCalculatorPort,ShellPsdPort,DirectCylinderHarmonicResult} from "@g3d/core-contracts";
+import type {EmpiricalCalculatorPort,ShellPsdPort,DirectCylinderHarmonicResult,FluidDynamicsPort,CfdExporterPort} from "@g3d/core-contracts";
 import type {ShellSubmodelRenderData} from "@g3d/viewport-gpu";
 import {AIV_CYLINDER_ID,AIV_CYLINDER_MESHES,benchmarkRegistry,benchmarkCapabilities,checkEmpiricalBenchmark,cylinderReference,cylinderSpec,cylinderPreview,cylinderResultOverlay,runCylinderBenchmark,type compareCylinderResult} from "./benchmarkStudies";
 import {triggerTextDownload} from "../eiReportExporter";
 
 type EmpReceipt=ReturnType<typeof checkEmpiricalBenchmark>;
 type FeRow=ReturnType<typeof compareCylinderResult>;
-type Props={empirical?:EmpiricalCalculatorPort;shell?:ShellPsdPort;show3D:(data:ShellSubmodelRenderData|null)=>void};
+type Props={empirical?:EmpiricalCalculatorPort;shell?:ShellPsdPort;fluid?:FluidDynamicsPort;exporter?:CfdExporterPort;show3D:(data:ShellSubmodelRenderData|null)=>void};
 const text=(v:number|string|null|undefined)=>typeof v==="number"?v.toPrecision(8):v??"—";
 const label=(s:string)=>s.replaceAll("_"," ");
-export function BenchmarkStudyPanel({empirical,shell,show3D}:Props){
+export function BenchmarkStudyPanel({empirical,shell,fluid,exporter,show3D}:Props){
   const registry=useMemo(()=>benchmarkRegistry(empirical),[empirical]);
   const [mechanism,setMechanism]=useState("AIV"),[id,setId]=useState(AIV_CYLINDER_ID),[view,setView]=useState<"model"|"result"|null>(null);
   const [emp,setEmp]=useState<EmpReceipt>(),[rows,setRows]=useState<FeRow[]>([]),[last,setLast]=useState<DirectCylinderHarmonicResult>();
@@ -43,7 +45,7 @@ export function BenchmarkStudyPanel({empirical,shell,show3D}:Props){
       <option value="ALL">All ({registry.length})</option>{[...new Set(registry.map(r=>r.mechanism))].map(m=><option key={m}>{m}</option>)}</select></label>
     <label>Benchmark<select aria-label="Benchmark case" value={selected?.id??""} onChange={e=>select(e.target.value)}>
       {filtered.map(r=><option key={r.id} value={r.id}>{r.label} · {r.id}</option>)}</select></label>
-    {selected&&capabilities&&<>
+    {selected?.id===CA_G05_ID?<CaG05BenchmarkPanel fluid={fluid} exporter={exporter} show3D={show3D}/>:selected&&capabilities&&<>
       <p className="mf-note">{selected.id}</p><p>{selected.source}</p><p className="mf-alert">{selected.limit}</p>
       <dl className="mf-benchmark-status">{Object.entries(capabilities).map(([k,v])=><div key={k}><dt>{k==="coupled"?"CFD → FEA":k.toUpperCase()}</dt><dd>{label(v)}</dd></div>)}</dl>
       <button className="mf-primary" disabled={selected.kind!=="empirical"||!empirical} onClick={runCheck}>Load &amp; check</button>

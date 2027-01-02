@@ -1,3 +1,4 @@
+import {CA_G05_ID} from "./caG05Benchmark";
 import type { DirectCylinderHarmonicResult, DirectCylinderHarmonicSpec, EmpiricalBenchmarkCase, EmpiricalCalculatorPort, ShellPsdPort } from "@g3d/core-contracts";
 import type { ShellSubmodelRenderData } from "@g3d/viewport-gpu";
 
@@ -29,10 +30,11 @@ export function benchmarkRegistry(engine?:EmpiricalCalculatorPort):BenchmarkEntr
     id:AIV_CYLINDER_ID,label:"Uniform smooth cylinder · complex harmonic pressure",mechanism:"AIV",kind:"physical",
     source:"CA-EI04 synthetic numerical control · reviewed harmonic pressure, no fluid solve",
     geometry:"exact",limit:"Exact structural control, 505 × 5 mm, L = 0.5 m. Prescribed spatially uniform harmonic pressure; CFD not applicable to this control. Not a valve source, junction or fatigue qualification.",
-  }];
+  },{id:CA_G05_ID,label:"Bubbly venturi · archived coherent pressure → transient shell",mechanism:"Cavitation / Flashing",kind:"physical",source:"CA-G05 exact numerical source, native reference and reviewed shell",geometry:"exact",limit:"Archived CFD replay only; fresh FEA on same verified source. No measured force or fatigue qualification."}];
 }
-export type BenchmarkCapability="READY"|"SOURCE_REQUIRED"|"NOT_APPLICABLE"|"ADAPTER_PENDING"|"ANALYTICAL_REFERENCE";
+export type BenchmarkCapability="READY"|"SOURCE_REQUIRED"|"NOT_APPLICABLE"|"ADAPTER_PENDING"|"ANALYTICAL_REFERENCE"|"VERIFIED_REPLAY"|"RUNNER_UNSUPPORTED";
 export function benchmarkCapabilities(e:BenchmarkEntry):Record<"check"|"geometry"|"cfd"|"fea"|"coupled",BenchmarkCapability>{
+  if(e.id===CA_G05_ID)return {check:"VERIFIED_REPLAY",geometry:"READY",cfd:"RUNNER_UNSUPPORTED",fea:"READY",coupled:"VERIFIED_REPLAY"};
   const exact=e.geometry==="exact"&&e.id===AIV_CYLINDER_ID;
   return {
     check:e.kind==="empirical"?"READY":"ANALYTICAL_REFERENCE",
