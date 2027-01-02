@@ -136,6 +136,7 @@ export interface EmpiricalTemplateRecord {
   linkedModelName?: string | null;
   linkedModelRevision?: number | null;
   nodeOrSegmentRef?: string | null;
+  attachmentNodeRef?: string | null;
   parameters: EmpiricalFieldMap;
   parameterBounds?: Record<string, {min:number; max:number; step:number}>;
   parameterUnits?: Record<string, string>;
@@ -145,7 +146,7 @@ export interface EmpiricalTemplateRecord {
   physicalReference?: {
     modelId:string; revision:number; segmentId:string; start:string; end:string;
     ports:{id:string;name:string;positionM:number[];supports:unknown[]}[];
-    axis:number[]; serviceInputs?:Record<string,string>;
+    attachmentNodeId?:string; axis:number[]; serviceInputs?:Record<string,string>;
   };
   geometrySeed?: Record<string, number | string | boolean>;
   calculationRevision: number;
@@ -168,6 +169,7 @@ export interface PersistedEmpiricalState {
   fieldOverrides?: Record<string,Record<string,boolean>>;
   linkIds?: Record<string,string>;
   segmentIds?: Record<string,string>;
+  attachmentIds?: Record<string,string>;
   receivedSeed?:number;
   linkModeByTab?: Partial<Record<Exclude<EmpiricalWorkspaceTabId, "benchmarks">, boolean>>;
   linkedModelRevisionByTab?: Partial<Record<Exclude<EmpiricalWorkspaceTabId, "benchmarks">, number | null>>;

@@ -133,19 +133,21 @@ describe("Continuity Diagnostics, Marker Dimension Fixer & TopoFix", () => {
 describe("Direct 3D Piping Insert & Rich Hardware Preview", () => {
   it("inserts FIT, B31.3 Elbow, Cavitation Valve, and Thermowell directly into a 3D Piping project without marker errors", () => {
     const base = emptyNetwork();
-    const fitIns = insertEmpiricalIntoPipingNetwork(base, "fit", INITIAL_EMPIRICAL_INPUTS.fit)!;
+    const fitIns = insertEmpiricalIntoPipingNetwork(base, "fit", INITIAL_EMPIRICAL_INPUTS.fit,undefined,undefined,true)!;
     expect(fitIns.network.segments.length).toBe(1);
     expect(installPiping(fitIns.network).issues).toEqual([]);
 
-    const elbIns = insertEmpiricalIntoPipingNetwork(fitIns.network, "b313_elbow", { ...INITIAL_EMPIRICAL_INPUTS.b313_elbow, bend_angle_deg: 90, bend_plane: "XZ" })!;
+    const elbIns = insertEmpiricalIntoPipingNetwork(fitIns.network, "b313_elbow", { ...INITIAL_EMPIRICAL_INPUTS.b313_elbow, bend_angle_deg: 90, bend_plane: "XZ" },fitIns.network.nodes.at(-1)!.id,fitIns.network.segments[0].id,true)!;
     expect(elbIns.network.nodes.some((n) => n.installed?.kind === "elbow")).toBe(true);
     expect(installPiping(elbIns.network).issues).toEqual([]);
 
-    const valveIns = insertEmpiricalIntoPipingNetwork(fitIns.network, "cavitation", INITIAL_EMPIRICAL_INPUTS.cavitation)!;
+    expect(insertEmpiricalIntoPipingNetwork(fitIns.network,"cavitation",INITIAL_EMPIRICAL_INPUTS.cavitation,fitIns.network.nodes.at(-1)!.id,fitIns.network.segments[0].id,true)).toBeNull();
+    const valveHost={...fitIns.network,lineClass:{nps:"6",schedule:"40",ratingClass:300 as const}};
+    const valveIns = insertEmpiricalIntoPipingNetwork(valveHost, "cavitation", {...INITIAL_EMPIRICAL_INPUTS.cavitation,od_m:.1683,wall_m:.00711,span_m:4},valveHost.nodes.at(-1)!.id,valveHost.segments[0].id,true)!;
     expect(valveIns.network.nodes.some((n) => n.installed?.kind === "valve")).toBe(true);
     expect(installPiping(valveIns.network).issues).toEqual([]);
 
-    const twIns = insertEmpiricalIntoPipingNetwork(fitIns.network, "thermowell_ptc193", INITIAL_EMPIRICAL_INPUTS.thermowell_ptc193, fitIns.network.nodes[0].id)!;
+    const twIns = insertEmpiricalIntoPipingNetwork(fitIns.network, "thermowell_ptc193", INITIAL_EMPIRICAL_INPUTS.thermowell_ptc193, fitIns.network.nodes[0].id,fitIns.network.segments[0].id,true)!;
     expect(twIns.network.nodes[0].thermowell?.lengthMm).toBeCloseTo(225);
 
     const bsPrev = buildEmpirical3dPreview("bs7608_fatigue", INITIAL_EMPIRICAL_INPUTS.bs7608_fatigue);

@@ -15,7 +15,9 @@ import { EmpiricalSubtabViews } from "./EmpiricalSubtabViews";
 import { EmpiricalTemplatesPanel } from "./EmpiricalTemplatesPanel";
 import { computeInputDigest, WORKSPACE_CATALOG } from "./empiricalModelBridge";
 import { exportEmpiricalJsonFile, exportMarkdownReceiptFile, exportTemplateJsonFile } from "./empiricalReportExport";
-import { buildEmpirical3dPreview, insertEmpiricalIntoPipingNetwork, syncPreviewIntoPipingNetwork } from "./empiricalToPipingPreview";
+import { buildEmpirical3dPreview, planEmpiricalTransfer } from "./empiricalToPipingPreview";
+import {acceptTransfer,attachmentKind,attachmentCandidates,type TransferIntent,type TransferPlan} from "./empiricalTransferValidation";
+import {isExplicitGeometryMethod,buildMechanismGeometry} from "./mechanismAuthoringGeometry";
 import { GeometryFields, geometryKeys } from "./GeometryFields";
 import { SpecBar } from "./SpecBar";
 import { fitUsUnits, formatDimValue, PARAM_BOUNDS, ProvenanceBadge } from "./parametric2dCore";
@@ -39,7 +41,7 @@ export interface EmpiricalWorkspaceProps {
 }
 
 function formatPlainStatus(snap: { revision: number; result: EmpiricalResult } | null, stale: boolean): string {
-  if (!snap) return "Ready to Check";
+  if (!snap) return "Not checked";
   if (stale) return "Modified · Recalc";
   const st = snap.result.domainStatus;
   if (st === "in_domain") return `In Method Domain · ${snap.result.band}`;
@@ -74,7 +76,15 @@ export function EmpiricalWorkspace({
   const staleState = method ? p.getTabStaleState(method) : { stale: false, reason: "" };
 
   const [target, setTarget] = useState("");
+  const [insertNode,setInsertNode]=useState("");
+  const [insertHost,setInsertHost]=useState("");
+  const [attachmentChoice,setAttachmentChoice]=useState("");
+  const [pendingTransfer,setPendingTransfer]=useState<TransferPlan>();
   const segment = method && curLinked ? p.segment(method) : target || linkedNetwork?.segments[0]?.id;
+  const selectedHost=linkedNetwork?.segments.find(s=>s.id===segment);
+  const kind=method?attachmentKind(method):undefined;
+  const choices=linkedNetwork&&selectedHost&&kind?attachmentCandidates(linkedNetwork,selectedHost,kind):[];
+  const selectedAttachment=curLinked&&method?p.attachment(method):choices.some(n=>n.id===attachmentChoice)?attachmentChoice:undefined;
   const us = method === "fit" && curInputs.units === "US" && engine;
   const drawing = useMemo(() => (us ? us.convertFitUnits(curInputs, "SI") : curInputs), [curInputs, us]);
   const toDraft = (patch: EmpiricalFieldMap) => {
@@ -87,7 +97,8 @@ export function EmpiricalWorkspace({
     if (method) p.updateField(method, key, toDraft({ [key]: value })[key] ?? "");
   };
   const ready = method && geometryKeys[method].some((k) => typeof drawing[k] === "number" && Number(drawing[k]) > 0);
-  const canApply = method && method !== "cavitation" && method !== "transient";
+  const canApply = !!method;
+  const geometryPlan=method&&isExplicitGeometryMethod(method)?buildMechanismGeometry(method,drawing):undefined;
   const preview3d = useMemo(() => (method && ready ? buildEmpirical3dPreview(method, drawing) : null), [method, drawing, ready]);
 
   const staleByTab = useMemo(() => {
@@ -108,43 +119,39 @@ export function EmpiricalWorkspace({
         setStatusBanner("Open a piping project or draw a segment in 3D Piping first.");
         return;
       }
-      setStatusBanner(p.syncTabFromModel(method, segment));
+      setStatusBanner(p.syncTabFromModel(method, segment,undefined,selectedAttachment));
     }
   };
 
-  const handlePushToModel = () => {
-    if (!method) return;
-    if (!curLinked || !linkedNetwork || !segment || !onSyncEditsToPiping || p.linkProblem(method)) {
-      setStatusBanner(p.linkProblem(method) || "Link a 3D pipe segment before updating.");
-      return;
-    }
-    const updated = syncPreviewIntoPipingNetwork(linkedNetwork, method, drawing, segment);
-    if (updated === linkedNetwork) {
-      setStatusBanner("Pipe ends are connected to downstream fittings — OD/Wall updated where compatible; use Insert in 3D to add a new span.");
-      return;
-    }
-    onSyncEditsToPiping(updated, `Updated ${meta?.shortLabel} geometry in 3D Piping`);
-    setStatusBanner("Updated 3D Pipe — click Refresh from 3D before re-checking.");
+  const currentTransfer=(mode:"insert"|"update"):TransferIntent|undefined=>method?{mode,method,inputs:drawing,hostId:mode==="update"?segment||undefined:insertHost||((linkedNetwork?.segments.length===1)?linkedNetwork.segments[0].id:undefined),nodeId:mode==="insert"?insertNode||undefined:undefined,attachmentId:mode==="update"?p.attachment(method):undefined,revision:linkedRevision}:undefined;
+  const runTransfer=(mode:"insert"|"update")=>{
+    setPendingTransfer(undefined);
+    if(!method||!onSyncEditsToPiping)return;
+    if(mode==="update"&&(!curLinked||!linkedNetwork||!segment||p.linkProblem(method))){setStatusBanner(p.linkProblem(method)||"Link a 3D pipe segment before updating.");return;}
+    const base=linkedNetwork??{id:"piping_3d_custom",name:"3D Piping Model",nodes:[],segments:[]},intent=currentTransfer(mode)!;
+    const plan=planEmpiricalTransfer(base,intent);
+    if(plan.status==="HOLD"||plan.status==="NO_CHANGE"){setStatusBanner(plan.summary);return;}
+    if(plan.status==="REVIEW"){setPendingTransfer(plan);setStatusBanner("Review transfer assumptions before committing. Existing model unchanged.");return;}
+    const accepted=acceptTransfer(plan,base,intent);
+    if(!accepted.accepted||!accepted.network){setStatusBanner(accepted.reason??"Transfer held.");return;}
+    onSyncEditsToPiping(accepted.network,plan.summary);setStatusBanner(plan.summary+" · Refresh linked study before re-checking.");
   };
-
-  const handleInsertTo3d = () => {
-    if (!method || !onSyncEditsToPiping) return;
-    const baseNet: PipingNetworkSpec = linkedNetwork ?? { id: "piping_3d_custom", name: "3D Piping Model", nodes: [], segments: [] };
-    const inserted = insertEmpiricalIntoPipingNetwork(baseNet, method, drawing);
-    if (!inserted) {
-      setStatusBanner(method === "b313_elbow"
-        ? "Check explicit OD, wall, bend radius and angle (0 < angle < 180°). A 180° return needs a separate route; imported source models stay protected."
-        : "Check dimensions or switch out of read-only imported models before inserting.");
-      return;
-    }
-    onSyncEditsToPiping(inserted.network, inserted.summary);
-    setStatusBanner(inserted.summary + " — click 3D Piping above to inspect.");
+  const confirmTransfer=()=>{
+    if(!pendingTransfer||!method||!onSyncEditsToPiping)return;
+    const base=linkedNetwork??{id:"piping_3d_custom",name:"3D Piping Model",nodes:[],segments:[]},intent=currentTransfer(pendingTransfer.intent.mode)!;
+    if(intent.mode==="update"&&p.linkProblem(method)){setStatusBanner(p.linkProblem(method));setPendingTransfer(undefined);return;}
+    const accepted=acceptTransfer(pendingTransfer,base,intent,true);
+    if(!accepted.accepted||!accepted.network){setStatusBanner(accepted.reason??"Transfer held.");setPendingTransfer(undefined);return;}
+    onSyncEditsToPiping(accepted.network,pendingTransfer.summary);setStatusBanner(pendingTransfer.summary+" · Template assumptions reviewed; engineering qualification remains HOLD.");setPendingTransfer(undefined);
   };
+  const handlePushToModel=()=>runTransfer("update");
+  const handleInsertTo3d=()=>runTransfer("insert");
 
   const activeTpl = method ? p.templates.find((t) => t.id === p.activeTemplateByTab[method]) : undefined;
   const hist = method ? p.historyByTab[method] : undefined;
-  const currentOdMm = typeof drawing.od_mm === "number" ? drawing.od_mm : typeof drawing.main_od_mm === "number" ? drawing.main_od_mm : typeof drawing.od_m === "number" ? drawing.od_m * 1000 : undefined;
-  const pressureBar = Number(drawing.pressure_bar ?? drawing.pressure_barg ?? 20) || 20;
+  const currentOdMm = typeof drawing.od_mm === "number" ? drawing.od_mm : typeof drawing.main_od_mm === "number" ? drawing.main_od_mm : typeof drawing.od_m === "number" ? drawing.od_m * 1000 : typeof drawing.pipe_id_m==="number"&&typeof drawing.wall_m==="number"?(drawing.pipe_id_m+2*drawing.wall_m)*1000:undefined;
+  const pressureValue=drawing.pressure_bar??drawing.pressure_barg;
+  const pressureBar=typeof pressureValue==="number"&&Number.isFinite(pressureValue)?pressureValue:undefined;
 
   return (
     <div onKeyDownCapture={(e) => {
@@ -197,6 +204,7 @@ export function EmpiricalWorkspace({
                     {linkedNetwork.segments.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
                   </select>
                 )}
+                {kind&&choices.length>0&&<label className="text-xs">Attachment <select aria-label="Source attachment" value={selectedAttachment??""} disabled={curLinked} onChange={e=>setAttachmentChoice(e.target.value)} className="max-w-40 rounded border border-slate-700 bg-slate-950"><option value="">Choose unique attachment</option>{choices.map(n=><option key={n.id} value={n.id}>{n.label} · {n.id}</option>)}</select></label>}
                 <button
                   type="button"
                   data-testid="link-model-btn"
@@ -235,6 +243,8 @@ export function EmpiricalWorkspace({
                     Update 3D Pipe
                   </button>
                 )}
+                {onSyncEditsToPiping&&linkedNetwork&&linkedNetwork.segments.length>1&&<label className="text-xs">Insert host <select aria-label="Insertion host" value={insertHost} onChange={e=>setInsertHost(e.target.value)} className="bg-slate-950 border border-slate-700"><option value="">Select explicit host</option>{linkedNetwork.segments.map(s=><option key={s.id} value={s.id}>{s.label} · {s.id}</option>)}</select></label>}
+                {onSyncEditsToPiping && linkedNetwork&&linkedNetwork.nodes.length>1&&<label className="text-xs">Insert at node <select aria-label="Insertion node" value={insertNode} onChange={e=>setInsertNode(e.target.value)} className="bg-slate-950 border border-slate-700"><option value="">Select explicit node</option>{linkedNetwork.nodes.map(n=><option key={n.id} value={n.id}>{n.label} · {n.id}</option>)}</select></label>}
                 {onSyncEditsToPiping && (
                   <button type="button" data-testid="insert-3d-btn" onClick={handleInsertTo3d}
                     className="inline-flex items-center gap-1 rounded border border-emerald-700 bg-emerald-950/70 px-2 py-1 text-[11px] text-emerald-200 hover:bg-emerald-900/70">
@@ -249,6 +259,7 @@ export function EmpiricalWorkspace({
                 </button>
               </div>
             </header>
+            {pendingTransfer&&<section aria-label="Transfer review" role="region" className="border border-amber-600 bg-amber-950/40 text-amber-100 p-2 text-xs"><strong>Review proposed 2D → 3D transfer</strong><p>{pendingTransfer.summary}</p><ul className="list-disc pl-4">{pendingTransfer.issues.map((x,j)=><li key={j}>{x.message}</li>)}</ul><button type="button" data-testid="confirm-transfer-btn" className="rounded bg-amber-700 px-2 py-1" onClick={confirmTransfer}>Confirm reviewed template</button> <button type="button" data-testid="cancel-transfer-btn" className="rounded bg-slate-700 px-2 py-1" onClick={()=>{setPendingTransfer(undefined);setStatusBanner("Transfer cancelled. Existing model unchanged.");}}>Cancel transfer</button></section>}
 
             <nav className="flex items-center justify-between border-b border-slate-800 bg-slate-950 px-3 py-1 text-[11px]">
               <div className="flex items-center gap-1">
@@ -281,6 +292,7 @@ export function EmpiricalWorkspace({
                 <SpecBar method={method} currentOdMm={currentOdMm} designTempC={designTempC} pressureBar={pressureBar}
                   onApplySpec={(patch, detail) => { p.applySpecPatch(method, toDraft(patch), detail); setStatusBanner(`Applied ${detail}`); }} />
                 <GeometryFields key={method} method={method} inputs={drawing} provenance={curProv} commit={commit} />
+                {geometryPlan&&<div data-testid="authoring-geometry-status" className={"px-3 py-1 text-xs "+(geometryPlan.geometry?"text-emerald-300":"text-amber-300")}>{geometryPlan.geometry?"Explicit geometry ready for transfer review · "+geometryPlan.geometry.note:method==="b313_elbow"&&drawing.span_m===undefined&&drawing.outlet_m===undefined?"Elbow lead lengths not supplied; generated leads require explicit review. Enter both leads for exact transfer.":geometryPlan.error}</div>}
               </>
             )}
 
@@ -310,7 +322,7 @@ export function EmpiricalWorkspace({
                 <div className={`relative min-h-0 overflow-hidden ${subtab === "split" ? "w-1/2" : "flex-1"}`}>
                   <Empirical3dCanvas network={preview3d.network} />
                   <div className="pointer-events-none absolute left-2 top-2 rounded border border-slate-700/80 bg-slate-950/85 px-2 py-1 text-[11px] text-slate-200">
-                    {preview3d.missing.length ? `Preview scale only — missing: ${preview3d.missing.map((m) => PARAM_BOUNDS[m]?.label ?? m).join(", ")}` : "Live 3D Component & Hardware Preview"}
+                    {preview3d.missing.length ? `Preview scale only — missing: ${preview3d.missing.map((m) => PARAM_BOUNDS[m]?.label ?? m).join(", ")}` : preview3d.authoringNote??"Live 3D Component & Hardware Preview"}
                   </div>
                 </div>
               )}
@@ -334,11 +346,11 @@ export function EmpiricalWorkspace({
                     }}
                     onOpenDetailedTool={onOpenDetailedTool}
                     onExportJson={() => {
-                      const digest = computeInputDigest(method, curInputs, curLinked ? linkedNetwork?.id : null, curLinked ? linkedRevision : null);
+                      const digest = computeInputDigest(method, curInputs, curLinked ? linkedNetwork?.id : null, curLinked ? linkedRevision : null,curLinked?p.attachment(method):undefined);
                       exportEmpiricalJsonFile(p.exportState(), { stale: staleState.stale, staleReason: staleState.reason, revision: latestSnap?.revision ?? 0, digest });
                     }}
                     onExportMarkdown={() => {
-                      const digest = computeInputDigest(method, curInputs, curLinked ? linkedNetwork?.id : null, curLinked ? linkedRevision : null);
+                      const digest = computeInputDigest(method, curInputs, curLinked ? linkedNetwork?.id : null, curLinked ? linkedRevision : null,curLinked?p.attachment(method):undefined);
                       exportMarkdownReceiptFile(method, curInputs, curProv, latestSnap?.result ?? null, staleState.stale, staleState.reason, latestSnap?.revision ?? 0, digest);
                     }}
                   />

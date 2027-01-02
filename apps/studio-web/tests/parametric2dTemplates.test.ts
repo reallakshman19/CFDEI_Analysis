@@ -172,7 +172,7 @@ describe("Parametric 2D-to-3D EI Templates & Persistent Model Bridge", () => {
     const d2 = computeInputDigest("fit", { ...applied.inputs, span_m: 9.2 }, SAMPLE_LINKED_MODEL.id, 3);
     expect(d1).not.toBe(d2);
 
-    const syncedNet = syncPreviewIntoPipingNetwork(SAMPLE_LINKED_MODEL, "fit", { ...applied.inputs, span_m: 7.5, route_z_m: 2.0 });
+    const syncedNet = syncPreviewIntoPipingNetwork(SAMPLE_LINKED_MODEL, "fit", { ...applied.inputs, span_m: 7.5, route_z_m: 2.0 },"s1");
     expect(syncedNet.nodes.length).toBe(SAMPLE_LINKED_MODEL.nodes.length);
     const endNode = syncedNet.nodes.find((n) => n.id === "n2")!;
     expect(endNode.positionM[2]).toBeCloseTo(2.0, 3);
@@ -235,12 +235,12 @@ describe("Template integrity and signed controls",()=>{
     net.segments.push({...net.segments[0],id:"branch",startNodeId:"n2",endNodeId:"n3"});
     expect(syncPreviewIntoPipingNetwork(net,"fit",control,"s1")).toBe(net);
     expect(syncPreviewIntoPipingNetwork(net,"fit",control,"absent")).toBe(net);
-    expect(syncPreviewIntoPipingNetwork(original,"fit",{...control,route_z_m:9})).toBe(original);
+    expect(syncPreviewIntoPipingNetwork(original,"fit",{...control,route_z_m:9},"s1")).toBe(original);
     const empty={...original,segments:[]};
     expect(syncPreviewIntoPipingNetwork(empty,"fit",control)).toBe(empty);
   });
   it("retains attachment and host identities",()=>{
-    const draft=syncPreviewIntoPipingNetwork(original,"thermowell_ptc193",{...INITIAL_EMPIRICAL_INPUTS.thermowell_ptc193,insertion_m:0.29});
+    const draft=syncPreviewIntoPipingNetwork(original,"thermowell_ptc193",{...INITIAL_EMPIRICAL_INPUTS.thermowell_ptc193,insertion_m:0.29},"s1");
     expect(draft.nodes[3].thermowell?.lengthMm).toBeCloseTo(290);
     expect(draft.nodes[3].thermowell?.hostSegmentId).toBe("s1");
     expect(draft.nodes[2].deadLeg).toEqual(original.nodes[2].deadLeg);

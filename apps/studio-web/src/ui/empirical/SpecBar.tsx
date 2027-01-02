@@ -27,9 +27,11 @@ const SPEC_SUPPORTED = new Set<Method>([
   "bs7608_fatigue",
   "aiv_t27",
   "fip_t26",
+  "cavitation",
+  "transient",
 ]);
 
-export function SpecBar({ method, currentOdMm, designTempC = 50, pressureBar = 20, onApplySpec }: Props) {
+export function SpecBar({ method, currentOdMm, designTempC = 50, pressureBar, onApplySpec }: Props) {
   const nearest = currentOdMm
     ? ASME_PIPE_SCHEDULES_CATALOG.reduce((best, r) => Math.abs(r.odMm - currentOdMm) < Math.abs(best.odMm - currentOdMm) ? r : best, ASME_PIPE_SCHEDULES_CATALOG[0])
     : ASME_PIPE_SCHEDULES_CATALOG.find((r) => r.nps === "10")!;
@@ -44,7 +46,7 @@ export function SpecBar({ method, currentOdMm, designTempC = 50, pressureBar = 2
   const activeSch = row.wallsMm[schedule] ? schedule : schKeys[0];
   const sec = lookupPipeCatalogSection(row.nps, activeSch);
   const ratedBar = evaluateAsmePtRating(ratingClass, "carbon_steel", designTempC);
-  const ratingOk = pressureBar <= ratedBar + 1e-6;
+  const ratingOk = pressureBar!==undefined&&Number.isFinite(pressureBar)&&pressureBar <= ratedBar + 1e-6;
 
   const handleApply = () => {
     if (!sec) return;
@@ -60,6 +62,8 @@ export function SpecBar({ method, currentOdMm, designTempC = 50, pressureBar = 2
       onApplySpec({ od_mm: sec.outerDiameterMm, wall_mm: sec.wallThicknessMm }, detail);
     } else if (method === "aiv_t27") {
       onApplySpec({ main_od_mm: sec.outerDiameterMm, main_wall_mm: sec.wallThicknessMm }, detail);
+    } else if (method === "transient" || method === "cavitation") {
+      onApplySpec({pipe_id_m:(sec.outerDiameterMm-2*sec.wallThicknessMm)/1000,wall_m:sec.wallThicknessMm/1000},detail);
     } else if (method === "fip_t26") {
       onApplySpec({ main_id_m: idM }, detail);
     } else {
@@ -95,7 +99,7 @@ export function SpecBar({ method, currentOdMm, designTempC = 50, pressureBar = 2
         Load Size from DB
       </button>
       <span className={`ml-auto font-mono text-[10px] ${ratingOk ? "text-emerald-300" : "text-amber-300"}`}>
-        Cl.{ratingClass}# rated {ratedBar} bar @ {designTempC}°C {ratingOk ? "✓" : `(< ${pressureBar.toFixed(1)} bar)`}
+        Cl.{ratingClass}# rated {ratedBar} bar @ {designTempC}°C {pressureBar===undefined||!Number.isFinite(pressureBar)?"· gauge pressure not supplied":ratingOk?"✓":`(< ${pressureBar.toFixed(1)} bar)`}
       </span>
     </div>
   );

@@ -75,6 +75,8 @@ export interface SbcAttachmentSpec {
 }
 
 export interface DeadLegSpec {
+  /** Explicit attachment bore/length are not derived from the mainline host geometry. Legacy materialized branch records keep their existing geometry tracking. */
+  geometryAuthority?: "EXPLICIT_ATTACHMENT" | "MATERIALIZED_SEGMENT";
   /** Closed side-branch length L from mainline ID to blind/valve face (m) */
   lengthM: number;
   /** Branch internal diameter d (mm) */

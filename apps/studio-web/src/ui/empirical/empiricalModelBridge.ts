@@ -1,3 +1,5 @@
+import {isExplicitGeometryMethod,geometryFieldKeys,readMechanismGeometry} from "./mechanismAuthoringGeometry";
+import {resolveAttachment} from "./empiricalTransferValidation";
 import {
   evaluateAsmeMaterialAtTemp,
   type EmpiricalCalculatorPort,
@@ -17,7 +19,8 @@ export function computeInputDigest(
   method: Exclude<EmpiricalWorkspaceTabId, "benchmarks">,
   inputs: EmpiricalFieldMap,
   linkedModelId?: string | null,
-  linkedModelRevision?: number | null
+  linkedModelRevision?: number | null,
+  attachmentNodeId?: string
 ): string {
   const keys = Object.keys(inputs).sort();
   const normalized: Record<string, unknown> = {};
@@ -29,6 +32,7 @@ export function computeInputDigest(
     method,
     linkedModelId: linkedModelId ?? null,
     linkedModelRevision: linkedModelRevision ?? null,
+    ...(attachmentNodeId?{attachmentNodeId}:{}),
     inputs: normalized,
   });
 }
@@ -221,7 +225,8 @@ export function applyLinkedModelToMethod(
   net: PipingNetworkSpec | null | undefined,
   asmeMaterialId: string,
   designTempC: number,
-  unitSystem: EngineeringUnitSystem
+  unitSystem: EngineeringUnitSystem,
+  attachmentId?:string
 ): { inputs: EmpiricalFieldMap; provenance: Record<string, EmpiricalFieldProvenance>; summary: string } {
   const next: EmpiricalFieldMap = { ...prevInputs };
   const prov: Record<string, EmpiricalFieldProvenance> = {};
@@ -245,11 +250,10 @@ export function applyLinkedModelToMethod(
   const segLen = Math.hypot(dx, dy, dz);
   const segIdMm = seg.outerDiameterMm - 2 * seg.wallThicknessMm;
   const ends=[n1,n2];
-  const deadNode=net.nodes.find(n=>n.deadLeg?.hostSegmentId===seg.id)
-    ??ends.find(n=>n.deadLeg&&!n.deadLeg.hostSegmentId);
+  const deadNode=resolveAttachment(net,seg,"fip_t26",tabId==="fip_t26"?attachmentId:undefined).node;
   const deadSeg = deadNode?.deadLeg?.hostSegmentId ? net.segments.find((s) => s.id === deadNode.deadLeg?.hostSegmentId) ?? seg : seg;
-  const sbcNode=net.nodes.find(n=>n.sbc?.hostSegmentId===seg.id)??ends.find(n=>n.sbc&&!n.sbc.hostSegmentId);
-  const twNode=net.nodes.find(n=>n.thermowell?.hostSegmentId===seg.id)??ends.find(n=>n.thermowell&&!n.thermowell.hostSegmentId);
+  const sbcNode=resolveAttachment(net,seg,"sbc",tabId==="sbc"?attachmentId:undefined).node;
+  const twNode=resolveAttachment(net,seg,"thermowell_ei_t4",tabId.startsWith("thermowell")?attachmentId:undefined).node;
   const mat = evaluateAsmeMaterialAtTemp(asmeMaterialId || "SA_106_B", designTempC ?? 20);
   const asm = net.assemblyInputs ?? {};
 
@@ -356,6 +360,15 @@ export function applyLinkedModelToMethod(
       applyField("wave_speed_m_s", seg.speedOfSoundMs, "model", seg.label);
       applyField("reach_m", segLen, "model", seg.label);
     }
+  }
+
+  if(isExplicitGeometryMethod(tabId)){
+    const binding=readMechanismGeometry(tabId,net,seg);
+    const sectionFields=["main_od_mm","main_wall_mm","od_m","wall_m","od_mm","wall_mm","pipe_id_m"];
+    for(const k of geometryFieldKeys(tabId))if(binding||!sectionFields.includes(k))applyField(k,binding?.inputs[k],"model",binding?"Explicit local geometry · "+seg.label:"No matching editable local geometry; source-owned fields not fabricated");
+    if(binding)for(const k of ["route_z_m","elev_y_m","axis_x_sign"])if(binding.inputs[k]!==undefined)applyField(k,binding.inputs[k],"model","Bound route direction");
+    if(binding?.inputs.device_kind)applyField("device_kind",binding.inputs.device_kind,"model","Bound valve");
+    if(binding?.inputs.bend_plane)applyField("bend_plane",binding.inputs.bend_plane,"model","Bound elbow plane");
   }
 
   for (const [k, v] of Object.entries(next)) {

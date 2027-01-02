@@ -1,3 +1,4 @@
+import {attachmentKind,resolveAttachment} from "./empiricalTransferValidation";
 import { useEffect, useRef, useState } from "react";
 import type {
   EmpiricalCalculatorPort,
@@ -58,7 +59,7 @@ export interface LinkedPipingContext {
 
 type Draft={
   inputs:EmpiricalFieldMap; provenance:Record<string,EmpiricalFieldProvenance>; overrides:Record<string,boolean>;
-  model?:string; segment?:string; rev?:number; template:string;
+  model?:string; segment?:string; attachment?:string; rev?:number; template:string;
 };
 const keys=Object.keys(WORKSPACE_CATALOG) as MethodKey[];
 function byTab<T>(read:(tab:MethodKey)=>T){
@@ -76,13 +77,13 @@ function physicalReference(network:PipingNetworkSpec|undefined|null,d:Draft){
   if(!len)return;
   return {modelId:network.id,revision:d.rev??0,segmentId:host.id,start:a.id,end:b.id,
     ports:[a,b].map(n=>({id:n.id,name:n.label,positionM:[...n.positionM],supports:n.supports??[]})),
-    axis:delta.map(n=>n/len),serviceInputs:network.assemblyInputs};
+    attachmentNodeId:d.attachment,axis:delta.map(n=>n/len),serviceInputs:network.assemblyInputs};
 }
 function readDraft(initial:PersistedEmpiricalState,k:MethodKey):Draft{
   const inputs=k==="mechanical"||k==="multiphase_slug"?initial.mechanismInputs?.[k]??INITIAL_MECHANISM_INPUTS[k]:
     initial.inputsByMethod?.[k]??INITIAL_EMPIRICAL_INPUTS[k];
   const model=initial.linkModeByTab?.[k]?initial.linkIds?.[k]:undefined;
-  return {inputs,template:initial.activeTemplateByTab?.[k]??"starter_"+k,model,segment:initial.segmentIds?.[k]||undefined,
+  return {inputs,template:initial.activeTemplateByTab?.[k]??"starter_"+k,model,segment:initial.segmentIds?.[k]||undefined,attachment:initial.attachmentIds?.[k]||undefined,
     rev:initial.linkedModelRevisionByTab?.[k]??undefined,overrides:initial.fieldOverrides?.[k]??{},
     provenance:initial.fieldSources?.[k]??buildProvenanceMap(inputs,"preset","Starter")};
 }
@@ -112,12 +113,13 @@ export function useEmpiricalPersistence(
   const provenanceByTab=byTab(k=>drafts[k].provenance);
   const overridesByTab=byTab(k=>drafts[k].overrides);
   const activeTemplateByTab=byTab(k=>drafts[k].template);
-  const digest=(k:MethodKey,d=drafts[k])=>computeInputDigest(k,d.inputs,d.model,d.rev);
+  const digest=(k:MethodKey,d=drafts[k])=>computeInputDigest(k,d.inputs,d.model,d.rev,d.attachment);
   function linkProblem(k:MethodKey){
     const d=drafts[k];
     if(!d.model)return "";
     if(d.model!==network?.id||!network.segments.some(s=>s.id===d.segment))return "Source model or segment changed. Re-link or detach.";
     if(d.rev!==(linkedCtx?.revision??0))return "3D model changed. Re-sync to use current geometry.";
+    if(attachmentKind(k)){const host=network.segments.find(s=>s.id===d.segment)!;const resolved=resolveAttachment(network,host,k,d.attachment);if(resolved.issue)return resolved.issue;if(d.attachment!==resolved.node?.id)return "Attachment identity changed or was not recorded. Re-link explicitly."; }
     return "";
   }
   function getTabStaleState(k:MethodKey){
@@ -137,7 +139,7 @@ export function useEmpiricalPersistence(
       mechanismInputs:{mechanical:inputsByTab.mechanical,multiphase_slug:inputsByTab.multiphase_slug},
       mechanismResults:{mechanical:valid("mechanical"),multiphase_slug:valid("multiphase_slug")},
       fieldSources:provenanceByTab,fieldOverrides:overridesByTab,activeTemplateByTab,linkModeByTab:linkedByTab,
-      linkIds:byTab(k=>drafts[k].model??""),segmentIds:byTab(k=>drafts[k].segment??""),
+      linkIds:byTab(k=>drafts[k].model??""),segmentIds:byTab(k=>drafts[k].segment??""),attachmentIds:byTab(k=>drafts[k].attachment??""),
       linkedModelRevisionByTab:byTab(k=>drafts[k].rev??null),templates:templates.filter(t=>!t.immutable),
       snapshotsByTab:byTab(k=>(snapshotsByTab[k]??[]).map((s,i)=>({...s,stale:!!i||getTabStaleState(k).stale}))),
       updatedIso:now(),lastBatchReport:batchReport,receivedSeed};
@@ -186,27 +188,28 @@ export function useEmpiricalPersistence(
     if(drag&&digest(k,drag)!==digest(k))saveUndo(k,drag);
     setDrag(undefined);
   }
-  function syncTabFromModel(k:MethodKey,segment?:string,resetKey?:string){
+  function syncTabFromModel(k:MethodKey,segment?:string,resetKey?:string,attachmentId?:string){
     const d=drafts[k],target=segment??d.segment??network?.segments[0]?.id;
     const selected=network?.segments.find(s=>s.id===target);
     if(!network||!selected)return "Choose a model segment first.";
+    const attachment=resolveAttachment(network,selected,k,attachmentId??(d.segment===target?d.attachment:undefined));if(attachment.issue)return attachment.issue;
     if(!physicalReference(network,{...d,model:network.id,segment:target}))return "Disconnected or zero-length host. No fields transferred.";
     const overrides={...d.overrides};
     if(resetKey)delete overrides[resetKey];
     const si=k==="fit"&&engine?engine.convertFitUnits(d.inputs,"SI"):d.inputs;
     const net={...network,segments:[selected,...network.segments.filter(s=>s!==selected)]};
     const applied=applyLinkedModelToMethod(k,si,overrides,net,linkedCtx?.asmeMaterialId??"SA_106_B",
-      linkedCtx?.designTempC??20,"METRIC_BAR");
+      linkedCtx?.designTempC??20,"METRIC_BAR",attachment.node?.id);
     const inputs=k==="fit"&&engine&&d.inputs.units==="US"?engine.convertFitUnits({...applied.inputs,units:"SI"},"US"):applied.inputs;
     const provenance={...applied.provenance};
     for(const [key,p] of Object.entries(provenance))if(p.source==="preset"&&d.provenance[key])provenance[key]=d.provenance[key];
     saveUndo(k,d);
-    setDrafts({...drafts,[k]:{...d,inputs,provenance,overrides,model:network.id,rev:linkedCtx?.revision??0,segment:target}});
+    setDrafts({...drafts,[k]:{...d,inputs,provenance,overrides,model:network.id,rev:linkedCtx?.revision??0,segment:target,attachment:attachment.node?.id}});
     return applied.summary+" · Remaining properties retain their displayed sources. Check pressure basis and service inputs.";
   }
   function detachTabFromModel(k:MethodKey){
     const d=drafts[k];saveUndo(k,d);
-    setDrafts({...drafts,[k]:{...d,overrides:{},model:undefined,segment:undefined,rev:undefined}});
+    setDrafts({...drafts,[k]:{...d,overrides:{},model:undefined,segment:undefined,attachment:undefined,rev:undefined}});
   }
   function runTabCalculation(k:MethodKey){
     const d=drafts[k],old=snapshotsByTab[k]??[];
@@ -226,7 +229,7 @@ export function useEmpiricalPersistence(
     const model=t.linkedToModel?t.linkedModelId??undefined:undefined;
     const snaps=t.history?.length?t.history:t.latestSnapshot?[t.latestSnapshot]:[];
     load(t.method,{inputs:{...t.parameters},template:t.id,overrides:{...t.overrides},provenance:{...t.provenance},
-      segment:t.nodeOrSegmentRef??undefined,model,rev:t.linkedModelRevision??undefined},
+      segment:t.nodeOrSegmentRef??undefined,attachment:t.attachmentNodeRef??t.physicalReference?.attachmentNodeId,model,rev:t.linkedModelRevision??undefined},
       imported?snaps.map(s=>({...s,stale:true})):snaps);
   }
   function startBlank(k:MethodKey){
@@ -254,7 +257,7 @@ export function useEmpiricalPersistence(
       physicalReference:linkProblem(k)?base.physicalReference:physicalReference(network,d),
       parameterUnits:units,parameterBounds:bounds,overrides:d.overrides,linkedToModel:!!d.model,
       linkedModelId:d.model??null,linkedModelName:d.model?network?.name:null,linkedModelRevision:d.rev??null,
-      nodeOrSegmentRef:d.segment??null,inputDigest:digest(k),history,latestSnapshot:latest??null,
+      nodeOrSegmentRef:d.segment??null,attachmentNodeRef:d.attachment??null,inputDigest:digest(k),history,latestSnapshot:latest??null,
       calculationRevision:latest?.revision??0};
   }
   function saveTemplate(k:MethodKey,name?:string){
@@ -312,7 +315,7 @@ export function useEmpiricalPersistence(
     applyDragPatch:(k:MethodKey,patch:EmpiricalFieldMap)=>change(k,patch,false,"2D drag"),
     beginGesture:(k:MethodKey)=>setDrag(drafts[k]),commitDragGesture,
     undoTab:(k:MethodKey)=>restore(k),redoTab:(k:MethodKey)=>restore(k,true),runTabCalculation,
-    syncTabFromModel,detachTabFromModel,segment:(k:MethodKey)=>drafts[k].segment,linkProblem,loadReference,
+    syncTabFromModel,detachTabFromModel,segment:(k:MethodKey)=>drafts[k].segment,attachment:(k:MethodKey)=>drafts[k].attachment,linkProblem,loadReference,
     openTemplate:(id:string)=>{const t=templates.find(x=>x.id===id);if(t)open(t);},startBlank,saveTemplate,
     makeMyOwn:(k:MethodKey)=>saveTemplate(k,WORKSPACE_CATALOG[k].shortLabel+" custom"),
     renameTemplate:(id:string,name:string)=>setTemplates(renameTemplateRecord(templates,id,name)),
