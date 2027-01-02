@@ -29,7 +29,7 @@ try{
  const [dirtyDownload]=await Promise.all([page.waitForEvent("download"),click("Export network JSON")]);const dirtyNet=JSON.parse(await readFile(await dirtyDownload.path(),"utf8"));
  await click("Benchmarks");
  await inp("Benchmark mechanism").waitFor();await inp("Benchmark mechanism").selectOption("ALL");
- const ids=await inp("Benchmark case").locator("option").evaluateAll(o=>o.map(v=>v.value));check("catalogue 35 empirical plus seven physical",ids.length,42);
+ const ids=await inp("Benchmark case").locator("option").evaluateAll(o=>o.map(v=>v.value));check("catalogue 35 empirical plus nine controls",ids.length,44);
  await inp("Benchmark mechanism").selectOption("AIV");
  check("AIV three distinct controls",await inp("Benchmark case").locator("option").count(),3);
  for(const [id,expected] of [["EI08-AIV-D2-RELIEF",164.68326964253205],["EI08-AIV-D2-RECYCLE",159.3667225476451]]){
@@ -113,7 +113,19 @@ try{
  const app=await receipt("appendage-fe");check("12 fresh uniform FE runs",app.rows.length,12);check("TypeScript scope",app.rows.every(r=>r.runtime==="TYPESCRIPT_BEAM_FE"&&r.passed),true);
  for(const row of app.rows){const v=row.result,expected=row.tip===0?[60.359002,56.132732]:[31.330722,30.700689];assert(Math.abs(v.dryFrequencyHz/expected[0]-1)<.001);assert(Math.abs(v.wetFrequencyHz/expected[1]-1)<.001);assert(Math.abs(v.signedRootMomentNm/(row.load*.6**2/2)-1)<1e-6);assert(Math.sign(v.staticTipM)===Math.sign(row.load));assert(Math.sign(v.signedRootStressPa)===Math.sign(row.load));}
  check("appendage engineering hold",app.engineeringStatus,"HOLD_WELD_WAKE_MOUNTING_FATIGUE");await shot("appendage-fe-solved");
- await click("Return to project canvas");await click("3D Model");
+ await click("Return to project canvas");
+ await inp("Benchmark mechanism").selectOption("Mechanical");await inp("Benchmark case").selectOption("CA-EI05-PHASE-LINKED-FATIGUE");
+ assert(await b("Run CFD").isDisabled());await click("Load to 3D");await page.getByText(/Isolated benchmark overlay/).waitFor();
+ await click("Load & check static screen");await page.getByRole("region",{name:"Mechanical static screen result"}).waitFor();await page.getByText("PASS · separate analytical screen",{exact:true}).waitFor();
+ await click("Run FEA → fatigue");await page.getByText("PASS · numerical control only",{exact:true}).waitFor({timeout:180000});
+ const mech=await receipt("mechanical-fatigue");check("nine fresh harmonic solves",mech.rows.length,9);check("18 phase/fiber histories",mech.rows.flatMap(r=>r.fibers).length,18);
+ const expectRanges={0:[0,73.8116979343],90:[52.1927521402,52.1927521402],180:[73.8116979343,0]};
+ check("independent static mechanical screen",mech.screen.passed,true);
+ for(const row of mech.rows){assert(row.passed);assert.equal(row.runtime,"TYPESCRIPT_HARMONIC_BEAM_AND_RAINFLOW");for(const [i,f] of row.fibers.entries()){const expected=expectRanges[row.phase][i];assert(Math.abs(f.range-expected)<.3691);assert(Math.abs(f.fatigue.totalDamage-(expected/100)**3/1e6)<6.1e-9);assert.equal(f.radial[2],i===0?1:-1);assert.equal(f.stationM,0);assert.equal(f.spec.blocks[0].samples[64].stressMpa,f.spec.blocks[0].samples[0].stressMpa);assert.equal(f.spec.blocks[0].repetitions,1);}}
+ check("same fixed-fiber fatigue witness",mech.rows.every(r=>r.fibers.every(f=>f.passed)),true);check("mechanical engineering hold",mech.engineeringStatus,"HOLD_PHYSICAL_EXCITATION_WELD_FATIGUE");await shot("mechanical-linked-fatigue");
+ await click("Return to project canvas");await inp("Benchmark mechanism").selectOption("Fatigue");await inp("Benchmark case").selectOption("CA-EI09-HAND-HISTORY");assert(await b("Load to 3D").isDisabled());assert(await b("Run FEA").isDisabled());assert(await b("Run CFD").isDisabled());assert.equal(await page.getByRole("region",{name:"Linked mechanical fatigue benchmark result"}).count(),0);
+ await click("Load & check");await page.getByRole("region",{name:"Hand fatigue benchmark result"}).waitFor();const hand=await receipt("fatigue-hand");check("hand fatigue remains separate",hand.passed,true);check("hand history cycles",hand.result.blockResults.map(b=>b.cycles),[20,10]);assert(Math.abs(hand.result.totalDamage-.0002064)<1e-12);await shot("fatigue-hand");
+ await click("3D Model");
  check("dirty project remains dirty",await b(/^Save \*/).isVisible(),true);
  check("undo history label retained",await b("Undo").getAttribute("title"),undoBefore);
  const after=await save("after");check("dirty project network unchanged",after.pipingNetwork,dirtyNet);
